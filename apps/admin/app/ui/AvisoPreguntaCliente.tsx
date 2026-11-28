@@ -7,7 +7,7 @@ import { esRutaDeAcceso, llevaFlotantes } from '../lib/rutas';
 import { haceCuanto } from '../lib/pedidos';
 import { alCambiarAudio, audioActivo, prepararAudio } from '../lib/alarma-pedido';
 import { useAlarmaHastaQueSeAtienda } from '../lib/usar-alarma';
-import { pareceIndicacionParaElBot } from '../lib/indicacion-bot';
+import { pareceIndicacionParaElBot } from './indicacion-bot';
 import { Boton, Entrada, FOCO, unir } from './kit';
 
 // LA PREGUNTA DE UN CLIENTE SUENA EN LA CAJA (Leandro, 21/11/2026: «que no suene más en
@@ -22,7 +22,7 @@ import { Boton, Entrada, FOCO, unir } from './kit';
 // que Jaqueline le decía al bot («Si m, confírmalo») le llegaba a la clienta tal cual. «Al
 // bot» se lo dice al bot: el cliente no ve ese texto y el bot le escribe él, con sus palabras
 // (cotiza y le pide que confirme). Si lo escrito parece para el bot y se toca «Al cliente»,
-// antes pregunta (lib/indicacion-bot.ts).
+// antes pregunta (ui/indicacion-bot.ts).
 
 type Mensaje = { de: 'cliente' | 'persona' | 'bot'; texto: string };
 type Pregunta = {

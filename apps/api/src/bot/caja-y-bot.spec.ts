@@ -8,7 +8,7 @@ import {
 import { ENVIADO_A_CAJA } from './consultas-caja';
 import { mismaConsulta, temaDeConsulta } from './prolijo';
 import { autorDe } from '../pedidos/charla-a-pedido';
-import { pareceIndicacionParaElBot } from '../../../admin/app/lib/indicacion-bot';
+import { pareceIndicacionParaElBot } from '../../../admin/app/ui/indicacion-bot';
 
 // LA CAJA Y EL BOT SE ENTIENDEN (Leandro, 28/11/2026: «Sí, las cuatro»). El caso: Alexandra
 // (línea pedidos) pidió «dos picadas chicas sin roquefort» para retirar a las 14 en Saint
