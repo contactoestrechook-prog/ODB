@@ -30,6 +30,8 @@ export function textoDelMensaje(m: MensajeCharla | null | undefined): string {
 
 /** Quién escribió: el cliente, una persona de la casa desde el teléfono, o el bot. */
 export function autorDe(m: MensajeCharla): 'cliente' | 'persona' | 'bot' {
+  // lo que escribió la caja (su respuesta al cliente o su indicación al bot, 28/11/2026) es de una persona
+  if (m.de === 'caja') return 'persona';
   if (m.role === 'user') return 'cliente';
   return m.de === 'telefono' ? 'persona' : 'bot';
 }

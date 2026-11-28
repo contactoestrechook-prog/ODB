@@ -19,11 +19,13 @@ export async function GET() {
   return reenviar('/bot/consultas-caja');
 }
 
-// POST { accion: 'responder', id, texto } | { accion: 'cerrar', id }
+// POST { accion: 'responder', id, texto } | { accion: 'al-bot', id, texto } | { accion: 'cerrar', id }
+// «al-bot» (28/11/2026): lo escrito es una indicación para el bot; el cliente no la ve y el bot le escribe él
 export async function POST(req: Request) {
   const b = await req.json().catch(() => ({}));
   const id = encodeURIComponent(String(b?.id ?? ''));
   if (b?.accion === 'responder') return reenviar(`/bot/consultas-caja/${id}/responder`, { method: 'POST', body: JSON.stringify({ texto: String(b?.texto ?? '') }) });
+  if (b?.accion === 'al-bot') return reenviar(`/bot/consultas-caja/${id}/al-bot`, { method: 'POST', body: JSON.stringify({ texto: String(b?.texto ?? '') }) });
   if (b?.accion === 'cerrar') return reenviar(`/bot/consultas-caja/${id}/cerrar`, { method: 'POST', body: '{}' });
   return NextResponse.json({ message: 'Acción desconocida' }, { status: 400 });
 }

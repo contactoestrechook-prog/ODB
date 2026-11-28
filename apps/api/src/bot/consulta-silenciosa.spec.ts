@@ -253,7 +253,8 @@ describe('la charla de Pablo con la consulta silenciosa (6/10/2026)', () => {
     expect(updates.some((u: Escritura) => u.fila.mensaje_cliente === alCliente.text)).toBe(true);
     expect(updates.some((u: Escritura) => u.fila.respondido_en)).toBe(true);
     const guardado = db.escrituras.filter((e: Escritura) => e.tabla === 'bot_conversaciones' && e.op === 'upsert').at(-1);
-    expect(guardado.fila.mensajes.at(-1)).toEqual({ role: 'assistant', content: alCliente.text });
+    // desde el 28/11/2026 va marcado como de la caja (caja-y-bot.ts): el bot sabe que no lo dijo él
+    expect(guardado.fila.mensajes.at(-1)).toMatchObject({ role: 'assistant', content: alCliente.text, de: 'caja' });
   });
 
   it('(4b) si es lo primero que le escribe la casa (la consulta salió en silencio en su primer mensaje), va con el saludo de la hora', async () => {

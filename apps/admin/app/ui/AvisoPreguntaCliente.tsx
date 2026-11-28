@@ -7,6 +7,7 @@ import { esRutaDeAcceso, llevaFlotantes } from '../lib/rutas';
 import { haceCuanto } from '../lib/pedidos';
 import { alCambiarAudio, audioActivo, prepararAudio } from '../lib/alarma-pedido';
 import { useAlarmaHastaQueSeAtienda } from '../lib/usar-alarma';
+import { pareceIndicacionParaElBot } from '../lib/indicacion-bot';
 import { Boton, Entrada, FOCO, unir } from './kit';
 
 // LA PREGUNTA DE UN CLIENTE SUENA EN LA CAJA (Leandro, 21/11/2026: «que no suene más en
@@ -16,6 +17,12 @@ import { Boton, Entrada, FOCO, unir } from './kit';
 // pantalla, con la alarma de los pedidos al máximo (regla con candado, ver lib/alarma-pedido.ts).
 // No se puede callar: se va cuando alguien la contesta ahí mismo (le llega al cliente por
 // WhatsApp) o toca «Ya no hace falta».
+//
+// «AL CLIENTE» Y «AL BOT» (Leandro, 28/11/2026: «Sí, las cuatro»). Con un solo «Mandar», lo
+// que Jaqueline le decía al bot («Si m, confírmalo») le llegaba a la clienta tal cual. «Al
+// bot» se lo dice al bot: el cliente no ve ese texto y el bot le escribe él, con sus palabras
+// (cotiza y le pide que confirme). Si lo escrito parece para el bot y se toca «Al cliente»,
+// antes pregunta (lib/indicacion-bot.ts).
 
 type Mensaje = { de: 'cliente' | 'persona' | 'bot'; texto: string };
 type Pregunta = {
@@ -23,7 +30,8 @@ type Pregunta = {
   tema: string | null; consulta: string; direccion: string | null;
   creadoEn: string; insistioEn: string | null; botActivo: boolean; adjunto: string | null; charla: Mensaje[];
 };
-type Estado = { id: string; fase: 'mandando' | 'cerrando' | 'listo' | 'error'; texto?: string };
+// listo con `ojo`: se cerró, pero hay algo que mirar (el bot no escribió, WhatsApp no lo mandó)
+type Estado = { id: string; fase: 'mandando' | 'indicando' | 'cerrando' | 'listo' | 'error'; texto?: string; ojo?: boolean };
 
 const CADA_MS = 8_000;
 const CLAVE_AVISADAS = 'odb_preguntas_avisadas';
@@ -43,6 +51,8 @@ export function AvisoPreguntaCliente({ sucursalId }: { sucursalId?: string | nul
   const [texto, setTexto] = useState('');
   const [estado, setEstado] = useState<Estado | null>(null);
   const [verCharla, setVerCharla] = useState(false);
+  // «Esto parece para el bot»: se tocó «Al cliente» con algo como «confirmalo»
+  const [dudaBot, setDudaBot] = useState(false);
   const [sinSonido, setSinSonido] = useState(false);
   const [, setReloj] = useState(0);
   const apagado = useRef(false);
@@ -118,32 +128,41 @@ export function AvisoPreguntaCliente({ sucursalId }: { sucursalId?: string | nul
 
   if (!visible || !p) return null;
 
-  async function enviar(accion: 'responder' | 'cerrar', x: Pregunta) {
-    if (estado && (estado.fase === 'mandando' || estado.fase === 'cerrando')) return;
-    setEstado({ id: x.id, fase: accion === 'responder' ? 'mandando' : 'cerrando' });
+  async function enviar(accion: 'responder' | 'al-bot' | 'cerrar', x: Pregunta) {
+    if (estado && (estado.fase === 'mandando' || estado.fase === 'indicando' || estado.fase === 'cerrando')) return;
+    setDudaBot(false);
+    setEstado({ id: x.id, fase: accion === 'responder' ? 'mandando' : accion === 'al-bot' ? 'indicando' : 'cerrando' });
     try {
       const r = await fetch('/api/consultas-cliente', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(accion === 'responder' ? { accion, id: x.id, texto } : { accion, id: x.id }),
+        body: JSON.stringify(accion === 'cerrar' ? { accion, id: x.id } : { accion, id: x.id, texto }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setEstado({ id: x.id, fase: 'error', texto: d?.message ?? 'No se pudo. Probá de nuevo.' }); return; }
-      // «Ya la contestó otra persona» también saca la pregunta: no queda nada por hacer
-      const terminada = d?.ok || /otra persona|anotada en su charla|no le llegó nada/i.test(String(d?.texto ?? ''));
+      // «Ya la contestó otra persona» también saca la pregunta: no queda nada por hacer.
+      // «Al bot» cierra la pregunta siempre (aunque el bot no escriba o WhatsApp no lo mande):
+      // se muestra lo que pasó y no se reintenta.
+      const terminada = accion === 'al-bot' || d?.ok || /otra persona|anotada en su charla|no le llegó nada/i.test(String(d?.texto ?? ''));
       if (!terminada) { setEstado({ id: x.id, fase: 'error', texto: d?.texto ?? 'No se pudo. Probá de nuevo.' }); return; }
-      setEstado({ id: x.id, fase: 'listo', texto: d?.texto });
+      const ojo = !d?.ok && !/otra persona/i.test(String(d?.texto ?? ''));
+      setEstado({ id: x.id, fase: 'listo', texto: d?.texto, ojo });
       setTexto(''); setVerCharla(false);
       setTimeout(() => {
         setLista((l) => l.filter((y) => y.id !== x.id));
         setEstado((e) => (e?.id === x.id ? null : e));
-      }, 2_500);
+      }, ojo || accion === 'al-bot' ? 7_000 : 2_500);
     } catch {
       setEstado({ id: x.id, fase: 'error', texto: 'Sin conexión. Probá de nuevo.' });
     }
   }
 
   const delEstado = estado?.id === p.id ? estado : null;
-  const ocupado = delEstado?.fase === 'mandando' || delEstado?.fase === 'cerrando';
+  const ocupado = delEstado?.fase === 'mandando' || delEstado?.fase === 'indicando' || delEstado?.fase === 'cerrando';
+  const alCliente = () => {
+    // con algo como «confirmalo», antes de mandárselo al cliente se pregunta si es para el bot
+    if (p.botActivo && !dudaBot && pareceIndicacionParaElBot(texto)) { setDudaBot(true); return; }
+    enviar('responder', p);
+  };
   const resto = lista.length - 1;
 
   return (
@@ -195,21 +214,41 @@ export function AvisoPreguntaCliente({ sucursalId }: { sucursalId?: string | nul
         </div>
 
         {delEstado?.fase === 'listo' ? (
-          <p role="status" className="flex items-center gap-2 border-t border-black/[0.06] bg-ok px-4 py-3 text-sm font-semibold text-white">
-            <span aria-hidden="true">●</span>{delEstado.texto ?? 'Listo.'}
+          <p role="status" className={unir('flex items-start gap-2 border-t border-black/[0.06] px-4 py-3 text-sm font-semibold',
+            delEstado.ojo ? 'bg-marca-suave text-marca-hondo' : 'bg-ok text-white')}>
+            <span aria-hidden="true">●</span><span className="min-w-0 break-words">{delEstado.texto ?? 'Listo.'}</span>
           </p>
         ) : (
           <>
-            <form onSubmit={(e) => { e.preventDefault(); enviar('responder', p); }} className="space-y-2 border-t border-black/[0.06] px-4 py-3">
-              <label htmlFor={`respuesta-${p.id}`} className="block text-xs font-semibold text-tinta/70">Tu respuesta le llega al cliente por WhatsApp</label>
-              <div className="flex items-center gap-2">
-                <Entrada id={`respuesta-${p.id}`} value={texto} maxLength={1000} disabled={ocupado}
-                  onChange={(e) => { setTexto(e.target.value); if (delEstado?.fase === 'error') setEstado(null); }}
-                  className="min-w-0 flex-1" />
-                <Boton type="submit" tamano="chico" disabled={!texto.trim() || ocupado}>
-                  {delEstado?.fase === 'mandando' ? '◔ Mandando…' : delEstado?.fase === 'error' && texto.trim() ? 'Volver a intentar' : 'Mandar'}
-                </Boton>
-              </div>
+            <form onSubmit={(e) => { e.preventDefault(); alCliente(); }} className="space-y-2 border-t border-black/[0.06] px-4 py-3">
+              <label htmlFor={`respuesta-${p.id}`} className="block text-xs font-semibold text-tinta/70">
+                {p.botActivo
+                  ? '«Al cliente»: le llega tal cual por WhatsApp. «Al bot»: no lo ve el cliente; el bot lo usa y le escribe él (precio, si se puede, «confirmalo»).'
+                  : 'Tu respuesta le llega al cliente por WhatsApp'}
+              </label>
+              <Entrada id={`respuesta-${p.id}`} value={texto} maxLength={1000} disabled={ocupado}
+                onChange={(e) => { setTexto(e.target.value); setDudaBot(false); if (delEstado?.fase === 'error') setEstado(null); }}
+                className="w-full" />
+              {dudaBot ? (
+                <div role="alert" className="space-y-2 rounded-xl bg-marca-suave px-3 py-2">
+                  <p className="text-sm font-semibold text-marca-hondo">Esto parece una indicación para el bot, no para el cliente.</p>
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Boton tamano="chico" variante="secundario" disabled={ocupado} onClick={() => enviar('responder', p)}>Mandárselo al cliente así</Boton>
+                    <Boton tamano="chico" disabled={ocupado} onClick={() => enviar('al-bot', p)}>Pasárselo al bot</Boton>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {p.botActivo && (
+                    <Boton tamano="chico" variante="secundario" disabled={!texto.trim() || ocupado} onClick={() => enviar('al-bot', p)}>
+                      {delEstado?.fase === 'indicando' ? '◔ El bot está escribiendo…' : 'Al bot'}
+                    </Boton>
+                  )}
+                  <Boton type="submit" tamano="chico" disabled={!texto.trim() || ocupado}>
+                    {delEstado?.fase === 'mandando' ? '◔ Mandando…' : delEstado?.fase === 'error' && texto.trim() ? 'Volver a intentar' : p.botActivo ? 'Al cliente' : 'Mandar'}
+                  </Boton>
+                </div>
+              )}
               {delEstado?.fase === 'error' && (
                 <p role="alert" className="flex gap-1.5 text-sm text-marca-hondo"><span aria-hidden="true">■</span>{delEstado.texto}</p>
               )}

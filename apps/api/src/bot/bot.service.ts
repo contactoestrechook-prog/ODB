@@ -34,6 +34,7 @@ import { SUPABASE } from '../supabase.provider';
 import { PedidosService } from '../pedidos/pedidos.service';
 import { autorDe, type MensajeCharla, textoDelMensaje } from '../pedidos/charla-a-pedido';
 import { ENVIADO_A_CAJA, HORAS_CONSULTA_EN_CAJA, ordenDeLaCaja, problemaDeLaRespuesta, resultadoParaLaCaja, rutaDeAdjunto } from './consultas-caja';
+import { AVISO_SE_ARMA_A_PEDIDO, contestadasDeLoMismo, decidirRepregunta, esArmadoAPedido, llegoOSeLeIndico, notaDeLaCajaParaElBot, problemaDeLaIndicacion, respuestasDeLaCajaParaElBot, resultadoAlBotParaLaCaja } from './caja-y-bot';
 import { CatalogoService } from '../catalogo/catalogo.service';
 import { ListasService } from '../listas/listas.service';
 import { MercadoPagoService } from '../mercadopago/mercadopago.service';
@@ -232,6 +233,8 @@ export class BotService {
     archivoUrl?: string; // copia pública del archivo (comprobantes): va al aviso interno
     vistaPreviaDeVideo?: boolean; // el adjunto es el primer cuadro de un video, no una foto
     deAudio?: boolean; // el mensaje es una nota de voz transcripta (5/10/2026: un audio trae más que una pregunta)
+    /** la caja tocó «Al bot» (28/11/2026, caja-y-bot.ts): el turno es su indicación, sin mensaje del cliente */
+    deLaCaja?: { texto: string; tema?: string | null };
   }) {
     // Patrón MetoGroup: el puente manda el número al que LLEGÓ el mensaje y el
     // sistema resuelve la línea. Así un mismo flujo de n8n sirve para cualquier
@@ -591,7 +594,7 @@ export class BotService {
   private async charlaInterna(
     linea: string,
     telefono: string,
-    dto: { mensaje?: string; mensajeId?: string; archivoBase64?: string; mimeType?: string; archivoUrl?: string; vistaPreviaDeVideo?: boolean; deAudio?: boolean },
+    dto: { mensaje?: string; mensajeId?: string; archivoBase64?: string; mimeType?: string; archivoUrl?: string; vistaPreviaDeVideo?: boolean; deAudio?: boolean; deLaCaja?: { texto: string; tema?: string | null } },
   ) {
     // idempotencia: si Meta/n8n reintentan el mismo mensaje, devolver la misma
     // respuesta sin volver a procesar (clave = id del mensaje de WhatsApp)
@@ -616,6 +619,11 @@ export class BotService {
     // 1) armar el texto del turno del usuario. Si vino un adjunto (factura),
     //    se procesa ACÁ (nunca pasa base64 por el modelo) y se inyecta el resultado.
     let texto = (dto.mensaje ?? '').trim();
+    // LA CAJA LE HABLA AL BOT (28/11/2026, caja-y-bot.ts): el turno es la indicación de la caja,
+    // entera entre corchetes; para las reglas de abajo no hay texto del cliente (nada de lo que
+    // escribió la caja cuenta como un «sí» del cliente: el pedido lo sigue confirmando él)
+    const deLaCaja = dto.deLaCaja?.texto?.trim() ? dto.deLaCaja : null;
+    if (deLaCaja) texto = notaDeLaCajaParaElBot(deLaCaja.texto, deLaCaja.tema);
     let imagenDelTurno: { base64: string; mime: string } | null = null;
     let documentoDelTurno: { base64: string } | null = null;
     if (dto.archivoBase64) {
@@ -754,7 +762,7 @@ export class BotService {
     if (await this.esNumeroDelEquipo(telefono)) return callar('número del equipo');
     // del otro lado contesta una máquina (bot de menú de otra empresa): no se le
     // habla, o las dos máquinas charlan en ronda (24/9/2026)
-    if (esContestadorAutomatico(texto, historial.filter((m) => m.role === 'user').slice(-12).map((m) => String(m.content)))) {
+    if (!deLaCaja && esContestadorAutomatico(texto, historial.filter((m) => m.role === 'user').slice(-12).map((m) => String(m.content)))) {
       return callar('contestador automático del otro lado');
     }
 
@@ -775,7 +783,7 @@ export class BotService {
     const botOfrecio = botOfrecioAlgo(String(ultimoMsgBot));
     const contestaLaLista = confirmaLaLista(texto) || /^\s*•/m.test(String(ultimoMsgBot));
     const esCierre = !contestaLaLista && (RE_CIERRE.test(texto.trim()) || (!botDejoPregunta && !botOfrecio && !RE_SI_NO.test(texto.trim()) && esCierreDeCharla(texto)));
-    if (!traeArchivo && esCierre) {
+    if (!deLaCaja && !traeArchivo && esCierre) {
       // "sí" / "dale" / "ok" CONTESTAN una pregunta del bot: esos pasan. Los demás
       // cierres, y cualquier cierre sin pregunta pendiente, no se responden.
       // 9/10/2026: al «¿Lo confirmo?», «Perfecto», «👍», «Dale gracias» o «Joya» son un sí
@@ -868,7 +876,7 @@ export class BotService {
     // el modelo lo tomaba como pedido nuevo y armaba el mismo pedido otra vez.
     // También después de la confirmación por comprobante («Recibido. Tu pedido X
     // quedó confirmado…», 5/10/2026, revisión): un «Sí, gracias» iba al modelo.
-    if (!traeArchivo && RE_PEDIDO_CONFIRMADO.test(String(ultimoMsgBot).trim()) && (confirmacionInequivoca(texto) || RE_SI_NO.test(texto.trim()) || aceptaElResumen(texto).modo === 'si')) {
+    if (!deLaCaja && !traeArchivo && RE_PEDIDO_CONFIRMADO.test(String(ultimoMsgBot).trim()) && (confirmacionInequivoca(texto) || RE_SI_NO.test(texto.trim()) || aceptaElResumen(texto).modo === 'si')) {
       return callar('acuse de un pedido ya confirmado');
     }
 
@@ -878,7 +886,7 @@ export class BotService {
     // cotización y se vuelve a pedir confirmación en una línea, con el total.
     {
       const medio = /^(?:en |con |pago (?:en |con )?)?(efectivo|tarjeta(?: de (?:d[eé]bito|cr[eé]dito))?|d[eé]bito|cr[eé]dito)[\s!.]*$/i.exec(texto.trim())?.[1];
-      if (!traeArchivo && medio && /¿lo confirmo\?/i.test(String(ultimoMsgBot))) {
+      if (!deLaCaja && !traeArchivo && medio && /¿lo confirmo\?/i.test(String(ultimoMsgBot))) {
         const { data: q } = await this.db.from('bot_cotizaciones').select('id, total, tipo, notas, items, confirmada_en, creada_en')
           .eq('telefono', telefono).eq('linea', linea).order('creada_en', { ascending: false }).limit(1).maybeSingle();
         if (q && !q.confirmada_en && Date.now() - new Date(q.creada_en).getTime() < 3 * 3600_000 && String(ultimoMsgBot).includes(`$${pesos(Number(q.total))}`)) {
@@ -916,7 +924,7 @@ export class BotService {
     const esUltimoLoConfirmo = RE_LO_CONFIRMO.test(String(ultimoMsgBot));
     const presentado = esUltimoLoConfirmo ? String(ultimoMsgBot) : loConfirmoVigente(historial, texto);
     const aceptaSi = aceptaElResumen(texto).modo === 'si';
-    if (!traeArchivo && presentado && (aceptaSi || (esUltimoLoConfirmo && pareceAceptacion(texto)))) {
+    if (!deLaCaja && !traeArchivo && presentado && (aceptaSi || (esUltimoLoConfirmo && pareceAceptacion(texto)))) {
       try {
         const loUltimoEsElBot = historial[historial.length - 1]?.role === 'assistant';
         const creado = await this.crearPedido({ telefono, linea, confirmacion: texto, resumenPresentado: presentado },
@@ -1020,6 +1028,13 @@ export class BotService {
         return temaDeConsulta(c.tema) || (t.match(/¿[^?]+\?/g)?.join(' ') ?? t).slice(0, 120);
       };
       estado.push(`Consultas internas abiertas, ya en manos de administración (al cliente NO le menciones nada de eso: ni que está pendiente, ni que consultás, ni que le vas a confirmar; no las vuelvas a consultar; si suma un dato sobre una, consultar_interno con ese MISMO tema y se le agrega; si su mensaje es solo sobre eso, no escribas nada: la respuesta le llega cuando conteste el área): ${consultasAbiertas.slice(0, 5).map((c) => `«${deQueTrata(c)}»`).join(', ')}`);
+    }
+    // LO QUE LA CAJA YA CONTESTÓ (Leandro, 28/11/2026, caja-y-bot.ts). Contestada, la consulta
+    // salía de «abiertas» y el bot no la veía más; lo que escribió Jaqueline quedaba en la charla
+    // como si lo hubiera dicho él. Con Alexandra volvió a consultar lo mismo dos veces.
+    if (tipoLinea === 'pedidos') {
+      const yaContestoLaCaja = respuestasDeLaCajaParaElBot(await this.consultasContestadas(linea, telefono, HORAS_CONSULTA_ABIERTA), temaDeConsulta);
+      if (yaContestoLaCaja) estado.push(yaContestoLaCaja);
     }
     // LO QUE ESCRIBIÓ UNA PERSONA DESDE EL TELÉFONO (21/10/2026). Queda en el hilo como mensaje
     // de la casa y el modelo no sabía que no era suyo: con la regla del 16/10 («si contesta lo
@@ -1177,7 +1192,7 @@ export class BotService {
     let vueltasReintento = 0;
     // lo que necesita cada herramienta del turno (el bucle, las correcciones y la
     // reescritura tras una consulta usan el mismo)
-    const ctxHerr: { cotizacion?: any } & Record<string, any> = { charlaViva, convActualizadoEn: conv?.actualizado_en ? String(conv.actualizado_en) : undefined, ultimoBot: ultimoDelBot, ultimosBot: ultimosDelBot, ultimosCliente: ultimosDelCliente, textoCliente: texto, fallos: fallosDelTurno, archivoUrl: dto.archivoUrl, fija: respuestaFija, salidas: salidasDelTurno, archivo: archivoDelTurno, historial, cotizacion: undefined,
+    const ctxHerr: { cotizacion?: any } & Record<string, any> = { charlaViva, convActualizadoEn: conv?.actualizado_en ? String(conv.actualizado_en) : undefined, ultimoBot: ultimoDelBot, ultimosBot: ultimosDelBot, ultimosCliente: ultimosDelCliente, textoCliente: deLaCaja ? '' : texto, deLaCaja: !!deLaCaja, fallos: fallosDelTurno, archivoUrl: dto.archivoUrl, fija: respuestaFija, salidas: salidasDelTurno, archivo: archivoDelTurno, historial, cotizacion: undefined,
       // no_contestar lo acepta siempre ante un proveedor (también el que se registró en este turno)
       esProveedor: () => esProveedor || herramientasDelTurno.has('registrar_proveedor') };
     const ejecutarEnElTurno = (b: Anthropic.ToolUseBlock) => { herramientasDelTurno.add(b.name); return this.ejecutarHerramienta(b, telefono, linea, ctxHerr); };
@@ -2034,7 +2049,8 @@ export class BotService {
     // 4) persistir memoria (solo los turnos de texto, recortada) + tokens acumulados
     const nuevoHistorial = [
       ...historial,
-      { role: 'user' as const, content: texto },
+      // la indicación de la caja queda en la charla marcada (no la escribió el cliente)
+      { role: 'user' as const, content: texto, ...(deLaCaja ? { de: 'caja' as const, en: new Date().toISOString() } : {}) },
       ...(respuesta ? [{ role: 'assistant' as const, content: respuesta }] : []),
     ].slice(-MAX_HISTORIAL);
     const { data: convPrev } = await this.db
@@ -2380,7 +2396,7 @@ export class BotService {
     block: Anthropic.ToolUseBlock,
     telefono: string,
     linea: string = 'pedidos', // todos los llamados del servicio pasan la línea del turno
-    ctx: { ultimoBot?: string; ultimosBot?: string[]; ultimosCliente?: string[]; textoCliente?: string; fallos?: Map<string, number>; archivoUrl?: string; fija?: { texto?: string; consultaPendiente?: boolean; operacion?: boolean; derivada?: boolean; datosPago?: string; pagoEnAdministracion?: boolean; silencio?: { motivo: MotivoDeSilencio; paraQuien?: string; resumen?: string; porReglas?: boolean } }; salidas?: string[]; archivo?: ArchivoDelTurno; historial?: MensajeDeCharla[]; cotizacion?: any; charlaViva?: boolean; convActualizadoEn?: string; esProveedor?: () => boolean } = {},
+    ctx: { ultimoBot?: string; ultimosBot?: string[]; ultimosCliente?: string[]; textoCliente?: string; fallos?: Map<string, number>; archivoUrl?: string; fija?: { texto?: string; consultaPendiente?: boolean; operacion?: boolean; derivada?: boolean; datosPago?: string; pagoEnAdministracion?: boolean; silencio?: { motivo: MotivoDeSilencio; paraQuien?: string; resumen?: string; porReglas?: boolean } }; salidas?: string[]; archivo?: ArchivoDelTurno; historial?: MensajeDeCharla[]; cotizacion?: any; charlaViva?: boolean; convActualizadoEn?: string; esProveedor?: () => boolean; deLaCaja?: boolean } = {},
   ): Promise<Anthropic.ToolResultBlockParam> {
     const input: any = block.input;
     const skusVistosEnTurno = this.skusDe(telefono);
@@ -2407,7 +2423,8 @@ export class BotService {
         case 'preparar_pedido': {
           // el comprobante ya creó el pedido en este turno: otro resumen armaría un segundo pedido
           if (ctx.fallos?.get('__pedido_creado__') === 1) { out = { error: 'El pedido ya quedó confirmado en este turno: no prepares otro. La respuesta al cliente la arma el sistema.' }; break; }
-          if (!puedeCotizar(ctx.textoCliente ?? '', ctx.ultimosBot ?? [], (ctx.ultimosCliente ?? []).slice(0, -1))) { out = { error: TODAVIA_SIN_PRECIOS }; break; }
+          // con la indicación de la caja («Al bot», 28/11/2026) el precio ya está autorizado: se cotiza
+          if (!ctx.deLaCaja && !puedeCotizar(ctx.textoCliente ?? '', ctx.ultimosBot ?? [], (ctx.ultimosCliente ?? []).slice(0, -1))) { out = { error: TODAVIA_SIN_PRECIOS }; break; }
           // las notas salen en el resumen que lee el cliente: nunca «pagado» (5/10/2026)
           if (input && typeof input.notas === 'string') input.notas = notasSinPagado(input.notas);
           out = await this.prepararPedido(telefono, linea, input, ctx.textoCliente, ctx.ultimoBot, ctx.ultimosCliente, ctx.ultimosBot);
@@ -2514,7 +2531,7 @@ export class BotService {
           break;
         }
         case 'cotizar_pedido': {
-          if (!puedeCotizar(ctx.textoCliente ?? '', ctx.ultimosBot ?? [], (ctx.ultimosCliente ?? []).slice(0, -1))) {
+          if (!ctx.deLaCaja && !puedeCotizar(ctx.textoCliente ?? '', ctx.ultimosBot ?? [], (ctx.ultimosCliente ?? []).slice(0, -1))) {
             // frena los precios, pero avisa lo que no alcanza: sin cantidades de
             // stock a la vista, el bot no tenía cómo saberlo (500 Fernet, 1/10/2026)
             let faltan = '';
@@ -2687,7 +2704,8 @@ export class BotService {
           // encabeza la respuesta del área al cliente, «Sobre <tema>: …»)
           const tema = String(input.tema ?? '').trim();
           if (!consulta) { out = { error: 'consultar_interno necesita la consulta concreta.' }; break; }
-          out = await this.consultarInterno(linea, telefono, area, consulta, direccion, ctx.archivoUrl, tema);
+          // lo que la caja ya contestó no se vuelve a preguntar; con `falta`, una sola repregunta (28/11/2026)
+          out = await this.consultarInterno(linea, telefono, area, consulta, direccion, ctx.archivoUrl, tema, { falta: String(input.falta ?? '').trim() || undefined, noRepetirContestada: true });
           if ((out as any)?.consultado && ctx.fija) {
             ctx.fija.consultaPendiente = true;
             // al cliente no se le avisa ni una ni otra (6/10/2026); el tema sirve para no repetirla
@@ -2966,14 +2984,14 @@ export class BotService {
         if (match.length && (!hayConStock || stock.length < 5 || sinMarca)) {
           const { data: porCat } = await this.db
             .from('productos')
-            .select('sku, nombre, stock(cantidad, sucursal:sucursales(nombre))')
+            .select('sku, nombre, se_arma_a_pedido, stock(cantidad, sucursal:sucursales(nombre))')
             .in('categoria_id', match.map((c) => c.id))
             .eq('activo', true)
             .limit(200);
           const vistos = new Set(stock.map((p: any) => p.sku));
           for (const p of ((porCat ?? []) as any[])) {
             const total = (p.stock ?? []).reduce((a: number, r: any) => a + Number(r.cantidad), 0);
-            if (total > 0 && !vistos.has(p.sku)) {
+            if ((total > 0 || p.se_arma_a_pedido === true) && !vistos.has(p.sku)) {
               stock.push({ sku: p.sku, nombre: p.nombre, total, sucursales: (p.stock ?? []).map((r: any) => ({ sucursal: r.sucursal?.nombre, cantidad: Number(r.cantidad) })) });
               vistos.add(p.sku);
             }
@@ -2987,7 +3005,7 @@ export class BotService {
     // búsqueda de texto con otro límite: antes se cruzaban 40 filas de stock con
     // 8 de precio y quedaban productos "sin precio" que sí lo tenían (auditoría:
     // "el precio no me está tomando en el sistema" con un hielo cotizado 6 turnos antes).
-    const { data: prods } = await this.db.from('productos').select('id, sku, es_alcohol, unidades_pack, vendido_por_peso, unidades_vendidas, categoria:categorias(nombre)').in('sku', stock.map((p: any) => p.sku));
+    const { data: prods } = await this.db.from('productos').select('id, sku, es_alcohol, unidades_pack, vendido_por_peso, unidades_vendidas, se_arma_a_pedido, categoria:categorias(nombre)').in('sku', stock.map((p: any) => p.sku));
     const esMayorista = telefono ? (await this.identificarCliente(telefono).catch(() => null as any))?.mayorista === true : false;
     const idPorSku = new Map((prods ?? []).map((p: any) => [p.sku, p]));
     const precios = await this.preciosDelCliente((prods ?? []).map((p: any) => p.id), telefono);
@@ -2995,8 +3013,13 @@ export class BotService {
     // los sin stock se marcan bien claro: el modelo los ofrecía igual. Se listan
     // por nombre hasta 6 (para que pueda decir "el de litro no hay"); el resto
     // solo se cuenta: cada fila vuelve a viajar en cada vuelta del modelo.
-    const conStock = stock.filter((p: any) => Number(p.total) > 0);
-    const sinStock = stock.filter((p: any) => !(Number(p.total) > 0));
+    // LO QUE SE ARMA A PEDIDO SE VENDE SIN STOCK (Leandro, 28/11/2026: «sí, las cuatro»). Las
+    // picadas tienen stock 0 siempre (se arman cuando las piden) y salían «[SIN STOCK — no
+    // ofrecer]»: el bot no las podía cotizar y le preguntaba a la caja precio y si se podía
+    // (Fabián 27/11, Alexandra 28/11: tres consultas en 7 minutos y ningún pedido).
+    const aPedido = (p: any) => esArmadoAPedido(idPorSku.get(p.sku));
+    const conStock = stock.filter((p: any) => Number(p.total) > 0 || aPedido(p));
+    const sinStock = stock.filter((p: any) => !(Number(p.total) > 0) && !aPedido(p));
     // las variedades que se conocen de cada producto VARIOS (20/11/2026: las dice quien arma)
     const conocidas: Map<string, string[]> = (await this.reemplazos?.variedadesDe((prods ?? []).map((p: any) => String(p.id))).catch(() => null)) ?? new Map<string, string[]>();
     const items = conStock.map((p: any) => {
@@ -3013,6 +3036,7 @@ export class BotService {
         alcohol: !!prod?.es_alcohol,
         ...presentacionProducto({ ...prod, nombre: p.nombre }),
         medida: etiquetaVolumen(volumenMl(p.nombre)),
+        ...(aPedido(p) ? { seArmaAPedido: true } : {}),
         disponible: true, // cantidades y sucursales no viajan: son internas (1/10/2026)
       });
     });
@@ -3037,7 +3061,7 @@ export class BotService {
     // retiro (Sant Thomas): algo que solo está en Santa Inés tampoco se puede pedir
     const { data: sucPickB } = await this.db.from('sucursales').select('nombre').eq('activa', true).eq('pickup', true).limit(1).maybeSingle();
     const nombrePick = String(sucPickB?.nombre ?? 'Suc Sant Thomas');
-    const pedible = (p: any) => (p.sucursales ?? []).some((x: any) => String(x.sucursal) === nombrePick && Number(x.cantidad) > 0);
+    const pedible = (p: any) => aPedido(p) || (p.sucursales ?? []).some((x: any) => String(x.sucursal) === nombrePick && Number(x.cantidad) > 0);
     // se disparan cuando lo mejor rankeado no se puede pedir, o cuando hay menos de
     // 3 opciones pedibles (el cliente que pide "Quilmes clásica" merece ver Brahma,
     // Imperial, Andes… y no solo "Quilmes IPA")
@@ -3049,11 +3073,11 @@ export class BotService {
           categoriaAlt = (ref as any).categoria?.nombre ?? null;
           const { data: mismos } = await this.db
             .from('productos')
-            .select('id, sku, nombre, es_alcohol, unidades_pack, vendido_por_peso, stock(cantidad, sucursal:sucursales(nombre))')
+            .select('id, sku, nombre, es_alcohol, unidades_pack, vendido_por_peso, se_arma_a_pedido, stock(cantidad, sucursal:sucursales(nombre))')
             .eq('categoria_id', (ref as any).categoria_id)
             .eq('activo', true)
             .limit(80);
-          const conAlgo = ((mismos ?? []) as any[]).filter((p) => (p.stock ?? []).some((r: any) => Number(r.cantidad) > 0 && String(r.sucursal?.nombre ?? '') === nombrePick));
+          const conAlgo = ((mismos ?? []) as any[]).filter((p) => esArmadoAPedido(p) || (p.stock ?? []).some((r: any) => Number(r.cantidad) > 0 && String(r.sucursal?.nombre ?? '') === nombrePick));
           if (conAlgo.length) {
             const pr = await this.preciosDelCliente(conAlgo.map((p) => p.id), telefono);
             const precioDe = new Map<string, any>((pr ?? []).map((r: any) => [r.producto_id, r]));
@@ -3126,6 +3150,7 @@ export class BotService {
       ...(otros ? { otros } : {}),
       ...(tamanos ? { tamanos } : {}),
       ...(avisoGrandes ? { formatosGrandes: avisoGrandes } : {}),
+      ...(items.some((i: any) => i.seArmaAPedido) ? { seArmanAPedido: AVISO_SE_ARMA_A_PEDIDO } : {}),
       ...(sinStock.length
         ? {
             sinStock: `${sinStock.slice(0, 6).map((p: any) => p.nombre).join(' | ')}${sinStock.length > 6 ? ` | +${sinStock.length - 6} más` : ''} [SIN STOCK — no ofrecer]`,
@@ -3189,7 +3214,7 @@ export class BotService {
       if (!sku || !Number.isFinite(cantidad) || !(cantidad > 0)) throw new BadRequestException('Cada renglón necesita SKU y cantidad positiva finita');
 
       // por SKU exacto: la búsqueda por texto fallaba con códigos cortos (L1063)
-      const { data: prod } = await this.db.from('productos').select('id, sku, nombre, activo, unidades_pack, vendido_por_peso, categoria:categorias(nombre), stock(cantidad, sucursal_id)').eq('sku', sku).maybeSingle();
+      const { data: prod } = await this.db.from('productos').select('id, sku, nombre, activo, unidades_pack, vendido_por_peso, se_arma_a_pedido, categoria:categorias(nombre), stock(cantidad, sucursal_id)').eq('sku', sku).maybeSingle();
       if (!prod || prod.activo === false) {
         renglones.push({ sku, cantidad, error: 'No existe ese código en el catálogo' });
         hayFaltantes = true;
@@ -3223,7 +3248,9 @@ export class BotService {
         stockTotal: ((prod as any).stock ?? []).reduce((a: number, r: any) => a + Number(r.cantidad), 0),
         stockSantThomas: ((prod as any).stock ?? []).filter((r: any) => sucPickId && r.sucursal_id === sucPickId).reduce((a: number, r: any) => a + Number(r.cantidad), 0),
       };
-      const disponible = Number(p.stockSantThomas ?? 0);
+      // lo que se arma a pedido (las picadas) no depende del stock: se arma cuando lo piden (28/11/2026)
+      const aPedido = esArmadoAPedido(prod);
+      const disponible = aPedido ? cantidad : Number(p.stockSantThomas ?? 0);
       const unitario = Number(p.precio ?? 0);
       if (!(unitario > 0)) {
         renglones.push({ sku, nombre: p.nombre, cantidad, error: 'Sin precio cargado' });
@@ -3254,7 +3281,7 @@ export class BotService {
         ...presentacionProducto({ ...prod, nombre: p.nombre }),
         subtotal,
         ...(conDescuento ? { subtotalEfectivo } : {}),
-        stockDisponible: disponible,
+        ...(aPedido ? { seArmaAPedido: true } : { stockDisponible: disponible }),
         alcanzaElStock: disponible >= cantidad,
         ...(disponible < cantidad ? { aviso: `No alcanza el stock para ${cantidad}. NO le digas al cliente cuántas hay ni dónde: decile UNA sola vez en la charla que esa cantidad no la tenés disponible ahora (si ya se lo dijiste, no lo repitas) y llamá consultar_interno, sin decirle nada de eso al cliente (ni que lo consultás, ni que le vas a confirmar). No prometas lo que no hay.` } : {}),
         ...(desvio ? { reemplazo: `Es un reemplazo (${desvio}): aclaralo en su renglón, sin preguntar («no hay de 1 L»). Si es otra medida, la cantidad tiene que llegar a lo que pidió (1 L = 2 × 500 ml).` } : {}),
@@ -3912,6 +3939,25 @@ export class BotService {
   // Se leen con eq/is/gte/order/limit; si la columna tema todavía no está en la
   // base (db/migracion-consultas-tema.sql sin aplicar), se leen sin ella. Ante
   // cualquier falla, ninguna: la consulta sigue como antes.
+  /**
+   * Las que la caja ya contestó en las últimas `horas` (28/11/2026, caja-y-bot.ts), la más nueva
+   * primero: las que le llegaron al cliente y las indicaciones para el bot («Al bot»). Las que
+   * quedaron retenidas (charla en pausa) no: el cliente nunca las vio. Ante cualquier falla, ninguna.
+   */
+  private async consultasContestadas(linea: string, telefono: string, horas: number): Promise<any[]> {
+    const desde = new Date(Date.now() - horas * 3600_000).toISOString();
+    const leer = async (columnas: string): Promise<{ data: any; error: any }> => await this.db.from('bot_consultas_internas').select(columnas)
+      .eq('linea', linea).eq('telefono_cliente', telefono).not('respondido_en', 'is', null).not('respuesta_admin', 'is', null)
+      .gte('respondido_en', desde).order('respondido_en', { ascending: false }).limit(10);
+    try {
+      let r = await leer('id, area, consulta, tema, respuesta_admin, mensaje_cliente, para_el_bot, respondido_en');
+      if (r?.error) r = await leer('id, area, consulta, tema, respuesta_admin, mensaje_cliente, respondido_en');
+      return Array.isArray(r?.data) ? r.data.filter(llegoOSeLeIndico) : [];
+    } catch {
+      return [];
+    }
+  }
+
   private async consultasAbiertas(linea: string, telefono: string, horas: number): Promise<any[]> {
     const desde = new Date(Date.now() - horas * 3600_000).toISOString();
     const leer = async (columnas: string): Promise<{ data: any; error: any }> => await this.db.from('bot_consultas_internas').select(columnas)
@@ -3929,8 +3975,8 @@ export class BotService {
   // Registra la pregunta, avisa al área y espera el dato. Al cliente no se le
   // dice nada (consulta silenciosa, 6/10/2026): lo que conteste el área le llega
   // como respuesta final (llevarRespuestaDeConsulta).
-  async consultarInterno(linea: string, telefono: string, area: string, consulta: string, direccion = '', archivoUrl?: string, tema?: string)
-    : Promise<{ consultado: boolean; yaEstaba?: boolean; consulta_id?: string; tema?: string; area: string; avisoPorWhatsapp: boolean; aviso: string }> {
+  async consultarInterno(linea: string, telefono: string, area: string, consulta: string, direccion = '', archivoUrl?: string, tema?: string, opciones: { falta?: string; noRepetirContestada?: boolean } = {})
+    : Promise<{ consultado: boolean; yaEstaba?: boolean; yaContestada?: boolean; consulta_id?: string; tema?: string; area: string; avisoPorWhatsapp: boolean; aviso: string }> {
     consulta = String(consulta).replace(/<[^>]*>/g, '').trim().slice(0,1000);
     direccion = /[<>]/.test(direccion) ? '' : direccion.slice(0,300);
     if (!consulta) throw new BadRequestException('Falta la consulta concreta');
@@ -3997,6 +4043,24 @@ export class BotService {
           avisoPorWhatsapp: false,
           aviso: 'Esa consulta ya estaba abierta en la caja y se le sumó el dato. Al cliente no le menciones nada de eso (ni que está pendiente, ni que consultás, ni que le vas a confirmar): contestá solo lo demás de su mensaje; si no hay nada más, no escribas nada.',
         };
+      }
+    }
+
+    // LO QUE LA CAJA YA CONTESTÓ NO SE VUELVE A PREGUNTAR (Leandro, 28/11/2026, caja-y-bot.ts).
+    // Con Alexandra fueron tres consultas sobre «las dos picadas chicas» en 7 minutos: cada vez
+    // que la caja contestaba, el bot abría otra. Ahora no se abre; el bot recibe lo que dijo la
+    // caja. Solo si dice qué dato concreto falta (`falta`) se repregunta, y una sola vez por tema.
+    // Vale para lo que pide el bot (consultar_interno); los reclamos y los pagos siguen su camino.
+    if (!esPrueba && opciones.noRepetirContestada) {
+      const contestadas = contestadasDeLoMismo({ consulta, tema: temaCliente }, await this.consultasContestadas(linea, telefono, HORAS_CONSULTA_ABIERTA), (n, c) => mismaConsulta(n, c, nombre));
+      if (contestadas.length) {
+        const d = decidirRepregunta(contestadas, opciones.falta);
+        if (!d.abrir) {
+          this.log.log(`consulta de ${telefono} sobre «${temaCliente || consulta.slice(0, 60)}»: la caja ya la contestó (${contestadas[0].id}), no se abre otra`);
+          return { consultado: false, yaContestada: true, consulta_id: contestadas[0].id, tema: temaDeConsulta(contestadas[0].tema) || temaCliente, area, avisoPorWhatsapp: false, aviso: d.aviso };
+        }
+        consulta = d.consulta(consulta);
+        this.log.log(`consulta de ${telefono}: repregunta de «${temaCliente || consulta.slice(0, 60)}» (falta: ${opciones.falta})`);
       }
     }
 
@@ -4556,6 +4620,62 @@ export class BotService {
     return resultadoParaLaCaja(r, String(nombre));
   }
 
+  /**
+   * «AL BOT» (Leandro, 28/11/2026, caja-y-bot.ts): lo que escribe la caja es una indicación para el
+   * bot («sí, confirmalo», «salen $44.500 c/u»), no un texto para el cliente. Con Alexandra, «Si m,
+   * confírmalo» le llegó a la clienta tal cual. Ahora: la consulta queda contestada y marcada
+   * para_el_bot, el bot da un turno con esa indicación (sin mensaje del cliente) y le escribe él,
+   * con sus palabras y por el camino de siempre (cotizar, «¿Lo confirmo?»). Con la charla en pausa
+   * no hay turno: queda anotada y la caja se entera, como con «Mandar».
+   */
+  async indicarAlBotDesdeLaCaja(id: string, texto: string, usuarioId?: string | null) {
+    const problema = problemaDeLaIndicacion(texto);
+    if (problema) throw new BadRequestException(problema);
+    const t = String(texto).trim();
+    const { data: c } = await this.db.from('bot_consultas_internas').select('*').eq('id', String(id ?? '')).maybeSingle();
+    if (!c) throw new BadRequestException('Esa pregunta ya no está.');
+    const nombre = (c as any).nombre ?? await this.nombreDeContacto(String((c as any).telefono_cliente)).catch(() => 'el cliente');
+    // la toma el primero, y queda cerrada en el mismo paso: el reintento de entregas
+    // (seguirConsultasPendientes) nunca le manda al cliente una indicación para el bot
+    const ahora = new Date().toISOString();
+    const { data: tomada, error: eToma } = await this.db.from('bot_consultas_internas')
+      .update({ respuesta_admin: t.slice(0, 1000), para_el_bot: true, respondido_en: ahora, ...(usuarioId ? { respondida_por: usuarioId } : {}) })
+      .eq('id', (c as any).id).is('respuesta_admin', null).is('respondido_en', null).select('id');
+    if (eToma) throw new BadRequestException(`No se pudo guardar: ${eToma.message}`);
+    if (!tomada?.length) return { ok: false, texto: 'Ya la contestó otra persona.' };
+    await this.db.from('alertas_internas').update({ leida_en: ahora, ...(usuarioId ? { leida_por: usuarioId } : {}) })
+      .eq('tipo', 'consulta').filter('referencia->>consulta_id', 'eq', String((c as any).id)).is('leida_en', null).then(() => null, () => null);
+    const linea = String((c as any).linea ?? await this.lineas.principal());
+    const tel = String((c as any).telefono_cliente);
+    const cfg = await this.lineas.config(linea);
+    const { data: conv } = await this.db.from('bot_conversaciones').select('bot_activo').eq('linea', linea).eq('telefono', tel).maybeSingle();
+    if (!cfg?.bot_activo || (conv as any)?.bot_activo === false) {
+      const r = await this.retenerRespuestaDeConsulta({ ...(c as any), para_el_bot: true }, t, '', !cfg?.bot_activo ? 'el bot está apagado en la línea' : 'la charla la atiende una persona (el bot está pausado)');
+      return resultadoParaLaCaja(r, String(nombre));
+    }
+    let r: any;
+    try {
+      r = await this.charla({ linea, telefono: tel, deLaCaja: { texto: t, tema: temaDeConsulta((c as any).tema) || null } });
+    } catch (e: any) {
+      this.log.error(`indicación de la caja ${(c as any).id} para ${tel}: el bot no pudo seguir (${e?.message ?? e})`);
+      await this.db.from('bot_notas_equipo').insert({ linea, telefono: tel, nota: `[indicación de la caja que el bot no pudo seguir] ${t}`.slice(0, 1500) }).then(() => null, () => null);
+      return { ok: false, texto: 'El bot no pudo seguir la charla. Quedó anotado en su charla: escribile vos desde RESPONDE.' };
+    }
+    const respuesta = typeof r?.respuesta === 'string' ? r.respuesta.trim() : '';
+    let envio: any = null;
+    if (respuesta) {
+      const destino = tel.length >= 14 ? `${tel}@lid` : tel;
+      envio = await this.enviarConTarjeta(destino, tel, { ...r, respuesta }, linea).catch((e: any) => ({ enviado: false, motivo: e?.message ?? String(e) }));
+      await this.respondeRegistrar(destino, (c as any).nombre ?? null, '', respuesta).catch(() => null);
+      await this.db.from('bot_consultas_internas').update({ mensaje_cliente: respuesta.slice(0, 2000) }).eq('id', (c as any).id).then(() => null, () => null);
+      if (envio?.enviado === false) {
+        await this.db.from('bot_notas_equipo').insert({ linea, telefono: tel, nota: `[no entregado] El bot siguió la indicación de la caja pero WhatsApp no lo mandó (${envio?.motivo ?? 'sin motivo'}): ${respuesta.slice(0, 300)}` }).then(() => null, () => null);
+      }
+    }
+    this.log.log(`indicación de la caja ${(c as any).id} para ${tel}${usuarioId ? ` (de ${usuarioId})` : ''}: ${respuesta ? `el bot le escribió${envio?.enviado === false ? ' (no salió)' : ''}` : 'el bot no le escribió nada'}`);
+    return resultadoAlBotParaLaCaja({ respuesta, enviado: envio?.enviado, motivo: envio?.motivo }, String(nombre));
+  }
+
   /** «Ya no hace falta»: la pregunta se cierra sin mandarle nada al cliente (el bot ya lo resolvió, o se fue). */
   async cerrarConsultaDesdeLaCaja(id: string, usuarioId?: string | null) {
     const { data: cerrada, error } = await this.db.from('bot_consultas_internas')
@@ -4570,6 +4690,8 @@ export class BotService {
   }
 
   private async llevarRespuestaDeConsulta(c: any, respuesta: string, admin: string, botActivo: boolean) {
+    // una indicación para el bot («Al bot», 28/11/2026) nunca le llega al cliente tal cual
+    if (c?.para_el_bot) return { contestado: false, motivo: 'era una indicación para el bot: no va al cliente' };
     const texto = String(respuesta ?? '').trim();
     const { error: eRespuesta } = await this.db.from('bot_consultas_internas').update({ respuesta_admin: texto.slice(0,1000) }).eq('id', c.id);
     if (eRespuesta) throw new Error('No se pudo guardar la respuesta del equipo');
@@ -4632,7 +4754,8 @@ export class BotService {
         .eq('tipo', 'consulta').filter('referencia->>consulta_id', 'eq', c.id).is('leida_en', null);
     } catch { /* la campanita no frena la entrega */ }
     await this.db.from('bot_conversaciones').upsert({ linea: c.linea, telefono: c.telefono_cliente,
-      mensajes: [...hist, { role: 'assistant', content: mensaje }].slice(-MAX_HISTORIAL), actualizado_en: new Date().toISOString(),
+      // de: 'caja' (28/11/2026): lo escribió la caja, no el bot; el estado de la charla se lo dice al bot
+      mensajes: [...hist, { role: 'assistant', content: mensaje, de: 'caja', en: new Date().toISOString() }].slice(-MAX_HISTORIAL), actualizado_en: new Date().toISOString(),
     }, { onConflict: 'linea,telefono' });
     await this.respondeRegistrar(destino, c.nombre ?? null, '', mensaje).catch(() => null);
     return { contestado: true, motivo: 'respuesta del equipo enviada al cliente' };

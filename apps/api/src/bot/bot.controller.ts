@@ -97,6 +97,12 @@ export class BotPruebaController {
     return this.bot.responderConsultaDesdeLaCaja(id, String(b?.texto ?? ''), req.usuario?.sub ?? null);
   }
 
+  // «Al bot» (28/11/2026): lo que escribe la caja es una indicación para el bot, no para el cliente
+  @Post('consultas-caja/:id/al-bot')
+  indicarAlBotConsultaCaja(@Param('id') id: string, @Body() b: { texto?: string }, @Req() req: any) {
+    return this.bot.indicarAlBotDesdeLaCaja(id, String(b?.texto ?? ''), req.usuario?.sub ?? null);
+  }
+
   @Post('consultas-caja/:id/cerrar')
   cerrarConsultaCaja(@Param('id') id: string, @Req() req: any) {
     return this.bot.cerrarConsultaDesdeLaCaja(id, req.usuario?.sub ?? null);

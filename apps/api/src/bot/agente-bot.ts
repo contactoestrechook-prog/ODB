@@ -140,6 +140,7 @@ export const HERRAMIENTAS_PEDIDOS: Anthropic.Tool[] = [
         consulta: { type: 'string', description: 'La pregunta concreta, en una línea, con lo que pidió el cliente.' },
         direccion: { type: 'string', description: 'Dirección completa del cliente (calle, número, barrio/localidad) si la consulta es de reparto. Cadena vacía si no aplica.' },
         tema: { type: 'string', description: 'De qué se trata, en 2 a 6 palabras y con artículo: «la caja para viajar», «el PerSe Inseparable», «el envío a Ruta 52». Nada interno: ni stock, ni unidades, ni la sucursal donde hay, ni el local, ni compras. Uso interno: junta la misma consulta y, cuando contesta el área, encabeza la respuesta al cliente («Sobre la caja para viajar: …»).' },
+        falta: { type: 'string', description: 'Solo si la caja YA contestó este mismo tema (figura en «La caja YA contestó») y su respuesta no trae un dato que necesitás: cuál falta, en pocas palabras («el precio»). Sin esto, un tema que la caja ya contestó no se vuelve a consultar; con esto se repregunta una sola vez.' },
       },
       required: ['area', 'consulta', 'tema'],
     },
