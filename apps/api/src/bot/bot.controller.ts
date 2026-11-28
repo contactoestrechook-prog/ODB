@@ -97,6 +97,22 @@ export class BotPruebaController {
     return this.bot.responderConsultaDesdeLaCaja(id, String(b?.texto ?? ''), req.usuario?.sub ?? null);
   }
 
+  // «Confirmó y no entró» (28/11/2026): el «sí» del cliente sin pedido, a los 5 minutos, suena en la caja
+  @Get('pedidos-sin-cargar')
+  pedidosSinCargar() {
+    return this.bot.pedidosSinCargarParaLaCaja();
+  }
+
+  @Post('pedidos-sin-cargar/:id/cargar')
+  cargarPedidoSinCargar(@Param('id') id: string, @Req() req: any) {
+    return this.bot.cargarPedidoSinCargar(id, req.usuario?.sub ?? null);
+  }
+
+  @Post('pedidos-sin-cargar/:id/cerrar')
+  cerrarPedidoSinCargar(@Param('id') id: string, @Req() req: any) {
+    return this.bot.cerrarPedidoSinCargar(id, req.usuario?.sub ?? null);
+  }
+
   // «Al bot» (28/11/2026): lo que escribe la caja es una indicación para el bot, no para el cliente
   @Post('consultas-caja/:id/al-bot')
   indicarAlBotConsultaCaja(@Param('id') id: string, @Body() b: { texto?: string }, @Req() req: any) {

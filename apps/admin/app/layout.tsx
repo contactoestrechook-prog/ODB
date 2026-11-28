@@ -10,6 +10,7 @@ import { AvisoTeTocaArmar } from "./ui/AvisoTeTocaArmar";
 import { AvisoConsultasArmado } from "./ui/AvisoConsultasArmado";
 import { AvisoFiambreria } from "./ui/AvisoFiambreria";
 import { AvisoPreguntaCliente } from "./ui/AvisoPreguntaCliente";
+import { AvisoPedidoSinCargar } from "./ui/AvisoPedidoSinCargar";
 import { AvisoSonidoApagado } from "./ui/AvisoSonidoApagado";
 import { PilaAvisos } from "./ui/PilaAvisos";
 import { AvisoFacturaAMedias } from "./ui/AvisoFacturaAMedias";
@@ -90,6 +91,8 @@ export default async function RootLayout({
         <PilaAvisos className="pila-avisos pointer-events-none fixed inset-x-0 top-(--alto-barra-movil) z-aviso flex flex-col gap-2 px-3 pt-2 *:pointer-events-auto lg:inset-x-auto lg:bottom-4 lg:right-4 lg:top-auto lg:w-[21rem] lg:px-0 lg:pt-0">
           {/* lo que un cliente preguntó y el bot no sabe: suena en la caja hasta que alguien lo contesta (21/11/2026) */}
           {!encerrado && roles.some((r) => CONTESTAN_PREGUNTAS.includes(r)) && <AvisoPreguntaCliente sucursalId={sucursalDesdeToken(token)} />}
+          {/* el cliente dijo que sí y a los 5 minutos el pedido no entró: se carga ahí mismo (28/11/2026) */}
+          {!encerrado && roles.some((r) => CONTESTAN_PREGUNTAS.includes(r)) && <AvisoPedidoSinCargar sucursalId={sucursalDesdeToken(token)} />}
           {/* a quien le asignan un pedido para armar, en cualquier pantalla (21/11/2026) */}
           {!encerrado && roles.some((r) => PUEDEN_ARMAR.includes(r)) && <AvisoTeTocaArmar />}
           {/* lo que quien arma le pregunta a la caja, y los pedidos que devuelve (21/11/2026) */}

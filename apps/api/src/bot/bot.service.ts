@@ -34,6 +34,7 @@ import { SUPABASE } from '../supabase.provider';
 import { PedidosService } from '../pedidos/pedidos.service';
 import { autorDe, type MensajeCharla, textoDelMensaje } from '../pedidos/charla-a-pedido';
 import { ENVIADO_A_CAJA, HORAS_CONSULTA_EN_CAJA, ordenDeLaCaja, problemaDeLaRespuesta, resultadoParaLaCaja, rutaDeAdjunto } from './consultas-caja';
+import { HORAS_DEL_RESUMEN, MINUTOS_PARA_AVISAR, motivoProbable, pareceQueConfirma, renglonesDelResumen, resultadoDeCargarParaLaCaja, sumarDicho } from './confirmo-sin-pedido';
 import { AVISO_SE_ARMA_A_PEDIDO, contestadasDeLoMismo, decidirRepregunta, esArmadoAPedido, llegoOSeLeIndico, notaDeLaCajaParaElBot, problemaDeLaIndicacion, respuestasDeLaCajaParaElBot, resultadoAlBotParaLaCaja } from './caja-y-bot';
 import { CatalogoService } from '../catalogo/catalogo.service';
 import { ListasService } from '../listas/listas.service';
@@ -669,6 +670,13 @@ export class BotService {
       .eq('linea', linea)
       .eq('telefono', telefono)
       .maybeSingle();
+
+    // «CONFIRMÓ Y NO ENTRÓ» (Leandro, 28/11/2026, confirmo-sin-pedido.ts): el «sí» del cliente
+    // queda anotado ANTES de las pausas y los silencios (Fabiana confirmó con la charla en pausa).
+    // Si a los 5 minutos no hay pedido, suena en la caja. No frena ni cambia este turno.
+    if (tipoLinea === 'pedidos' && !deLaCaja) {
+      this.anotarSiConfirmaSinPedido(linea, telefono, texto).catch((e: any) => this.log.warn(`no pude anotar el «sí» de ${telefono}: ${e?.message ?? e}`));
+    }
 
     // Interruptor GENERAL de la línea (emergencia): si el bot está apagado para
     // toda la línea, se guarda el mensaje y no se contesta nada.
@@ -3532,6 +3540,21 @@ export class BotService {
         ? { p_id: q.id, p_telefono: dto.telefono, p_linea: lineaDelPedido, p_confirmacion: String(dto.confirmacion ?? '').slice(0, 300), p_modo: 'dato' }
         : { p_id: q.id, p_telefono: dto.telefono, p_linea: lineaDelPedido, p_confirmacion: confirmacionParaLaBase });
     if (e || !id) throw new BadRequestException(e?.message ?? 'No se pudo confirmar el pedido');
+    // la forma de pago, la cuenta corriente y el mensaje de confirmación: los mismos que usa
+    // «Cargar el pedido» desde la caja (28/11/2026, confirmo-sin-pedido.ts)
+    const { ped, respuesta } = await this.cierreDelPedido(q, id, dto.telefono, { porComprobante, ultimo });
+    return { pedidoId: id, codigoRetiro: ped.qr_retiro, total: Number(ped.total), estado: ped.estado, respuesta };
+  }
+
+  /**
+   * El pedido recién confirmado: la forma de pago (transferencia, cuenta corriente) y el mensaje
+   * de confirmación para el cliente. Lo usan crearPedido y «Cargar el pedido» desde la caja
+   * (28/11/2026): al cliente le llega lo mismo por los dos caminos.
+   */
+  private async cierreDelPedido(q: any, id: string, telefono: string, o: { porComprobante: boolean; ultimo: string }): Promise<{ ped: any; respuesta: string }> {
+    const porComprobante = o.porComprobante;
+    const ultimo = o.ultimo;
+    const dto = { telefono };
     const ped: any = await this.pedidos.obtener(id);
     // si ya dijo cómo paga, se repite eso y no "efectivo o tarjeta" (25/9/2026)
     // con el descuento en efectivo o transferencia (30/9/2026), los dos totales
@@ -3581,7 +3604,7 @@ export class BotService {
     const respuesta = porComprobante
       ? respuestaPedidoPorComprobante({ codigo: ped.qr_retiro, tipo: q.tipo, direccion: q.direccion })
       : `Pedido ${ped.qr_retiro} confirmado${q.tipo !== 'domicilio' && q.nombre ? ` a nombre de ${q.nombre}` : ''}. Total: $${pesos(totalLista)}.${cierre ? `\n${cierre}` : ''}`;
-    return { pedidoId: id, codigoRetiro: ped.qr_retiro, total: Number(ped.total), estado: ped.estado, respuesta };
+    return { ped, respuesta };
   }
 
   /**
@@ -3621,6 +3644,161 @@ export class BotService {
     } catch (e: any) {
       this.log.error(`no pude encolar el aviso de pedido sin cargar de ${telefono}: ${e?.message ?? e}`);
     }
+  }
+
+  // ---- «CONFIRMÓ Y NO ENTRÓ» (Leandro, 28/11/2026, confirmo-sin-pedido.ts) ----
+
+  /** El chat es del banco de pruebas o de «Probar el bot» del panel: a la caja no le suena nada. */
+  private async esChatDePrueba(telefono: string): Promise<boolean> {
+    if (/^54911000000\d{1,3}$/.test(telefono)) return true;
+    if (/^11\d{8}$/.test(telefono)) {
+      const { data: real } = await this.db.from('bot_entrantes').select('waha_id').like('chat', `${telefono}@%`).limit(1);
+      return !(real ?? []).length;
+    }
+    return false;
+  }
+
+  /**
+   * El cliente dijo que sí o habló de pagar: si tiene un resumen con precio de las últimas 3 h
+   * sin pedido, queda anotado (uno abierto por charla; si vuelve a escribir, se suma lo que dijo).
+   */
+  private async anotarSiConfirmaSinPedido(linea: string, telefono: string, texto: string) {
+    if (!pareceQueConfirma(texto)) return;
+    if (await this.esChatDePrueba(telefono)) return;
+    const { data: q } = await this.db.from('bot_cotizaciones').select('id, pedido_id, confirmada_en, creada_en')
+      .eq('telefono', telefono).eq('linea', linea).order('creada_en', { ascending: false }).limit(1).maybeSingle();
+    if (!q || (q as any).pedido_id || (q as any).confirmada_en) return;
+    if (Date.now() - Date.parse(String((q as any).creada_en)) > HORAS_DEL_RESUMEN * 3600_000) return;
+    const { data: abierta } = await this.db.from('bot_pedidos_sin_cargar').select('id, dicho')
+      .eq('linea', linea).eq('telefono', telefono).is('resuelto_en', null).limit(1).maybeSingle();
+    if (abierta) {
+      await this.db.from('bot_pedidos_sin_cargar').update({ cotizacion_id: (q as any).id, dicho: sumarDicho((abierta as any).dicho, texto) }).eq('id', (abierta as any).id);
+      return;
+    }
+    const { error } = await this.db.from('bot_pedidos_sin_cargar').insert({
+      linea, telefono, cotizacion_id: (q as any).id, dicho: sumarDicho(null, texto),
+      avisar_desde: new Date(Date.now() + MINUTOS_PARA_AVISAR * 60_000).toISOString(),
+    });
+    // otra vuelta la anotó al mismo tiempo (una abierta por charla): alcanza con esa
+    if (error && !/duplicate|unique/i.test(error.message)) throw new Error(error.message);
+  }
+
+  /** ¿Entró un pedido de esta charla desde `desde`? Del bot, o cargado a mano a nombre del cliente. */
+  private async pedidoDeLaCharlaDesde(linea: string, telefono: string, desde: string): Promise<{ pedidoId: string; resultado: string } | null> {
+    const corte = new Date(Date.parse(desde) - 10 * 60_000).toISOString();
+    const { data: delBot } = await this.db.from('bot_cotizaciones').select('pedido_id').eq('linea', linea).eq('telefono', telefono)
+      .not('pedido_id', 'is', null).gte('confirmada_en', corte).order('confirmada_en', { ascending: false }).limit(1).maybeSingle();
+    if ((delBot as any)?.pedido_id) return { pedidoId: String((delBot as any).pedido_id), resultado: 'entró solo' };
+    const ident: any = await this.identificarCliente(telefono).catch(() => null);
+    if (ident?.clienteId) {
+      const { data: aMano } = await this.db.from('pedidos').select('id').eq('cliente_id', ident.clienteId)
+        .gte('creado_en', corte).neq('estado', 'cancelado').order('creado_en', { ascending: false }).limit(1).maybeSingle();
+      if ((aMano as any)?.id) return { pedidoId: String((aMano as any).id), resultado: 'cargado a mano' };
+    }
+    return null;
+  }
+
+  /** Los «sí» sin pedido que ya pasaron los 5 minutos: los ve la caja de la sucursal de los pedidos. */
+  async pedidosSinCargarParaLaCaja() {
+    const suc: any = await this.pedidos.sucursalPickup().catch(() => null);
+    const { data, error } = await this.db.from('bot_pedidos_sin_cargar').select('*')
+      .is('resuelto_en', null).lte('avisar_desde', new Date().toISOString()).order('creado_en', { ascending: true }).limit(20);
+    if (error) throw new BadRequestException(error.message);
+    const bloqueados = await this.bloqueadosEnResponde();
+    const pedidos: any[] = [];
+    for (const f of (data ?? []) as any[]) {
+      const tel = String(f.telefono);
+      // si entretanto entró (solo o a mano), se cierra sola y no suena
+      const entro = await this.pedidoDeLaCharlaDesde(f.linea, tel, f.creado_en).catch(() => null);
+      if (entro) {
+        await this.db.from('bot_pedidos_sin_cargar').update({ resuelto_en: new Date().toISOString(), resultado: entro.resultado, pedido_id: entro.pedidoId })
+          .eq('id', f.id).is('resuelto_en', null).then(() => null, () => null);
+        continue;
+      }
+      if (await this.telefonoBloqueado(tel, bloqueados)) continue;
+      const { data: q } = f.cotizacion_id
+        ? await this.db.from('bot_cotizaciones').select('items, total, tipo, nombre, direccion, notas, vence_en, creada_en').eq('id', f.cotizacion_id).maybeSingle()
+        : { data: null as any };
+      const { data: conv } = await this.db.from('bot_conversaciones').select('bot_activo, mensajes').eq('linea', f.linea).eq('telefono', tel).maybeSingle();
+      const hilo: MensajeCharla[] = Array.isArray((conv as any)?.mensajes) ? (conv as any).mensajes : [];
+      pedidos.push({
+        id: f.id, linea: f.linea, telefono: tel,
+        nombre: (q as any)?.nombre || await this.nombreDeContacto(tel).catch(() => bonitoTelefono(tel)),
+        lineaTexto: await this.renglonDeLinea(f.linea),
+        dicho: String(f.dicho ?? ''), creadoEn: f.creado_en,
+        total: (q as any)?.total != null ? Number((q as any).total) : null,
+        entrega: (q as any)?.tipo === 'domicilio' ? `Envío${(q as any)?.direccion ? ` a ${String((q as any).direccion).trim()}` : ''}` : 'Retira en el local',
+        renglones: renglonesDelResumen((q as any)?.items),
+        notas: (q as any)?.notas ?? null,
+        motivo: motivoProbable({ botActivo: (conv as any)?.bot_activo, venceEn: (q as any)?.vence_en, dichoEn: f.creado_en }),
+        charla: hilo.slice(-8).map((m) => ({ de: autorDe(m), texto: textoDelMensaje(m).slice(0, 500) })).filter((m) => m.texto),
+      });
+    }
+    return { sucursalId: suc?.id ?? null, pedidos };
+  }
+
+  /**
+   * «Cargar el pedido»: lo carga del último resumen de la charla, como si el cliente hubiera
+   * dicho que sí, y al cliente le llega la confirmación de siempre. La base sigue controlando
+   * precios, productos y datos de entrega: si algo cambió, la caja lo carga a mano.
+   */
+  async cargarPedidoSinCargar(id: string, usuarioId?: string | null) {
+    const { data: f } = await this.db.from('bot_pedidos_sin_cargar').select('*').eq('id', String(id ?? '')).maybeSingle();
+    if (!f) throw new BadRequestException('Ese aviso ya no está.');
+    // la toma el primero: dos cajas a la vez no cargan dos pedidos
+    const { data: tomada } = await this.db.from('bot_pedidos_sin_cargar').update({ tomado_en: new Date().toISOString() })
+      .eq('id', (f as any).id).is('resuelto_en', null).is('tomado_en', null).select('id');
+    if (!tomada?.length) return { ok: false, texto: 'Ya lo resolvió otra persona.' };
+    const soltar = () => this.db.from('bot_pedidos_sin_cargar').update({ tomado_en: null }).eq('id', (f as any).id).then(() => null, () => null);
+    const linea = String((f as any).linea);
+    const tel = String((f as any).telefono);
+    // si entretanto entró, no se carga otro
+    const entro = await this.pedidoDeLaCharlaDesde(linea, tel, (f as any).creado_en).catch(() => null);
+    if (entro) {
+      await this.db.from('bot_pedidos_sin_cargar').update({ resuelto_en: new Date().toISOString(), resuelto_por: usuarioId ?? null, resultado: entro.resultado, pedido_id: entro.pedidoId }).eq('id', (f as any).id);
+      return { ok: true, texto: 'Ese pedido ya había entrado: no se cargó otro.' };
+    }
+    // el último resumen de la charla (si después del «sí» hubo uno más nuevo, ese)
+    const { data: q } = await this.db.from('bot_cotizaciones').select('*').eq('telefono', tel).eq('linea', linea).order('creada_en', { ascending: false }).limit(1).maybeSingle();
+    const nombre = String((q as any)?.nombre || await this.nombreDeContacto(tel).catch(() => 'el cliente'));
+    if (!q || (q as any).pedido_id) {
+      await soltar();
+      return resultadoDeCargarParaLaCaja({ nombre, error: !q ? 'no hay resumen con precio en la charla' : 'ya lo resolvió otra persona' });
+    }
+    // la caja lo carga aunque el resumen haya vencido (los 30 minutos son para el «sí» del cliente)
+    await this.db.from('bot_cotizaciones').update({ vence_en: new Date(Date.now() + 10 * 60_000).toISOString() }).eq('id', (q as any).id).is('pedido_id', null);
+    const { data: pedidoId, error: e } = await this.db.rpc('confirmar_cotizacion_bot', { p_id: (q as any).id, p_telefono: tel, p_linea: linea, p_confirmacion: 'confirmo' });
+    if (e || !pedidoId) {
+      await soltar();
+      this.log.warn(`pedido sin cargar ${(f as any).id} de ${tel}: no se pudo cargar (${e?.message ?? 'sin id'})`);
+      return resultadoDeCargarParaLaCaja({ nombre, error: e?.message ?? 'la base no devolvió el pedido' });
+    }
+    // a la base le quedó «confirmo»: que se sepa que lo cargó la caja y qué dijo el cliente
+    await this.db.from('bot_cotizaciones').update({ confirmacion: `caja: lo cargó una persona · el cliente: «${String((f as any).dicho ?? '').slice(0, 200)}»` }).eq('id', (q as any).id).then(() => null, () => null);
+    await this.db.from('bot_pedidos_sin_cargar').update({ resuelto_en: new Date().toISOString(), resuelto_por: usuarioId ?? null, resultado: 'cargado desde la caja', pedido_id: pedidoId }).eq('id', (f as any).id);
+    const { ped, respuesta } = await this.cierreDelPedido(q, String(pedidoId), tel, { porComprobante: false, ultimo: '' });
+    // al cliente le llega la confirmación de siempre (con la tarjeta del pedido), por su línea
+    const destino = tel.length >= 14 ? `${tel}@lid` : tel;
+    const envio: any = await this.enviarConTarjeta(destino, tel, { respuesta }, linea).catch((x: any) => ({ enviado: false, motivo: x?.message ?? String(x) }));
+    const { data: conv } = await this.db.from('bot_conversaciones').select('mensajes').eq('linea', linea).eq('telefono', tel).maybeSingle();
+    const hist = Array.isArray((conv as any)?.mensajes) ? (conv as any).mensajes : [];
+    await this.db.from('bot_conversaciones').upsert({
+      linea, telefono: tel, actualizado_en: new Date().toISOString(),
+      mensajes: [...hist, { role: 'assistant', content: respuesta, de: 'caja', en: new Date().toISOString() }].slice(-MAX_HISTORIAL),
+    }, { onConflict: 'linea,telefono' }).then(() => null, () => null);
+    await this.respondeRegistrar(destino, nombre, '', respuesta).catch(() => null);
+    this.log.log(`pedido sin cargar ${(f as any).id} de ${tel}: lo cargó la caja${usuarioId ? ` (${usuarioId})` : ''} → ${ped.qr_retiro}${envio?.enviado === false ? ' (la confirmación no salió)' : ''}`);
+    return resultadoDeCargarParaLaCaja({ codigo: ped.qr_retiro, nombre, enviado: envio?.enviado !== false });
+  }
+
+  /** «No hace falta»: se cierra sin cargar nada (el cliente no quería, o ya se resolvió por otro lado). */
+  async cerrarPedidoSinCargar(id: string, usuarioId?: string | null) {
+    const { data: cerrada, error } = await this.db.from('bot_pedidos_sin_cargar')
+      .update({ resuelto_en: new Date().toISOString(), resuelto_por: usuarioId ?? null, resultado: 'no hacía falta' })
+      .eq('id', String(id ?? '')).is('resuelto_en', null).is('tomado_en', null).select('id');
+    if (error) throw new BadRequestException(error.message);
+    if (!cerrada?.length) return { ok: false, texto: 'Ya lo resolvió otra persona.' };
+    return { ok: true, texto: 'Listo: se cerró sin cargar nada.' };
   }
 
   private async linkDelPedido(telefono: string, codigo: string) {

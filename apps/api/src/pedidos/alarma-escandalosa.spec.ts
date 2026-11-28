@@ -28,6 +28,7 @@ const AVISOS_DE_PEDIDO: Record<string, string> = {
   'ui/AvisoTeTocaArmar.tsx': 'Te toca armar: sin parar hasta que lo abre',
   'ui/AvisoConsultasArmado.tsx': 'Pregunta del armado / Devolvieron un pedido: sin parar hasta que se atiende',
   'ui/AvisoPreguntaCliente.tsx': 'Pregunta de un cliente: sin parar hasta que se contesta o se cierra',
+  'ui/AvisoPedidoSinCargar.tsx': 'Pedido sin cargar (el cliente dijo que sí y no entró): sin parar hasta que se carga o se cierra',
   'ui/AvisoPedidosSinAviso.tsx': 'El aviso del pedido no salió: sin parar hasta «Ya avisé al local»',
   'ui/salon/Armar.tsx': 'El armado que se abre solo (asignado / te lo sacaron): ráfaga al llegar',
   'ui/ArmadoPantalla.tsx': 'Lo que contesta el cliente o la caja mientras se arma: ráfaga al llegar',

@@ -1628,6 +1628,16 @@ const ESCRITAS: Seccion[] = [
       },
       {
         tipo: 'ojo',
+        titulo: 'Pedido sin cargar',
+        puntos: [
+          'Si el cliente dice que sí o habla de pagar («confirmo», «te transfiero», «pasame el alias», «ya te paso el comprobante») después de un resumen con precio, y a los 5 minutos el pedido no entró, suena en la caja la ventana «Pedido sin cargar», con la misma alarma de los pedidos. Pasa aunque la charla esté en pausa.',
+          'La ventana dice qué escribió el cliente, el resumen que vio (productos, retiro o envío y total) y por qué pudo no haber entrado: la charla estaba en pausa, el resumen había vencido o el bot no lo tomó como un «sí».',
+          '«Cargar el pedido» lo carga con ese resumen y al cliente le llega la confirmación de siempre, con su código, como si lo hubiera cargado el bot. Si desde el resumen cambió un precio o falta la dirección del envío, la ventana lo dice y hay que cargarlo a mano desde Pedidos.',
+          '«No hace falta: cerrarlo sin cargar» es para cuando el cliente no quería comprar o ya se resolvió por otro lado. Si el pedido entra solo o alguien lo carga a mano, la ventana se va sola.',
+        ],
+      },
+      {
+        tipo: 'ojo',
         puntos: [
           'Todo lo que el bot cotiza sale de la lista de precios del sistema. Si un precio está mal en el sistema, el bot lo va a repetir mal.',
           'Las picadas se arman cuando las piden: el bot las ofrece, las cotiza y carga el pedido aunque no tengan stock, sin preguntarle a la caja. Lo que el cliente pide distinto (sin roquefort, sin un fiambre) va en las notas del pedido. Su stock no se mueve: ni al vender, ni al entregar, ni con la carga del Crack. La «picada chica» es la Combo Picada Box.',
