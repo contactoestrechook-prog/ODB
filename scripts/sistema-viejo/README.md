@@ -100,6 +100,7 @@ Criterio (lo nuevo del 10/11):
 - **Lo decidido en NÚCLEO manda sobre el Crack** (Leandro, 10/11/2026: «que respete lo que hizo Jackie»). La tabla `proveedor_decidido` tiene un proveedor por producto: Jackie pasó 26 Mutti y Garofalo a Marquisse. La simulación no le agrega el proveedor del Crack y el espejo usa el decidido como destino, así que nunca lo saca.
 - `python3 espejo-proveedores.py <carpeta>` deja los vínculos igual que el Crack: saca los que el Crack no tiene, salvo los que tienen una compra real en NÚCLEO (factura, código o alias del proveedor), y agrega los que faltan. El 10/11 sacó 1.309 y agregó 13.
 - «distrisur» y «Distribuidora de Galletitas y Alimentos del Sur SA» se unificaron en la segunda, la de las facturas.
+- «Olivos del Norte SRL» es Distribuidora Jumbalay (30/11/2026): estaba cargado dos veces y el espejo del 10/11 le sacó los 27 productos a la ficha con CUIT. Se unificaron en esa (auditoría `proveedor_unificado`, con los 27 vínculos para deshacer) y el mapa ahora lleva ese nombre a Jumbalay.
 
 ## Carga del 17/11/2026 (auditorías 1189, 1190/1192, 1193, 1196, 1199, 1200)
 
