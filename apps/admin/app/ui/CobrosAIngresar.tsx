@@ -2,20 +2,73 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { fechaHora, pesos as pesosFmt } from '../lib/formato';
-import { Aviso, Boton, Chips, Etiqueta, Tarjeta, TarjetaCabecera, TarjetaCuerpo, clasesBoton, useConfirmar } from './kit';
+import { Aviso, Boton, Chips, Etiqueta, Tarjeta, TarjetaCabecera, TarjetaCuerpo, clasesBoton, unir, useConfirmar } from './kit';
 
 // Bandeja del dueño: los pagos a cuenta que tomaron los cajeros y todavía no
 // bajaron la deuda. Los mira contra la caja o el posnet y los aprueba — recién
 // ahí se aplica el pago a la cuenta corriente del cliente.
+//
+// 30/11/2026 (Leandro, por Juan Pablo: «no entiende nada… súper desprolijo todo el texto,
+// escrito todo junto»): cada cobro muestra primero la cuenta (cuánto debe, cuánto paga, cómo
+// queda), avisa si aprobarlo le deja plata a favor, y la nota va abajo, una oración por
+// renglón. El comprobante es un botón. Lo de antes, que venía todo en la nota, llega ya
+// ordenado desde la API (clientes/cobro-para-mostrar.ts).
+const MEDIO: Record<string, string> = { transferencia: 'Transferencia', efectivo: 'Efectivo', tarjeta: 'Tarjeta', mercadopago: 'Mercado Pago', cheque: 'Cheque' };
+const medioDe = (m: string) => MEDIO[m] ?? (m ? m.charAt(0).toUpperCase() + m.slice(1) : 'Sin medio');
 const pesos = (n: number) => pesosFmt(Number(n) || 0);
 const fecha = (s: string) => fechaHora(s);
 
+type Cobro = {
+  id: string; monto: number | string; medio: string; cargada_en: string; respuesta?: string | null;
+  porWhatsapp?: boolean; de?: string | null; telefono?: string | null; detalle?: string[]; comprobanteUrl?: string | null;
+  cliente?: { nombre?: string | null; razon_social?: string | null; saldo_cta_cte?: number | string | null; cta_cte_habilitada?: boolean | null } | null;
+  cargador?: { nombre?: string | null } | null; aprobador?: { nombre?: string | null } | null;
+};
+const nombreDe = (c: Cobro) => c.cliente?.razon_social || c.cliente?.nombre || '—';
+const cuentaDe = (c: Cobro) => {
+  const debe = Number(c.cliente?.saldo_cta_cte) || 0;
+  return { debe, queda: Math.round((debe - (Number(c.monto) || 0)) * 100) / 100 };
+};
+
+/** Un número de la cuenta, con su rótulo arriba. */
+function Dato({ rotulo, valor, tono = 'normal' }: { rotulo: string; valor: string; tono?: 'normal' | 'ok' | 'atencion' }) {
+  return (
+    <div className="flex min-w-0 flex-col justify-between gap-0.5 px-3 py-2">
+      <dt className="text-xs text-tinta/60">{rotulo}</dt>
+      <dd className={unir('importe break-words text-base font-semibold', tono === 'ok' ? 'text-ok' : tono === 'atencion' ? 'text-atencion' : 'text-tinta')}>{valor}</dd>
+    </div>
+  );
+}
+
+function CuentaDelCobro({ c }: { c: Cobro }) {
+  const { debe, queda } = cuentaDe(c);
+  const sinCuenta = c.cliente?.cta_cte_habilitada === false;
+  return (
+    <>
+      <dl className="grid grid-cols-3 divide-x divide-black/[0.06] rounded-xl bg-crema-claro">
+        <Dato rotulo={debe < 0 ? 'A favor hoy' : 'Debe hoy'} valor={pesos(Math.abs(debe))} />
+        <Dato rotulo="Paga" valor={pesos(Number(c.monto))} />
+        <Dato rotulo={queda < 0 ? 'Queda a favor' : 'Queda debiendo'} valor={pesos(Math.abs(queda))} tono={queda < 0 ? 'atencion' : 'ok'} />
+      </dl>
+      {sinCuenta ? (
+        <Aviso tono="atencion">
+          No tiene cuenta corriente: no hay deuda que bajar. Si es el pago de un pedido, rechazalo acá y cobralo con el pedido.
+        </Aviso>
+      ) : queda < 0 && (
+        <Aviso tono="atencion">
+          Paga más de lo que debe: si lo aprobás, le quedan {pesos(-queda)} a favor.
+        </Aviso>
+      )}
+    </>
+  );
+}
+
 export function CobrosAIngresar({ esDueno }: { esDueno: boolean }) {
-  const [items, setItems] = useState<any[]>([]);
+  const [items, setItems] = useState<Cobro[]>([]);
   const [vista, setVista] = useState<'pendiente' | 'aprobada' | 'rechazada'>('pendiente');
   const [trabajando, setTrabajando] = useState<string | null>(null);
   const [aviso, setAviso] = useState('');
-  const { pedirTexto, dialogo } = useConfirmar();
+  const { confirmar, pedirTexto, dialogo } = useConfirmar();
 
   const cargar = useCallback(async (estado: string) => {
     try {
@@ -26,8 +79,17 @@ export function CobrosAIngresar({ esDueno }: { esDueno: boolean }) {
 
   useEffect(() => { cargar(vista); }, [vista, cargar]);
 
-  const resolver = async (id: string, accion: 'aprobar' | 'rechazar') => {
+  const resolver = async (c: Cobro, accion: 'aprobar' | 'rechazar') => {
     if (trabajando) return;
+    const id: string = c.id;
+    // aprobar más de lo que debe le deja plata a favor: que se decida sabiendo
+    const aFavor = -cuentaDe(c).queda;
+    if (accion === 'aprobar' && aFavor > 0 && !(await confirmar({
+      titulo: `Va a quedar con ${pesos(aFavor)} a favor`,
+      texto: `${nombreDe(c)} ${cuentaDe(c).debe > 0 ? `debe ${pesos(cuentaDe(c).debe)}` : 'no debe nada'} y este pago es de ${pesos(Number(c.monto))}. Si es el pago de un pedido, no lo apruebes acá.`,
+      variante: 'ok',
+      textoConfirmar: 'Aprobar igual',
+    }))) return;
     const respuesta =
       accion === 'rechazar'
         ? ((await pedirTexto({
@@ -56,13 +118,11 @@ export function CobrosAIngresar({ esDueno }: { esDueno: boolean }) {
     }
   };
 
-  const nombreDe = (c: any) => c.cliente?.razon_social || c.cliente?.nombre || '—';
-
   return (
     <Tarjeta relleno={false}>
       <TarjetaCabecera
         titulo="Cobros a ingresar"
-        sub="El pago no baja la deuda hasta que se aprueba acá. Chequealo contra la caja o el posnet antes."
+        sub="Pagos de cuentas corrientes. La deuda baja recién cuando lo aprobás: antes fijate que la plata haya entrado."
       />
       <TarjetaCuerpo className="space-y-3">
         <Chips
@@ -83,28 +143,54 @@ export function CobrosAIngresar({ esDueno }: { esDueno: boolean }) {
         ) : (
           <div className="divide-y divide-black/[0.06] rounded-xl border border-black/[0.06]">
             {items.map((c) => (
-              <div key={c.id} className="flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-                <div className="min-w-0">
-                  <p className="min-w-0 break-words text-sm text-tinta">
-                    <b className="font-semibold">{nombreDe(c)}</b> · <span className="importe">{pesos(c.monto)}</span> <span className="text-tinta/60">({c.medio})</span>
-                    {c.comprobanteUrl && (
-                      <a href={c.comprobanteUrl} target="_blank" rel="noreferrer" className="ml-2 text-sm text-marca-hondo underline underline-offset-2">ver comprobante</a>
-                    )}
+              <article key={c.id} className="space-y-3 px-4 py-4">
+                <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+                  <div className="min-w-0">
+                    <h3 className="min-w-0 break-words text-base font-semibold text-tinta">{nombreDe(c)}</h3>
+                    <p className="text-sm text-tinta/60">
+                      {medioDe(c.medio)} · {fecha(c.cargada_en)} · {c.porWhatsapp ? 'avisó por WhatsApp' : `lo cargó ${c.cargador?.nombre ?? '—'}`}
+                    </p>
+                  </div>
+                  {vista !== 'pendiente' && <p className="importe text-base font-semibold text-tinta">{pesos(Number(c.monto))}</p>}
+                </header>
+
+                {vista === 'pendiente' && <CuentaDelCobro c={c} />}
+
+                {(c.de || c.telefono) && (
+                  <p className="break-words text-sm text-tinta">
+                    {c.de && <>Transfirió <b className="font-semibold">{c.de}</b></>}
+                    {c.telefono && <span className="text-tinta/60">{c.de ? ' · ' : ''}{c.telefono}</span>}
                   </p>
-                  <p className="mt-0.5 break-words text-xs text-tinta/60">
-                    {fecha(c.cargada_en)} · cargó {c.cargador?.nombre ?? '—'}
-                    {c.cliente?.saldo_cta_cte != null && vista === 'pendiente' && ` · saldo actual ${pesos(c.cliente.saldo_cta_cte)}`}
-                    {c.nota && ` · "${c.nota}"`}
-                    {vista !== 'pendiente' && c.aprobador?.nombre && ` · resolvió ${c.aprobador.nombre}`}
-                    {c.respuesta && ` · ${c.respuesta}`}
+                )}
+
+                {Array.isArray(c.detalle) && c.detalle.length > 0 && (
+                  <div>
+                    <p className="text-xs font-semibold text-tinta/60">{c.porWhatsapp ? 'Lo que anotó el bot' : 'Nota'}</p>
+                    <ul className="mt-1 max-w-prose space-y-1 text-sm text-tinta">
+                      {c.detalle.map((d: string, i: number) => <li key={i} className="break-words">{d}</li>)}
+                    </ul>
+                  </div>
+                )}
+
+                {vista !== 'pendiente' && (c.aprobador?.nombre || c.respuesta) && (
+                  <p className="break-words text-sm text-tinta/60">
+                    {c.aprobador?.nombre && `${vista === 'aprobada' ? 'Lo aprobó' : 'Lo rechazó'} ${c.aprobador.nombre}`}
+                    {c.aprobador?.nombre && c.respuesta && ' · '}{c.respuesta}
                   </p>
-                </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {c.comprobanteUrl ? (
+                    <a href={c.comprobanteUrl} target="_blank" rel="noreferrer" className={clasesBoton({ variante: 'secundario', tamano: 'chico' })}>
+                      Ver comprobante
+                    </a>
+                  ) : <span className="text-sm text-tinta/60">Sin comprobante</span>}
                 {vista === 'pendiente' && esDueno && (
                   <div className="flex shrink-0 flex-wrap gap-2">
-                    <Boton variante="ok" tamano="chico" onClick={() => resolver(c.id, 'aprobar')} cargando={trabajando === c.id}>
+                    <Boton variante="ok" tamano="chico" onClick={() => resolver(c, 'aprobar')} cargando={trabajando === c.id}>
                       Aprobar
                     </Boton>
-                    <Boton variante="peligro" tamano="chico" onClick={() => resolver(c.id, 'rechazar')} disabled={trabajando === c.id}>
+                    <Boton variante="peligro" tamano="chico" onClick={() => resolver(c, 'rechazar')} disabled={trabajando === c.id}>
                       Rechazar
                     </Boton>
                   </div>
@@ -124,7 +210,8 @@ export function CobrosAIngresar({ esDueno }: { esDueno: boolean }) {
                     Recibo
                   </a>
                 )}
-              </div>
+                </div>
+              </article>
             ))}
           </div>
         )}

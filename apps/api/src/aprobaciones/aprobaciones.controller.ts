@@ -1,3 +1,4 @@
+import { cobroParaMostrar } from '../clientes/cobro-para-mostrar';
 import { BadRequestException, Body, Controller, Get, Inject, Param, Post, Req } from '@nestjs/common';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE } from '../supabase.provider';
@@ -20,6 +21,17 @@ import { montoCotizacion, resolverCotizacion } from '../mantenimiento/cotizacion
 // Acá no hay lógica nueva: cada aprobación termina llamando al mismo circuito
 // de siempre, con sus validaciones y su auditoría. Lo único que cambia es que
 // están todas juntas y ordenadas por lo que más cuesta dejar esperando.
+// El cobro en renglones (30/11/2026): con qué pagó, quién figura en la transferencia y la nota
+function detalleDelCobro(c: any): string {
+  const m = cobroParaMostrar(c);
+  const medio = String(c.medio ?? 'efectivo');
+  return [
+    `${medio.charAt(0).toUpperCase()}${medio.slice(1)}${m.de ? ` de ${m.de}` : ''}${m.porWhatsapp ? ' · avisó por WhatsApp' : ''}`,
+    ...m.detalle,
+    'La deuda no baja hasta aprobarlo.',
+  ].join('\n');
+}
+
 type Pendiente = {
   tipo: 'orden_compra' | 'orden_pago' | 'cobranza' | 'cambio_factura' | 'propuesta_costo' | 'devolucion' | 'mantenimiento';
   id: string;
@@ -70,7 +82,7 @@ export class AprobacionesController {
         // aparecía ninguna, ni en la bandeja ni en el contador del menú
         .eq('estado', ESTADO_OP_A_FIRMAR).order('creado_en'),
       this.db.from('cobranzas_pendientes')
-        .select('id, monto, medio, nota, cargada_en, cliente:clientes(nombre, razon_social), cargador:usuarios!cobranzas_pendientes_cargada_por_fkey(nombre)')
+        .select('id, monto, medio, nota, datos, cargada_en, cliente:clientes(nombre, razon_social), cargador:usuarios!cobranzas_pendientes_cargada_por_fkey(nombre)')
         .eq('estado', 'pendiente').order('cargada_en'),
       this.db.from('facturas_proveedor_cambios')
         .select('id, tipo, motivo, creado_en, factura:facturas_proveedor(numero, monto), solicitante:usuarios!facturas_proveedor_cambios_solicitado_por_fkey(nombre)')
@@ -114,7 +126,7 @@ export class AprobacionesController {
       items.push({
         tipo: 'cobranza', id: c.id,
         titulo: `${c.cliente?.razon_social || c.cliente?.nombre || 'Cliente'} dejó un pago`,
-        detalle: `${c.medio ?? 'efectivo'}${c.nota ? ` · ${c.nota}` : ''} · la deuda no baja hasta aprobarlo`,
+        detalle: detalleDelCobro(c),
         monto: Number(c.monto ?? 0), pidio: c.cargador?.nombre ?? null, cuando: c.cargada_en, dias: this.dias(c.cargada_en),
       });
     }

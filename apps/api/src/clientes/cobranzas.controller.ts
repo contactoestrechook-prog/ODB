@@ -1,3 +1,4 @@
+import { cobroParaMostrar } from './cobro-para-mostrar';
 import { BadRequestException, Body, Controller, Get, Inject, Param, Post, Query, Req, Res } from '@nestjs/common';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE } from '../supabase.provider';
@@ -83,7 +84,7 @@ export class CobranzasController {
     const soloLosMios = rol !== 'dueno' && rol !== 'gerente';
     let q = this.db
       .from('cobranzas_pendientes')
-      .select('id, monto, medio, nota, estado, cargada_en, resuelta_en, respuesta, comprobante_url, cliente:clientes(id, nombre, razon_social, saldo_cta_cte), cargador:usuarios!cobranzas_pendientes_cargada_por_fkey(nombre), aprobador:usuarios!cobranzas_pendientes_resuelta_por_fkey(nombre)')
+      .select('id, monto, medio, nota, estado, cargada_en, resuelta_en, respuesta, comprobante_url, datos, cliente:clientes(id, nombre, razon_social, saldo_cta_cte, cta_cte_habilitada), cargador:usuarios!cobranzas_pendientes_cargada_por_fkey(nombre), aprobador:usuarios!cobranzas_pendientes_resuelta_por_fkey(nombre)')
       .eq('estado', estado || 'pendiente');
     if (soloLosMios) q = q.eq('cargada_por', req.usuario?.sub ?? '00000000-0000-0000-0000-000000000000');
     const { data, error } = await q
@@ -92,12 +93,14 @@ export class CobranzasController {
     if (error) throw new BadRequestException(error.message);
     // el comprobante sale con enlace firmado (el bucket es privado)
     return Promise.all((data ?? []).map(async (c: any) => {
+      // cada dato por separado, también en los de antes (30/11/2026, cobro-para-mostrar.ts)
+      const { comprobante, concepto: _concepto, ...paraMostrar } = cobroParaMostrar(c);
       let comprobanteUrl: string | null = null;
-      if (c.comprobante_url) {
-        const { data: firma } = await this.db.storage.from('comprobantes').createSignedUrl(c.comprobante_url, 3600);
+      if (comprobante) {
+        const { data: firma } = await this.db.storage.from(comprobante.bucket).createSignedUrl(comprobante.ruta, 3600);
         comprobanteUrl = firma?.signedUrl ?? null;
       }
-      return { ...c, comprobante_url: undefined, comprobanteUrl };
+      return { ...c, ...paraMostrar, nota: undefined, datos: undefined, comprobante_url: undefined, comprobanteUrl };
     }));
   }
 
@@ -116,7 +119,7 @@ export class CobranzasController {
   async recibo(@Param('id') id: string, @Req() req: any, @Res() res: any) {
     const { data: c } = await this.db
       .from('cobranzas_pendientes')
-      .select('monto, medio, nota, estado, cliente:clientes(nombre, razon_social, dni, cuit), cargador:usuarios!cobranzas_pendientes_cargada_por_fkey(nombre), aprobador:usuarios!cobranzas_pendientes_resuelta_por_fkey(nombre)')
+      .select('monto, medio, nota, datos, estado, cliente:clientes(nombre, razon_social, dni, cuit), cargador:usuarios!cobranzas_pendientes_cargada_por_fkey(nombre), aprobador:usuarios!cobranzas_pendientes_resuelta_por_fkey(nombre)')
       .eq('id', id)
       .maybeSingle();
     if (!c) throw new BadRequestException('No existe esa cobranza');
@@ -138,7 +141,8 @@ export class CobranzasController {
       cliente: { nombre: cli.razon_social || cli.nombre, dni: cli.dni, cuit: cli.cuit },
       monto: Number(c.monto),
       medio: c.medio ?? 'efectivo',
-      concepto: c.nota || 'Pago a cuenta',
+      // lo que anotó el bot es para la casa: en el recibo del cliente no va (30/11/2026)
+      concepto: cobroParaMostrar(c as any).concepto,
       saldoAnterior: (fila as any)?.datos?.saldo_anterior ?? null,
       saldoNuevo: (fila as any)?.datos?.saldo_nuevo ?? null,
       recibidoPor: (c as any).cargador?.nombre ?? null,

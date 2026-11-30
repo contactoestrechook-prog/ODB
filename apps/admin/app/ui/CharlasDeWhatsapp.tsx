@@ -58,7 +58,9 @@ export function useCharlas() {
 
 type Filtro = 'revisar' | 'sin' | 'todas';
 
-export function CharlasDeWhatsapp({ charlas, error, recargar, onCreado, onVerPedido }: {
+export function CharlasDeWhatsapp({ charlas, error, recargar, abrir, onCreado, onVerPedido }: {
+  /** «línea~teléfono» de la charla que se abre sola, una vez (viene de un aviso) */
+  abrir?: string | null;
   charlas: Charla[] | null;
   error: string | null;
   recargar: () => void;
@@ -68,6 +70,15 @@ export function CharlasDeWhatsapp({ charlas, error, recargar, onCreado, onVerPed
   const [filtro, setFiltro] = useState<Filtro>('revisar');
   const [abierta, setAbierta] = useState<Charla | null>(null);
   const [hecho, setHecho] = useState<string | null>(null);
+  // la que pidió el aviso: se abre una sola vez; si ya salió de las 36 horas, se dice
+  const [yaAbierta, setYaAbierta] = useState<string | null>(null);
+  const pedida = abrir && charlas && yaAbierta !== abrir ? abrir : null;
+  if (pedida) {
+    setYaAbierta(pedida);
+    const c = charlas!.find((x) => `${x.linea}~${x.telefono}` === pedida);
+    if (c) setAbierta(c);
+  }
+  const noEsta = !!abrir && !!charlas && !charlas.some((x) => `${x.linea}~${x.telefono}` === abrir);
 
   if (!charlas) return error ? <Aviso tono="error">{error}</Aviso> : <Cargando bloque texto="Buscando las charlas…" />;
   const lista = charlas.filter((c) => (filtro === 'revisar' ? paraRevisar(c) : filtro === 'sin' ? !c.pedido : true));
@@ -90,6 +101,7 @@ export function CharlasDeWhatsapp({ charlas, error, recargar, onCreado, onVerPed
 
       {hecho && <Aviso tono="ok" accion={<Boton tamano="chico" variante="secundario" onClick={() => setHecho(null)}>Entendido</Boton>}>{hecho}</Aviso>}
       {error && <Aviso tono="error">{error}</Aviso>}
+      {noEsta && <Aviso tono="atencion">Esa charla ya no está entre las de las últimas 36 horas. Buscala en RESPONDE y cargá el pedido a mano.</Aviso>}
 
       {lista.length === 0 ? (
         <Vacio

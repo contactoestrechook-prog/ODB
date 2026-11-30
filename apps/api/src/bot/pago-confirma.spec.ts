@@ -590,11 +590,25 @@ describe('revisión de la plata (5/10/2026)', () => {
     expect(filasInsertadas(db, 'cobranzas_pendientes')).toHaveLength(0);
   });
 
-  it('un cliente que ya existía sigue cargando la cobranza como siempre', async () => {
+  // 30/11/2026: hasta acá, todo cliente conocido cargaba la cobranza («como siempre»). Era el
+  // error de Ailin: pagó un pedido sin tener cuenta corriente, se aprobó y le quedaron $52.700
+  // a favor. Ahora la carga solo quien tiene cuenta corriente (pago-recibido.ts).
+  it('un cliente que ya existía, sin cuenta corriente: el pago es del pedido y no va a «Cobros a ingresar»', async () => {
     const { s, db } = armar();
-    (s as any).identificarCliente = jest.fn(async () => ({ existe: true, clienteId: 'cli-1', nombre: 'Pablo' }));
+    (s as any).identificarCliente = jest.fn(async () => ({ existe: true, clienteId: 'cli-1', nombre: 'Pablo', ctaCte: false }));
+    await (s as any).ejecutarHerramienta(derivarComprobante(285390), TEL, 'pedidos', ctxComprobante());
+    expect(filasInsertadas(db, 'cobranzas_pendientes')).toHaveLength(0);
+  });
+
+  it('un cliente con cuenta corriente sigue cargando la cobranza, a nombre de la cuenta', async () => {
+    const { s, db } = armar();
+    (s as any).identificarCliente = jest.fn(async () => ({
+      existe: true, clienteId: 'cli-1', nombre: 'Pablo', ctaCte: true, saldoCtaCte: 300000,
+      cuentaCorriente: { titularId: 'cuenta-1', titular: 'Chagas 4325', propia: false, comoPaga: '' },
+    }));
     await (s as any).ejecutarHerramienta(derivarComprobante(285390), TEL, 'pedidos', ctxComprobante());
     expect(filasInsertadas(db, 'cobranzas_pendientes')).toHaveLength(1);
+    expect(JSON.stringify(filasInsertadas(db, 'cobranzas_pendientes')[0])).toContain('cuenta-1');
   });
 
   it('el archivo del turno cuenta aunque su copia pública haya fallado: un comprobante nuevo se registra', async () => {

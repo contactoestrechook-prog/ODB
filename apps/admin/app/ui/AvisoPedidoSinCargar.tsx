@@ -7,7 +7,7 @@ import { esRutaDeAcceso, llevaFlotantes } from '../lib/rutas';
 import { haceCuanto } from '../lib/pedidos';
 import { pesos } from '../lib/formato';
 import { useAlarmaHastaQueSeAtienda } from '../lib/usar-alarma';
-import { Boton, FOCO, unir } from './kit';
+import { Boton, clasesBoton, FOCO, unir } from './kit';
 
 // «CONFIRMÓ Y NO ENTRÓ» SUENA EN LA CAJA (Leandro, 28/11/2026: «pasa muchas veces que se
 // genera un bug que no manda el pedido al sistema, queda inconcluso» → «Sí, seguí»).
@@ -17,11 +17,16 @@ import { Boton, FOCO, unir } from './kit';
 // la caja de la sucursal de los pedidos, en cualquier pantalla, con la alarma de los pedidos
 // (regla con candado, ver lib/alarma-pedido.ts), hasta que alguien lo carga o dice que no
 // hace falta. Si el pedido entra solo o lo cargan a mano, se va sola.
+// 30/11/2026 (Ailin: pagó $52.700 por dos vinos y el pedido nunca se cargó): también suena
+// cuando alguien PAGÓ una compra y no hay pedido, aunque el bot no haya armado el resumen.
+// Ahí no se puede cargar de un toque: «Pasar a pedido» abre su charla para revisarlo y crearlo.
 
 type Mensaje = { de: 'cliente' | 'persona' | 'bot'; texto: string };
 type PedidoSinCargar = {
   id: string; nombre: string; lineaTexto: string | null; dicho: string; creadoEn: string;
   total: number | null; entrega: string; renglones: string[]; notas: string | null; motivo: string; charla: Mensaje[];
+  linea: string; telefono: string; puedeCargar: boolean;
+  pago: { monto: number | null; de: string | null; comprobanteUrl: string | null; diferencia: { tono: 'bien' | 'ojo'; texto: string } | null; falta: string[] } | null;
 };
 type Estado = { id: string; fase: 'cargando' | 'cerrando' | 'listo' | 'error'; texto?: string; ojo?: boolean };
 
@@ -63,7 +68,7 @@ export function AvisoPedidoSinCargar({ sucursalId }: { sucursalId?: string | nul
         if (document.visibilityState === 'hidden' && 'Notification' in window && Notification.permission === 'granted') {
           const p = nuevos[0];
           try {
-            new Notification(`Pedido sin cargar: ${p.nombre}`, { body: `Dijo «${p.dicho.slice(0, 120)}» y el pedido no entró.`, tag: `sin-cargar-${p.id}`, icon: '/icon-192.png' });
+            new Notification(`${p.pago ? 'Pagó y no está cargado' : 'Pedido sin cargar'}: ${p.nombre}`, { body: p.pago ? `Pagó${p.pago.monto ? ` ${pesos(p.pago.monto)}` : ''} y no hay ningún pedido cargado.` : `Dijo «${p.dicho.slice(0, 120)}» y el pedido no entró.`, tag: `sin-cargar-${p.id}`, icon: '/icon-192.png' });
           } catch { /* algunos navegadores no la dejan crear desde la página */ }
         }
       }
@@ -132,7 +137,7 @@ export function AvisoPedidoSinCargar({ sucursalId }: { sucursalId?: string | nul
               <span className="absolute inline-flex size-full animate-ping rounded-full bg-white/70 motion-reduce:animate-none" />
               <span className="relative inline-flex size-2.5 rounded-full bg-white" />
             </span>
-            <span className="truncate">Pedido sin cargar</span>
+            <span className="truncate">{p.pago ? 'Pagó y no está cargado' : 'Pedido sin cargar'}</span>
           </p>
           <span className="importe shrink-0 text-xs font-bold">{haceCuanto(p.creadoEn)}</span>
         </div>
@@ -142,7 +147,19 @@ export function AvisoPedidoSinCargar({ sucursalId }: { sucursalId?: string | nul
             <b className="font-semibold">{p.nombre}</b>
             {p.lineaTexto && <span className="text-tinta/60"> · {p.lineaTexto.replace(/^WhatsApp: /, '')}</span>}
           </p>
-          <p className="break-words text-sm text-tinta">Dijo <b className="font-semibold">«{p.dicho}»</b> y el pedido no entró.</p>
+          {p.pago ? (
+            <>
+              <p className="break-words text-sm text-tinta">
+                Pagó{p.pago.monto != null && <> <b className="importe font-semibold">{pesos(p.pago.monto)}</b></>} por transferencia y <b className="font-semibold">no hay ningún pedido cargado</b>.
+              </p>
+              {p.pago.de && p.pago.de !== p.nombre && <p className="break-words text-sm text-tinta/70">Transfirió {p.pago.de}</p>}
+              {p.pago.diferencia && (
+                <p className={unir('break-words text-sm font-semibold', p.pago.diferencia.tono === 'ojo' ? 'text-marca-hondo' : 'text-ok')}>{p.pago.diferencia.texto}</p>
+              )}
+            </>
+          ) : (
+            <p className="break-words text-sm text-tinta">Dijo <b className="font-semibold">«{p.dicho}»</b> y el pedido no entró.</p>
+          )}
           {p.renglones.length > 0 && (
             <div className="rounded-xl bg-crema-hondo px-3 py-2 text-sm text-tinta">
               <ul className="space-y-0.5">
@@ -155,6 +172,7 @@ export function AvisoPedidoSinCargar({ sucursalId }: { sucursalId?: string | nul
               {p.notas && <p className="mt-1 break-words text-xs text-tinta/70">{p.notas}</p>}
             </div>
           )}
+          {!!p.pago?.falta.length && <p className="break-words text-sm text-tinta">Falta saber <b className="font-semibold">{p.pago.falta.join(' y ')}</b>.</p>}
           <p className="text-xs text-tinta/70">{p.motivo}</p>
           {p.charla.length > 0 && (
             <button type="button" onClick={() => setVerCharla((v) => !v)} aria-expanded={verCharla}
@@ -179,11 +197,22 @@ export function AvisoPedidoSinCargar({ sucursalId }: { sucursalId?: string | nul
         ) : (
           <>
             <div className="space-y-2 border-t border-black/[0.06] px-4 py-3">
-              <p className="text-xs font-semibold text-tinta/70">«Cargar el pedido» lo carga con este resumen y al cliente le llega la confirmación, como si lo hubiera cargado el bot.</p>
-              <div className="flex justify-end">
-                <Boton tamano="chico" disabled={ocupado} onClick={() => enviar('cargar', p)}>
-                  {delEstado?.fase === 'cargando' ? '◔ Cargando…' : 'Cargar el pedido'}
-                </Boton>
+              <p className="text-xs font-semibold text-tinta/70">
+                {p.puedeCargar
+                  ? '«Cargar el pedido» lo carga con este resumen y al cliente le llega la confirmación, como si lo hubiera cargado el bot.'
+                  : '«Pasar a pedido» abre su charla: revisás lo que pidió, completás lo que falta y lo creás.'}
+              </p>
+              <div className="flex flex-wrap justify-end gap-2">
+                {p.pago?.comprobanteUrl && (
+                  <a href={p.pago.comprobanteUrl} target="_blank" rel="noreferrer" className={clasesBoton({ variante: 'secundario', tamano: 'chico' })}>Ver comprobante</a>
+                )}
+                {p.puedeCargar ? (
+                  <Boton tamano="chico" disabled={ocupado} onClick={() => enviar('cargar', p)}>
+                    {delEstado?.fase === 'cargando' ? '◔ Cargando…' : 'Cargar el pedido'}
+                  </Boton>
+                ) : (
+                  <a href={`/pedidos?charla=${encodeURIComponent(`${p.linea}~${p.telefono}`)}`} className={clasesBoton({ tamano: 'chico' })}>Pasar a pedido</a>
+                )}
               </div>
               {delEstado?.fase === 'error' && (
                 <p role="alert" className="flex gap-1.5 text-sm text-marca-hondo"><span aria-hidden="true">■</span>{delEstado.texto}</p>

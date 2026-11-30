@@ -781,8 +781,10 @@ export const SECCIONES_PANTALLAS: Seccion[] = [
         tipo: 'pasos',
         titulo: 'Cobros a ingresar (arriba de todo)',
         pasos: [
-          'Son los pagos a cuenta que tomaron los cajeros y todavía no bajaron la deuda.',
-          'Chequealo contra la caja o el posnet (con «ver comprobante» si lo hay).',
+          'Son los pagos de clientes con cuenta corriente que todavía no bajaron la deuda: los que tomaron los cajeros y los comprobantes que mandaron por WhatsApp.',
+          'Cada uno dice cuánto debe, cuánto paga y cómo queda. Si al aprobarlo le queda plata a favor, te avisa y te pide que lo confirmes.',
+          'Fijate que la plata haya entrado (con «Ver comprobante» si lo hay). Abajo está la nota, o lo que anotó el bot.',
+          'El pago de un pedido de alguien sin cuenta corriente no aparece acá. Si el pedido no está cargado, suena en la caja.',
           'El dueño toca «Aprobar» y recién ahí baja la deuda, con su «Recibo». Si no corresponde, «Rechazar» con el motivo: le llega a quien lo cargó.',
         ],
       },

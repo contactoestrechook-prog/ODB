@@ -34,6 +34,8 @@ import { SUPABASE } from '../supabase.provider';
 import { PedidosService } from '../pedidos/pedidos.service';
 import { autorDe, type MensajeCharla, textoDelMensaje } from '../pedidos/charla-a-pedido';
 import { ENVIADO_A_CAJA, HORAS_CONSULTA_EN_CAJA, ordenDeLaCaja, problemaDeLaRespuesta, resultadoParaLaCaja, rutaDeAdjunto } from './consultas-caja';
+import { compraEnArmado, type CompraEnArmado, type DeLaCasa, destinoDelPago, diferenciaDelPago, esDeHacePoco, HORAS_DE_LA_COMPRA, loQueFalta, pagaLaCompra, preguntaQueFalta, renglonesDelPago } from './pago-recibido';
+import { guardarAdjuntoDelBot } from '../clientes/cobro-para-mostrar';
 import { HORAS_DEL_RESUMEN, MINUTOS_PARA_AVISAR, motivoProbable, pareceQueConfirma, renglonesDelResumen, resultadoDeCargarParaLaCaja, sumarDicho } from './confirmo-sin-pedido';
 import { AVISO_PERSONAS, avisoDePersonas, conPersonas, datoPican, nombreConPersonas, personasValidas, picanEnTexto, type PicadaConPersonas } from '../comun/pican';
 import { AVISO_SE_ARMA_A_PEDIDO, contestadasDeLoMismo, decidirRepregunta, esArmadoAPedido, llegoOSeLeIndico, notaDeLaCajaParaElBot, problemaDeLaIndicacion, respuestasDeLaCajaParaElBot, resultadoAlBotParaLaCaja } from './caja-y-bot';
@@ -2661,6 +2663,11 @@ export class BotService {
               // ¿hay un resumen esperando el «sí»? (en este turno o el último mensaje): el alias espera al «listo»
               hayResumen: ctx.fallos?.get('__preparado__') === 1 || !!(ctx.fija?.operacion && ctx.fija?.texto && RE_LO_CONFIRMO.test(ctx.fija.texto)),
               ultimoBot: ctx.ultimoBot,
+              // lo que dijo la casa, lo más nuevo primero: ahí está la lista con el total (pago-recibido.ts)
+              delBot: ctx.historial?.length
+                ? ctx.historial.filter((m: any) => m?.role === 'assistant').map((m: any) => ({ texto: String(m.content ?? ''), en: m.en ?? null })).reverse().slice(0, 8)
+                : (ctx.ultimosBot ?? []).map((texto) => ({ texto })),
+              charlaViva: ctx.charlaViva === true,
             });
           } catch (e: any) {
             // con el pedido ya creado, su confirmación llega al cliente igual
@@ -3736,16 +3743,30 @@ export class BotService {
         : { data: null as any };
       const { data: conv } = await this.db.from('bot_conversaciones').select('bot_activo, mensajes').eq('linea', f.linea).eq('telefono', tel).maybeSingle();
       const hilo: MensajeCharla[] = Array.isArray((conv as any)?.mensajes) ? (conv as any).mensajes : [];
+      // pagó y no hay pedido (30/11/2026): se ve aunque el bot no haya llegado a armar el resumen
+      const pago = f.pago && typeof f.pago === 'object' ? f.pago : null;
+      const compra: CompraEnArmado | null = pago?.compra ?? null;
+      let comprobanteUrl: string | null = null;
+      if (pago?.comprobante) {
+        const { data: firma } = await this.db.storage.from('bot-adjuntos').createSignedUrl(String(pago.comprobante), 3600).catch(() => ({ data: null as any }));
+        comprobanteUrl = firma?.signedUrl ?? null;
+      }
       pedidos.push({
+        pago: pago ? {
+          monto: Number(pago.monto) || null, de: pago.de ?? null, comprobanteUrl,
+          diferencia: diferenciaDelPago(pago.monto, compra), falta: q ? [] : loQueFalta(compra),
+        } : null,
+        // sin resumen no se puede cargar de un toque: se pasa la charla a pedido
+        puedeCargar: !!q,
         id: f.id, linea: f.linea, telefono: tel,
         nombre: (q as any)?.nombre || await this.nombreDeContacto(tel).catch(() => bonitoTelefono(tel)),
         lineaTexto: await this.renglonDeLinea(f.linea),
         dicho: String(f.dicho ?? ''), creadoEn: f.creado_en,
-        total: (q as any)?.total != null ? Number((q as any).total) : null,
-        entrega: (q as any)?.tipo === 'domicilio' ? `Envío${(q as any)?.direccion ? ` a ${String((q as any).direccion).trim()}` : ''}` : 'Retira en el local',
-        renglones: renglonesDelResumen((q as any)?.items),
+        total: (q as any)?.total != null ? Number((q as any).total) : compra?.total ?? null,
+        entrega: !q ? 'Retiro o envío sin definir' : (q as any)?.tipo === 'domicilio' ? `Envío${(q as any)?.direccion ? ` a ${String((q as any).direccion).trim()}` : ''}` : 'Retira en el local',
+        renglones: q ? renglonesDelResumen((q as any)?.items) : compra?.renglones ?? [],
         notas: (q as any)?.notas ?? null,
-        motivo: motivoProbable({ botActivo: (conv as any)?.bot_activo, venceEn: (q as any)?.vence_en, dichoEn: f.creado_en }),
+        motivo: !q ? 'Pagó antes de que se armara el resumen: por eso el pedido no entró.' : motivoProbable({ botActivo: (conv as any)?.bot_activo, venceEn: (q as any)?.vence_en, dichoEn: f.creado_en }),
         charla: hilo.slice(-8).map((m) => ({ de: autorDe(m), texto: textoDelMensaje(m).slice(0, 500) })).filter((m) => m.texto),
       });
     }
@@ -3900,6 +3921,82 @@ export class BotService {
     return { pedido, cotizacion: abierta ? { id: abierta.id, total: Number(abierta.total), items: abierta.items, notas: abierta.notas ?? null, creada_en: abierta.creada_en } : null };
   }
 
+  /**
+   * El pedido que está pagando este chat (30/11/2026): del bot o cargado a mano, de los últimos
+   * 3 días, sin cobrar y sin entregar; o el que se cargó recién (3 horas), esté como esté. Uno
+   * viejo ya entregado no cuenta: taparía una compra nueva sin cargar. null = no hay ninguno.
+   */
+  private async pedidoDelPago(linea: string, telefono: string, clienteId?: string | null): Promise<{ id: string; codigo: string | null; total: number; totalTransferencia: number } | null> {
+    const desde = new Date(Date.now() - 3 * 86400_000).toISOString();
+    const cliente = clienteId === undefined ? (await this.identificarCliente(telefono).catch(() => null as any))?.clienteId ?? null : clienteId;
+    const campos = 'id, estado, pagado_en, total, qr_retiro, cliente_id, creado_en';
+    const { data: delBot, error: e1 } = await this.db.from('bot_cotizaciones').select('pedido_id').eq('linea', linea).eq('telefono', telefono)
+      .not('pedido_id', 'is', null).gte('creada_en', desde).order('creada_en', { ascending: false }).limit(5);
+    if (e1) throw new Error(e1.message);
+    const ids = [...new Set(((delBot ?? []) as any[]).map((f) => f?.pedido_id).filter(Boolean).map(String))];
+    const [a, b] = await Promise.all([
+      ids.length ? this.db.from('pedidos').select(campos).in('id', ids) : Promise.resolve({ data: [] as any[], error: null as any }),
+      cliente ? this.db.from('pedidos').select(campos).eq('cliente_id', cliente).gte('creado_en', desde).limit(20) : Promise.resolve({ data: [] as any[], error: null as any }),
+    ]);
+    if (a.error || b.error) throw new Error((a.error ?? b.error).message);
+    const recien = Date.now() - 3 * 3600_000;
+    const ped = ([...((a.data ?? []) as any[]), ...((b.data ?? []) as any[])])
+      .filter((p) => p?.id && p.estado !== 'cancelado' && ((!p.pagado_en && p.estado !== 'entregado') || Date.parse(p.creado_en) > recien))
+      .sort((x, y) => Date.parse(y.creado_en) - Date.parse(x.creado_en))[0];
+    if (!ped) return null;
+    const total = Number(ped.total) || 0;
+    const totalTransferencia = await this.totalTransferenciaDelPedido(ped).catch(() => total);
+    return { id: String(ped.id), codigo: ped.qr_retiro ?? null, total, totalTransferencia };
+  }
+
+  /**
+   * La compra en curso de esta charla: la última lista con total que mostró la casa, si es de las
+   * últimas 24 horas. Lo del bot no trae hora en la charla; su hora está en bot_mensajes.
+   */
+  private async compraDeLaCharla24h(linea: string, telefono: string, delBot: DeLaCasa[]): Promise<CompraEnArmado | null> {
+    const textos = delBot.map((m) => m.texto);
+    const compra = compraEnArmado(textos);
+    if (!compra) return null;
+    const { data, error } = await this.db.from('bot_mensajes').select('respuesta').eq('linea', linea).eq('telefono', telefono)
+      .gte('creado_en', new Date(Date.now() - HORAS_DE_LA_COMPRA * 3600_000).toISOString()).order('creado_en', { ascending: false }).limit(60);
+    if (error) throw new Error(error.message);
+    const recientes = new Set(((data ?? []) as any[]).map((f) => String(f?.respuesta ?? '')).filter(Boolean));
+    // la lista es la primera (de lo más nuevo a lo más viejo) que da esa compra
+    const lista = delBot.find((m) => compraEnArmado([m.texto]));
+    return lista && esDeHacePoco(lista, recientes) ? compra : null;
+  }
+
+  /** El teléfono para mostrarle a una persona. El de un chat @lid es un número interno: sin el de verdad, va vacío. */
+  private async telefonoParaMostrar(telefono: string): Promise<string> {
+    const { data } = await this.db.from('bot_contactos').select('telefono_real').eq('telefono', telefono).maybeSingle().then((x: any) => x, () => ({ data: null }));
+    const real = String((data as any)?.telefono_real ?? '').replace(/\D/g, '');
+    if (real) return bonitoTelefono(real);
+    return telefono.replace(/\D/g, '').length >= 14 ? '' : bonitoTelefono(telefono);
+  }
+
+  /** Pagó una compra y no hay pedido: queda para la caja, a los 5 minutos (una abierta por charla). */
+  private async anotarPagoSinPedido(linea: string, telefono: string, p: { monto: number | null; de: string | null; comprobanteUrl?: string; compra: CompraEnArmado | null; dicho?: string }) {
+    if (await this.esChatDePrueba(telefono)) return;
+    const pago = { monto: p.monto, de: p.de, comprobante: rutaDeAdjunto(p.comprobanteUrl), compra: p.compra };
+    const { data: abierta } = await this.db.from('bot_pedidos_sin_cargar').select('id')
+      .eq('linea', linea).eq('telefono', telefono).is('resuelto_en', null).limit(1).maybeSingle();
+    if ((abierta as any)?.id) {
+      const { error } = await this.db.from('bot_pedidos_sin_cargar').update({ pago }).eq('id', (abierta as any).id);
+      if (error) throw new Error(error.message);
+      return;
+    }
+    const { error } = await this.db.from('bot_pedidos_sin_cargar').insert({
+      linea, telefono, dicho: sumarDicho(null, p.dicho ?? ''), pago,
+      avisar_desde: new Date(Date.now() + MINUTOS_PARA_AVISAR * 60_000).toISOString(),
+    });
+    // la misma charla se anotó al mismo tiempo por el «sí»: se le suma el pago
+    if (error && /duplicate|unique/i.test(error.message)) {
+      await this.db.from('bot_pedidos_sin_cargar').update({ pago }).eq('linea', linea).eq('telefono', telefono).is('resuelto_en', null);
+      return;
+    }
+    if (error) throw new Error(error.message);
+  }
+
   /** El resumen que espera el «sí» queda con «Paga con transferencia»: el pedido nace así y su «listo» lleva el alias. */
   private async anotarPagaConTransferencia(q: { id: string; notas: string | null }) {
     const notas = String(q.notas ?? '');
@@ -3934,7 +4031,7 @@ export class BotService {
     linea: string,
     telefono: string,
     motivo: string,
-    extra: { monto?: number; tipo?: string; comprobanteUrl?: string; dichoPorElCliente?: string; deQuien?: string; sinCobranza?: boolean; hayResumen?: boolean; ultimoBot?: string } = {},
+    extra: { monto?: number; tipo?: string; comprobanteUrl?: string; dichoPorElCliente?: string; deQuien?: string; sinCobranza?: boolean; hayResumen?: boolean; ultimoBot?: string; delBot?: DeLaCasa[]; charlaViva?: boolean } = {},
   ) {
     // alias, CBU y a quién se deriva: los de la configuración compartida. La
     // línea nueva no tiene los suyos (comparte todo, 6/10/2026): sin esto no
@@ -3977,6 +4074,20 @@ export class BotService {
           datosParaResumen: linea1,
           respuestaFija: `${linea1}${pregunta}`,
           aviso: 'El alias NO se da ahora (regla del dueño, 21/11/2026): le llega solo cuando el pedido esté listo, con el total final. El código ya le contesta. No le pases alias ni CBU ni agregues nada.',
+        };
+      }
+      // LA LISTA CON TOTAL TAMBIÉN ES UNA COMPRA (30/11/2026, Ailin): vio el total, faltaba si
+      // retiraba o quería envío, pidió el alias y el bot se lo dio. Pagó de más y sin pedido.
+      // Solo en la charla viva, con lo último que se le mostró, y si no hay ya un pedido cargado.
+      const enArmado = !ped && extra.charlaViva ? await this.compraDeLaCharla24h(linea, telefono, (extra.delBot ?? []).slice(0, 3)).catch(() => null) : null;
+      if (enArmado && !(await this.pedidoDelPago(linea, telefono).catch(() => null))) {
+        const linea1 = aliasAlListo(null);
+        return {
+          derivado: false,
+          aliasAlListo: true,
+          datosParaResumen: linea1,
+          respuestaFija: `${linea1}\n${preguntaQueFalta(enArmado, envioMinimo())}`,
+          aviso: 'El alias NO se da ahora (regla del dueño, 21/11/2026): le llega solo cuando el pedido esté listo, con el total final, y el pedido todavía no está armado. El código ya le contesta y le pregunta lo que falta. No le pases alias ni CBU ni agregues nada; cuando conteste, armá el resumen con preparar_pedido.',
         };
       }
       const datos = datosParaTransferir(cfg as any);
@@ -4041,7 +4152,13 @@ export class BotService {
     // (10/10/2026) un comprobante con el monto ilegible igual va, con el archivo adjunto:
     // antes pedía monto > 0 y ese pago no le llegaba a nadie
     const conArchivo = tipo === 'comprobante_enviado' && !!extra.comprobanteUrl;
-    if (!nombre && conArchivo) nombre = extra.deQuien = `${await this.nombreDeContacto(telefono)} (ver comprobante adjunto)`;
+    // 30/11/2026: quién figura en la transferencia es solo lo que se leyó; y sin nombre ni
+    // teléfono de verdad, un chat @lid mostraba su número interno
+    const deQuien = String(extra.deQuien ?? '').trim();
+    if (!nombre && conArchivo) {
+      const deWhatsapp = await this.nombreDeContacto(telefono);
+      nombre = extra.deQuien = `${/^\+\d{14,}$/.test(deWhatsapp) ? 'Cliente sin identificar' : deWhatsapp} (ver comprobante adjunto)`;
+    }
     if (!nombre && !conArchivo) {
       return {
         derivado: false,
@@ -4050,24 +4167,64 @@ export class BotService {
       };
     }
 
-    // 1) el comprobante entra al circuito de aprobación del dueño
+    // QUÉ ES ESTE PAGO (30/11/2026, pago-recibido.ts). Antes todo comprobante de un cliente
+    // conocido entraba a «Cobros a ingresar», como si bajara una deuda: al que pagaba un pedido
+    // sin tener cuenta corriente, aprobarlo le dejaba plata a favor (Ailin, $52.700). Ahora va
+    // ahí solo el de quien tiene cuenta corriente, a nombre de la cuenta: es lo mismo que pide
+    // la caja al cargar un cobro a mano. La cuenta reconocida solo por la dirección no alcanza.
+    const esPago = esComprobante || conArchivo;
+    const cuenta = esPago && ident?.cuentaCorriente && !ident.cuentaCorriente.porDireccion ? ident.cuentaCorriente : null;
+    const pedidoDelPago = esPago ? await this.pedidoDelPago(linea, telefono, ident?.clienteId ?? null).catch((e: any) => {
+      this.log.warn(`no pude buscar el pedido del pago de ${telefono}: ${e?.message ?? e}`);
+      return undefined; // no se sabe: no se dice «sin pedido»
+    }) : null;
+    // si no se puede comprobar que la lista es de hoy, tampoco se afirma que falta el pedido
+    const enLaCharla = esPago && pedidoDelPago === null ? await this.compraDeLaCharla24h(linea, telefono, extra.delBot ?? []).catch((e: any) => {
+      this.log.warn(`no pude ver de cuándo es la lista de ${telefono}: ${e?.message ?? e}`);
+      return null;
+    }) : null;
+    // el de una cuenta corriente puede ser de su deuda: cuenta como compra solo si el monto es justo el total
+    const compra = pagaLaCompra(monto, enLaCharla, !!cuenta) ? enLaCharla : null;
+    const destino = destinoDelPago({ cuenta: !!cuenta, pedido: !!pedidoDelPago, compra: !!compra });
+    const telefonoReal = await this.telefonoParaMostrar(telefono);
+    const quienEs = nombre ?? (telefonoReal || 'cliente sin identificar');
+
+    // 1) el pago de una cuenta corriente entra al circuito de aprobación del dueño
     let cobranzaId: string | null = null;
-    if (esComprobante && ident?.existe && ident.clienteId && !extra.sinCobranza) {
+    if (esComprobante && cuenta && !extra.sinCobranza) {
       const { data: cob } = await this.db.from('cobranzas_pendientes').insert({
-        cliente_id: ident.clienteId, monto, medio: 'transferencia',
-        nota: `WhatsApp +${telefono}: ${motivo}${extra.comprobanteUrl ? ` · comprobante: ${extra.comprobanteUrl}` : ''}`,
+        cliente_id: cuenta.titularId, monto, medio: 'transferencia',
+        nota: motivo,
+        // la ruta del archivo, no el enlace: el enlace vence a la hora
+        comprobante_url: guardarAdjuntoDelBot(extra.comprobanteUrl),
+        datos: { origen: 'whatsapp', linea, chat: telefono, telefono: telefonoReal || null, de: deQuien || null },
         cargada_por: null,
       }).select('id').single();
       cobranzaId = cob?.id ?? null;
     }
+    // el que pagó una compra que no está cargada suena en la caja (confirmo-sin-pedido.ts), tenga o no cuenta corriente
+    if (compra) {
+      await this.anotarPagoSinPedido(linea, telefono, { monto: monto || null, de: deQuien || null, comprobanteUrl: extra.comprobanteUrl, compra, dicho: extra.dichoPorElCliente })
+        .catch((e: any) => this.log.error(`no pude anotar el pago sin pedido de ${telefono}: ${e?.message ?? e}`));
+    }
+    const renglones = esPago ? renglonesDelPago({
+      destino, monto: monto || null, compra, motivo,
+      pedido: pedidoDelPago ? { codigo: pedidoDelPago.codigo, total: pedidoDelPago.total, totalTransferencia: pedidoDelPago.totalTransferencia } : null,
+      cuenta: cuenta ? { titular: cuenta.titular, saldo: Number(ident?.saldoCtaCte ?? 0), enCobros: !!cobranzaId } : null,
+    }) : [motivo];
 
     // 2) alerta en el panel
     await this.insertarAlerta({
       para_usuario: cfg?.avisar_proveedores_a ?? null,
       tipo: 'pago',
-      titulo: esComprobante ? `Comprobante de $${Math.round(monto).toLocaleString('es-AR')} de ${nombre ?? bonitoTelefono(telefono)}` : conArchivo ? `Comprobante (monto sin leer) de ${nombre ?? bonitoTelefono(telefono)}` : `Consulta de pago de ${nombre ?? bonitoTelefono(telefono)}`,
-      detalle: `${motivo}${extra.comprobanteUrl ? ` · ${extra.comprobanteUrl}` : ''}${cobranzaId ? ' · quedó en Cobros a ingresar' : ''}`,
-      referencia: { linea, telefono, monto: monto || null, cobranzaId, comprobanteUrl: extra.comprobanteUrl ?? null },
+      titulo: destino === 'sin_pedido' ? `Pagó${monto > 0 ? ` $${Math.round(monto).toLocaleString('es-AR')}` : ''} y el pedido NO está cargado: ${quienEs}`
+        : esComprobante ? `Comprobante de $${Math.round(monto).toLocaleString('es-AR')} de ${quienEs}` : conArchivo ? `Comprobante (monto sin leer) de ${quienEs}` : `Consulta de pago de ${quienEs}`,
+      // en renglones y sin el enlace del comprobante: iba todo junto (30/11/2026)
+      detalle: renglones.join('\n'),
+      referencia: {
+        linea, telefono, monto: monto || null, cobranzaId, comprobanteUrl: extra.comprobanteUrl ?? null,
+        ...(destino === 'sin_pedido' ? { link: `/pedidos?charla=${encodeURIComponent(`${linea}~${telefono}`)}` } : destino === 'pedido' && pedidoDelPago ? { link: `/pedidos?pedido=${pedidoDelPago.id}` } : {}),
+      },
     });
 
     // 3) WhatsApp interno a administración, desde la línea principal (como
@@ -4077,13 +4234,13 @@ export class BotService {
       const deLinea = await this.lineas.etiqueta(linea).catch(() => '');
       const lineas = [
         esComprobante || conArchivo ? `💳 Comprobante recibido por WhatsApp` : tipo === 'proveedor_factura' ? `🧾 Proveedor por una factura` : `💳 Consulta de pago`,
-        `De: ${nombre ?? 'sin identificar'} · +${telefono}`,
+        // el teléfono de verdad: el de un chat @lid es un número interno de WhatsApp
+        `De: ${nombre ?? 'sin identificar'}${deQuien && nombre && !nombre.includes(deQuien) ? ` (transfirió ${deQuien})` : ''}${telefonoReal ? ` · ${telefonoReal}` : ''}`,
         monto > 0 ? `Monto: $${Math.round(monto).toLocaleString('es-AR')}` : null,
-        motivo,
+        ...(esPago ? ['', ...renglones, ''].filter((l, i, a) => l !== '' || a[i - 1] !== '') : [motivo]),
         extra.dichoPorElCliente && extra.dichoPorElCliente.trim() && extra.dichoPorElCliente.trim() !== motivo ? `El cliente escribió: "${extra.dichoPorElCliente.trim().slice(0, 300)}"` : null,
-        cobranzaId ? `Quedó en Clientes → Cobros a ingresar para aprobar.` : null,
         `Respondele al cliente por RESPONDE (la charla está en la ${deLinea || `línea ${bonitoTelefono(telefono) ? 'de pedidos' : ''}`}).`,
-      ].filter(Boolean).join('\n');
+      ].filter((l) => l != null).join('\n').trim();
       // el comprobante viaja como lo mandó el cliente (la foto o el PDF), no
       // como un link: administración lo abre directo en el chat
       const url = String(extra.comprobanteUrl ?? '');

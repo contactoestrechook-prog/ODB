@@ -162,6 +162,15 @@ export function PedidosWorkspace({ inicial, puedeSimular = false, puedeCargarRep
   }, [recargar]);
   useEffect(() => { if (vista === 'terminados') cargarTerminados(); }, [vista, cargarTerminados]);
 
+  // ?charla=<línea>~<teléfono>: «Pasar a pedido» de la ventana de la caja y el aviso del pago sin pedido (30/11/2026)
+  const [charlaPedida, setCharlaPedida] = useState<string | null>(null);
+  useEffect(() => {
+    const clave = new URLSearchParams(window.location.search).get('charla');
+    if (!clave) return;
+    const t = setTimeout(() => { setCharlaPedida(clave); setVista('charlas'); }, 0);
+    return () => clearTimeout(t);
+  }, []);
+
   // ?pedido=<id>: el link del WhatsApp a administración y el "Ver" de la ventana emergente
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get('pedido');
@@ -327,6 +336,7 @@ export function PedidosWorkspace({ inicial, puedeSimular = false, puedeCargarRep
           charlas={charlas.charlas}
           error={charlas.error}
           recargar={charlas.cargar}
+          abrir={charlaPedida}
           onCreado={recargar}
           onVerPedido={(id) => {
             const p = pedidos.find((x) => x.id === id) ?? terminados?.find((x) => x.id === id);

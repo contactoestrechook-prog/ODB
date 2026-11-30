@@ -1633,6 +1633,8 @@ const ESCRITAS: Seccion[] = [
           'Si el cliente dice que sí o habla de pagar («confirmo», «te transfiero», «pasame el alias», «ya te paso el comprobante») después de un resumen con precio, y a los 5 minutos el pedido no entró, suena en la caja la ventana «Pedido sin cargar», con la misma alarma de los pedidos. Pasa aunque la charla esté en pausa.',
           'La ventana dice qué escribió el cliente, el resumen que vio (productos, retiro o envío y total) y por qué pudo no haber entrado: la charla estaba en pausa, el resumen había vencido o el bot no lo tomó como un «sí».',
           '«Cargar el pedido» lo carga con ese resumen y al cliente le llega la confirmación de siempre, con su código, como si lo hubiera cargado el bot. Si desde el resumen cambió un precio o falta la dirección del envío, la ventana lo dice y hay que cargarlo a mano desde Pedidos.',
+          'También suena, con el título «Pagó y no está cargado», cuando alguien manda el comprobante de una compra y no hay ningún pedido. Dice cuánto pagó, si transfirió de más o de menos, qué está comprando y qué falta saber. «Pasar a pedido» abre su charla para revisarlo y crearlo.',
+          'El alias no se pasa mientras el pedido no esté armado: si lo piden antes, el bot contesta que les llega cuando esté listo y pregunta lo que falta (si retira o quiere envío, y a nombre de quién).',
           '«No hace falta: cerrarlo sin cargar» es para cuando el cliente no quería comprar o ya se resolvió por otro lado. Si el pedido entra solo o alguien lo carga a mano, la ventana se va sola.',
         ],
       },

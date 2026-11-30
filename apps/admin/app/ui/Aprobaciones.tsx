@@ -248,7 +248,7 @@ export function Aprobaciones({ puedeFirmar }: { puedeFirmar: boolean }) {
                 <p className="mt-1 text-sm text-tinta/60">
                   {abierta.pidio ? `Pidió ${abierta.pidio} · ` : ''}{fechaHora(abierta.cuando)}
                 </p>
-                <p className="mt-2 max-w-prose break-words text-sm text-tinta/70">{abierta.detalle}</p>
+                <p className="mt-2 max-w-prose whitespace-pre-line break-words text-sm text-tinta/70">{abierta.detalle}</p>
               </div>
               <div className="flex shrink-0 flex-col items-end gap-3">
                 {abierta.monto != null && <Monto valor={abierta.monto} className="text-3xl font-bold tracking-tight text-tinta" />}
