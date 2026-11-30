@@ -1,3 +1,4 @@
+import { datoPican, picanEnTexto, sinPican, textoPican } from './pican';
 import { Resvg } from '@resvg/resvg-js';
 import { decompress } from 'wawoff2';
 import { LOGO_ODB_BLANCO } from './logo-odb';
@@ -21,7 +22,8 @@ export const NEGRO = '#141414';
 export const GRIS = '#6B6660';
 export const LINEA = '#DDD5C8';
 
-export type RenglonPedido = { nombre: string; cantidad: number; unitario: number; subtotal: number };
+/** `pican`: para cuántas personas es (las picadas, 30/11/2026) */
+export type RenglonPedido = { nombre: string; cantidad: number; unitario: number; subtotal: number; pican?: number | null };
 export type ResumenPedido = {
   renglones: RenglonPedido[];
   total: number;
@@ -42,7 +44,8 @@ const pesos = (n: number) => '$' + Math.round(n).toLocaleString('es-AR');
 
 /** El nombre como se lee: sin dobles espacios y con la medida escrita bien ("x750cc" → "750 cc"). */
 export function nombreParaCartel(n: string): string {
-  return String(n ?? '')
+  // «(pican 6 personas)» va en su propia línea, debajo del nombre (30/11/2026)
+  return sinPican(String(n ?? ''))
     .replace(/\s+/g, ' ')
     .replace(/\bx\s*(\d+(?:[.,]\d+)?)\s*(cc|ml)\b/gi, (_m, v: string, u: string) => `${v.replace('.', ',')} ${u.toLowerCase()}`)
     .replace(/\bx\s*(\d+(?:[.,]\d+)?)\s*(l|lt|lts|litros?)\b/gi, (_m, v: string) => `${v.replace('.', ',')} L`)
@@ -114,7 +117,7 @@ export function leerResumenDePedido(texto: string, opciones: { aceptarDiferencia
     const l = cruda.trim();
     const r = (opciones.laxo ? RE_RENGLON_LAXO : RE_RENGLON).exec(l);
     if (r) {
-      renglones.push({ nombre: nombreParaCartel(r[1].replace(/^[•·*-]\s*/, '').replace(/[\s—–:-]+$/, '')), cantidad: numero(r[2]), unitario: numero(r[3]), subtotal: numero(r[4]) });
+      renglones.push({ nombre: nombreParaCartel(r[1].replace(/^[•·*-]\s*/, '').replace(/[\s—–:-]+$/, '')), cantidad: numero(r[2]), unitario: numero(r[3]), subtotal: numero(r[4]), ...conPican(r[1]) });
       const cola = String(r[5] ?? '').trim();
       if (cola && !RE_COLA_EFECTIVO.test(cola)) resto.push(cola);
       continue;
@@ -174,7 +177,10 @@ export function leerResumenDePedido(texto: string, opciones: { aceptarDiferencia
 // sale con la placa sin precios (la de la nota de pedido al proveedor).
 // ============================================================================
 
-export type RenglonLista = { nombre: string; cantidad: number | null; etiqueta?: string };
+export type RenglonLista = { nombre: string; cantidad: number | null; etiqueta?: string; pican?: number | null };
+
+/** El número de personas escrito en el renglón, si lo trae (30/11/2026). */
+const conPican = (t: string) => datoPican(picanEnTexto(t));
 
 const RE_LISTA_CANT = /^(\d+(?:[.,]\d+)?)\s*(?:(pack|packs|cajas?|bultos?|docenas?|unidades?|u\.?|botellas?|latas?|bolsas?|paquetes?)\s*)?[×x]\s*(.+)$/i;
 const RE_LISTA_PESO = /^(\d+(?:[.,]\d+)?\s*(?:g|gr|grs|kg|kilos?|gramos?))\s+(?:de\s+)?(.+)$/i;
@@ -194,11 +200,11 @@ export function leerListaDePedido(texto: string): { renglones: RenglonLista[]; p
     if (c) {
       const n = numero(c[1]);
       const unidad = c[2] && !/^(unidades?|u\.?)$/i.test(c[2]) ? c[2] : '';
-      return unidad ? { nombre: nombreParaCartel(c[3]), cantidad: null, etiqueta: `${c[1]} ${unidad}` } : { nombre: nombreParaCartel(c[3]), cantidad: n };
+      return unidad ? { nombre: nombreParaCartel(c[3]), cantidad: null, etiqueta: `${c[1]} ${unidad}`, ...conPican(t) } : { nombre: nombreParaCartel(c[3]), cantidad: n, ...conPican(t) };
     }
     const w = RE_LISTA_PESO.exec(t);
     if (w) return { nombre: nombreParaCartel(w[2]), cantidad: null, etiqueta: w[1].replace(/\s+/g, ' ') };
-    return { nombre: nombreParaCartel(t), cantidad: null };
+    return { nombre: nombreParaCartel(t), cantidad: null, ...conPican(t) };
   });
   for (const r of renglones) r.nombre = r.nombre.replace(/\(\s+/g, '(');
   const pie = [...sueltas, ...lineas.filter((l) => l && !l.startsWith('•'))].join('\n').replace(/\n{3,}/g, '\n\n').trim();
@@ -209,7 +215,7 @@ export function leerListaDePedido(texto: string): { renglones: RenglonLista[]; p
 export async function cartelLista(renglones: RenglonLista[], titulo = 'TU PEDIDO'): Promise<Buffer> {
   return cartelNotaDePedido({
     titulo,
-    renglones: renglones.map((r) => ({ nombre: r.nombre, cantidad: r.cantidad ?? 0, etiqueta: r.cantidad == null ? (r.etiqueta ?? '') : undefined })),
+    renglones: renglones.map((r) => ({ nombre: r.nombre, cantidad: r.cantidad ?? 0, etiqueta: r.cantidad == null ? (r.etiqueta ?? '') : undefined, detalle: textoPican(r.pican, r.cantidad ?? 1) })),
   });
 }
 
@@ -274,7 +280,7 @@ export async function cartelPedido(r: ResumenPedido): Promise<Buffer> {
     <circle cx="${M + 66}" cy="${cy}" r="40" fill="${ROJO}"/>
     <text x="${M + 66}" y="${cy + 14}" font-family="Montserrat" font-weight="800" font-size="${cant(f.cantidad).length > 2 ? 28 : 38}" fill="#FFFFFF" text-anchor="middle">${esc(cant(f.cantidad))}</text>
     ${n.map((t, k) => `<text x="${M + 134}" y="${y + 52 + k * 38}" font-family="Inter" font-weight="600" font-size="33" fill="${NEGRO}">${esc(t)}</text>`).join('')}
-    <text x="${M + 134}" y="${y + 52 + n.length * 38 + 4}" font-family="Inter" font-size="26" fill="${GRIS}">${esc(`${cant(f.cantidad)} × ${pesos(f.unitario)}`)}</text>
+    <text x="${M + 134}" y="${y + 52 + n.length * 38 + 4}" font-family="Inter" font-size="26" fill="${GRIS}">${esc([`${cant(f.cantidad)} × ${pesos(f.unitario)}`, textoPican(f.pican, f.cantidad)].filter(Boolean).join(' · '))}</text>
     <text x="${W - M - 32}" y="${cy + 14}" font-family="Inter" font-weight="800" font-size="38" fill="${NEGRO}" text-anchor="end">${esc(pesos(f.subtotal))}</text>`;
     y += h + SEP;
     return s;
@@ -330,7 +336,8 @@ export type NotaDePedidoCartel = {
   /** en la franja roja; por defecto NOTA DE PEDIDO */
   titulo?: string;
   /** `etiqueta` va en el círculo en lugar del número («250 g», «1 pack»; vacía: sin número) */
-  renglones: { nombre: string; cantidad: number; codigoProveedor?: string | null; etiqueta?: string }[];
+  /** `detalle` va en gris debajo del nombre («Pican 6 personas») */
+  renglones: { nombre: string; cantidad: number; codigoProveedor?: string | null; etiqueta?: string; detalle?: string | null }[];
   /** sin sucursal no va el recuadro de entrega */
   sucursal?: string;
   direccion?: string | null;
@@ -344,7 +351,8 @@ export async function cartelNotaDePedido(n: NotaDePedidoCartel): Promise<Buffer>
   const visibles = n.renglones.slice(0, MAX_RENGLONES_CARTEL);
   const resto = n.renglones.length - visibles.length;
   const filas = visibles.map((x) => ({ ...x, lineas: partir(x.nombre, 33, 760, 2) }));
-  const tieneCodigo = (f: { codigoProveedor?: string | null }) => !!f.codigoProveedor;
+  const debajo = (f: { codigoProveedor?: string | null; detalle?: string | null }) => (f.codigoProveedor ? `Su código: ${f.codigoProveedor}` : f.detalle ?? '');
+  const tieneCodigo = (f: { codigoProveedor?: string | null; detalle?: string | null }) => !!debajo(f);
   const altoFila = (f: (typeof filas)[number]) => 56 + f.lineas.length * 38 + (tieneCodigo(f) ? 34 : 0) + 6;
   const altoFilas = filas.reduce((s, f) => s + Math.max(112, altoFila(f)) + SEP, 0) + (resto > 0 ? 60 : 0);
   const alto = TOP + altoFilas + (n.sucursal ? 148 : 0) + (n.folio ? 136 + 100 : 40);
@@ -366,7 +374,7 @@ export async function cartelNotaDePedido(n: NotaDePedidoCartel): Promise<Buffer>
     <circle cx="${M + 66}" cy="${cy}" r="${c ? 40 : 12}" fill="${ROJO}"/>
     ${c ? `<text x="${M + 66}" y="${cy + (c.length > 3 ? 9 : 14)}" font-family="Montserrat" font-weight="800" font-size="${c.length > 5 ? 17 : c.length > 3 ? 22 : c.length > 2 ? 28 : 38}" fill="#FFFFFF" text-anchor="middle">${esc(c)}</text>` : ''}
     ${f.lineas.map((t, k) => `<text x="${M + 134}" y="${base + k * 38}" font-family="Inter" font-weight="600" font-size="33" fill="${NEGRO}">${esc(t)}</text>`).join('')}
-    ${tieneCodigo(f) ? `<text x="${M + 134}" y="${base + f.lineas.length * 38 + 2}" font-family="Inter" font-size="26" fill="${GRIS}">${esc(`Su código: ${f.codigoProveedor}`)}</text>` : ''}`;
+    ${tieneCodigo(f) ? `<text x="${M + 134}" y="${base + f.lineas.length * 38 + 2}" font-family="Inter" font-size="26" fill="${GRIS}">${esc(debajo(f))}</text>` : ''}`;
     y += h + SEP;
     return s;
   }).join('');
@@ -415,7 +423,8 @@ export async function cartelNotaDePedido(n: NotaDePedidoCartel): Promise<Buffer>
 // precio del sistema), los que nombró en la respuesta, escriba como escriba.
 // ============================================================================
 
-export type ProductoConPrecio = { sku?: string; nombre: string; precio: number; precioEfectivo?: number | null };
+/** `pican`: para cuántas personas es (las picadas, 30/11/2026) */
+export type ProductoConPrecio = { sku?: string; nombre: string; precio: number; precioEfectivo?: number | null; pican?: number | null };
 
 const normal = (s: string) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const RE_PALABRA_VACIA = /^(cc|ml|lts?|litros?|kg|gr|x\d.*|\d.*|con|sin|de|del|la|el|los|las|y|o|en|por|para|blanco|tinto|clasico|clasica|botella|unidad)$/;
@@ -521,17 +530,23 @@ export async function cartelListaPrecios(todos: ProductoConPrecio[], fecha: stri
   const pesosN = (n: number) => '$' + Math.round(n).toLocaleString('es-AR');
   const conEfectivo = productos.some((p) => p.precioEfectivo && p.precioEfectivo < p.precio);
   const filas = productos.map((p) => ({ ...p, lineas: partir(nombreParaCartel(p.nombre), 32, 600, 2) }));
-  const altoFila = (f: { lineas: string[]; precioEfectivo?: number | null; precio: number }) =>
-    (f.lineas.length > 1 ? 40 : 0) + (f.precioEfectivo && f.precioEfectivo < f.precio ? 128 : 96);
+  // debajo del nombre, en este orden: para cuántas personas es (las picadas) y el precio en efectivo
+  const altoFila = (f: { lineas: string[]; precioEfectivo?: number | null; precio: number; pican?: number | null }) => {
+    const debajo = (textoPican(f.pican) ? 1 : 0) + (f.precioEfectivo && f.precioEfectivo < f.precio ? 1 : 0);
+    return (f.lineas.length > 1 ? 40 : 0) + (debajo ? 92 + debajo * 36 : 96);
+  };
   const alto = TOP + filas.reduce((s, f) => s + altoFila(f) + SEP, 0) + (conEfectivo ? 150 : 90);
   let y = TOP;
   const cuerpo = filas.map((f) => {
     const h = altoFila(f);
     const efectivo = f.precioEfectivo && f.precioEfectivo < f.precio;
+    const personas = textoPican(f.pican);
+    const yDebajo = y + 56 + f.lineas.length * 38 + 6;
     const s = `
     <rect x="${M}" y="${y}" width="${W - 2 * M}" height="${h}" rx="18" fill="#FFFFFF" stroke="${LINEA}" stroke-width="2"/>
     ${f.lineas.map((t, k) => `<text x="${M + 32}" y="${y + 56 + k * 38}" font-family="Inter" font-weight="600" font-size="32" fill="${NEGRO}">${esc(t)}</text>`).join('')}
-    ${efectivo ? `<text x="${M + 32}" y="${y + 56 + f.lineas.length * 38 + 6}" font-family="Inter" font-size="26" fill="${ROJO}">${esc(`${pesosN(f.precioEfectivo!)} en efectivo o transferencia`)}</text>` : ''}
+    ${personas ? `<text x="${M + 32}" y="${yDebajo}" font-family="Inter" font-weight="600" font-size="27" fill="${GRIS}">${esc(personas)}</text>` : ''}
+    ${efectivo ? `<text x="${M + 32}" y="${yDebajo + (personas ? 36 : 0)}" font-family="Inter" font-size="26" fill="${ROJO}">${esc(`${pesosN(f.precioEfectivo!)} en efectivo o transferencia`)}</text>` : ''}
     <text x="${W - M - 32}" y="${y + 60}" font-family="Inter" font-weight="800" font-size="38" fill="${NEGRO}" text-anchor="end">${esc(pesosN(f.precio))}</text>`;
     y += h + SEP;
     return s;

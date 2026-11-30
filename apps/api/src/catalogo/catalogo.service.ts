@@ -1,3 +1,4 @@
+import { descripcionConPersonas } from '../comun/pican';
 import { parsearCodigoBalanza, cantidadDeBalanza } from './balanza';
 import { ordenarPorRelevancia } from './relevancia';
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
@@ -10,7 +11,7 @@ import { traerTodo } from '../comun/lotes';
 import { filtrarColumna, normalizarTexto } from '../comun/busqueda';
 
 const SELECT_PRODUCTO = `
-  id, sku, nombre, descripcion, volumen_ml, unidades_pack, graduacion, es_alcohol, plu, vendido_por_peso, codigo_legacy, costo, activo, creado_en, alicuota_iva,
+  id, sku, nombre, descripcion, volumen_ml, unidades_pack, graduacion, es_alcohol, plu, vendido_por_peso, codigo_legacy, costo, activo, creado_en, alicuota_iva, pican_personas,
   marca:marcas ( id, nombre ),
   categoria:categorias ( id, nombre ),
   stock ( sucursal_id, cantidad, stock_minimo ),
@@ -663,7 +664,9 @@ export class CatalogoService {
       volumenMl: p.volumen_ml,
       unidadesPack: p.unidades_pack,
       graduacion: p.graduacion != null ? Number(p.graduacion) : null,
-      descripcion: p.descripcion ?? null,
+      // las picadas dicen para cuántas personas son (30/11/2026). El panel no edita la
+      // descripción, así que este agregado nunca se guarda en la base
+      descripcion: descripcionConPersonas(p.descripcion, p.pican_personas),
       categoriaId: p.categoria?.id ?? null,
       esAlcohol: p.es_alcohol,
       // balanza interna: PLU (= codigo_legacy si no se cargó otro) y si se vende por peso

@@ -35,6 +35,7 @@ import { PedidosService } from '../pedidos/pedidos.service';
 import { autorDe, type MensajeCharla, textoDelMensaje } from '../pedidos/charla-a-pedido';
 import { ENVIADO_A_CAJA, HORAS_CONSULTA_EN_CAJA, ordenDeLaCaja, problemaDeLaRespuesta, resultadoParaLaCaja, rutaDeAdjunto } from './consultas-caja';
 import { HORAS_DEL_RESUMEN, MINUTOS_PARA_AVISAR, motivoProbable, pareceQueConfirma, renglonesDelResumen, resultadoDeCargarParaLaCaja, sumarDicho } from './confirmo-sin-pedido';
+import { AVISO_PERSONAS, avisoDePersonas, conPersonas, datoPican, nombreConPersonas, personasValidas, picanEnTexto, type PicadaConPersonas } from '../comun/pican';
 import { AVISO_SE_ARMA_A_PEDIDO, contestadasDeLoMismo, decidirRepregunta, esArmadoAPedido, llegoOSeLeIndico, notaDeLaCajaParaElBot, problemaDeLaIndicacion, respuestasDeLaCajaParaElBot, resultadoAlBotParaLaCaja } from './caja-y-bot';
 import { CatalogoService } from '../catalogo/catalogo.service';
 import { ListasService } from '../listas/listas.service';
@@ -2054,6 +2055,11 @@ export class BotService {
       await this.encolarPedidoSinCargar(linea, telefono, `El bot le dijo al cliente: «${respuesta.slice(0, 300)}». Último mensaje del cliente: «${texto.slice(0, 300)}».`, { salvoPedidoReciente: true });
     }
 
+    // PARA CUÁNTAS PERSONAS ES CADA PICADA (Leandro, 30/11/2026): no depende de que el modelo
+    // se acuerde. El resumen de preparar_pedido ya lo trae y no se toca: tiene que quedar igual
+    // al guardado para que el «sí» lo confirme.
+    if (respuesta && !respuestaFija.operacion) respuesta = await this.conPersonasDeLasPicadas(respuesta);
+
     // 4) persistir memoria (solo los turnos de texto, recortada) + tokens acumulados
     const nuevoHistorial = [
       ...historial,
@@ -2104,7 +2110,7 @@ export class BotService {
       try {
         const o = JSON.parse(raw);
         for (const it of (Array.isArray(o?.items) ? o.items : [])) {
-          if (it?.nombre && Number(it?.precio) > 0) catalogo.push({ sku: it.sku, nombre: String(it.nombre), precio: Number(it.precio), precioEfectivo: it.precioEfectivo ?? null });
+          if (it?.nombre && Number(it?.precio) > 0) catalogo.push({ sku: it.sku, nombre: String(it.nombre), precio: Number(it.precio), precioEfectivo: it.precioEfectivo ?? null, ...datoPican(it.picanPersonas) });
         }
         if (typeof o?.sinStock === 'string') sinStockVistos.push(o.sinStock);
         if (o?.tamanos) sinStockVistos.push(typeof o.tamanos === 'string' ? o.tamanos : JSON.stringify(o.tamanos));
@@ -2556,7 +2562,7 @@ export class BotService {
             // SOLO el último mensaje del cliente: mirando los últimos tres, una
             // variedad nombrada dos turnos atrás ("rubia", "ipa") bloqueaba una
             // cotización legítima y la charla terminaba sin total (ronda 11)
-            { textoCliente: (ctx.ultimosCliente ?? []).slice(-1)[0] ?? ctx.textoCliente ?? '', ultimosBot: ctx.ultimosBot },
+            { textoCliente: (ctx.ultimosCliente ?? []).slice(-1)[0] ?? ctx.textoCliente ?? '', ultimosBot: ctx.ultimosBot, dichos: ctx.ultimosCliente },
           );
           for (const it of ((out as any)?.renglones ?? [])) if (it?.sku && !it.error) skusVistosEnTurno.add(String(it.sku));
           // la última cotización del turno: con ella el candado arma la lista si la respuesta da un total sin ella.
@@ -3013,7 +3019,7 @@ export class BotService {
     // búsqueda de texto con otro límite: antes se cruzaban 40 filas de stock con
     // 8 de precio y quedaban productos "sin precio" que sí lo tenían (auditoría:
     // "el precio no me está tomando en el sistema" con un hielo cotizado 6 turnos antes).
-    const { data: prods } = await this.db.from('productos').select('id, sku, es_alcohol, unidades_pack, vendido_por_peso, unidades_vendidas, se_arma_a_pedido, categoria:categorias(nombre)').in('sku', stock.map((p: any) => p.sku));
+    const { data: prods } = await this.db.from('productos').select('id, sku, es_alcohol, unidades_pack, vendido_por_peso, unidades_vendidas, se_arma_a_pedido, pican_personas, categoria:categorias(nombre)').in('sku', stock.map((p: any) => p.sku));
     const esMayorista = telefono ? (await this.identificarCliente(telefono).catch(() => null as any))?.mayorista === true : false;
     const idPorSku = new Map((prods ?? []).map((p: any) => [p.sku, p]));
     const precios = await this.preciosDelCliente((prods ?? []).map((p: any) => p.id), telefono);
@@ -3045,6 +3051,8 @@ export class BotService {
         ...presentacionProducto({ ...prod, nombre: p.nombre }),
         medida: etiquetaVolumen(volumenMl(p.nombre)),
         ...(aPedido(p) ? { seArmaAPedido: true } : {}),
+        // para cuántas personas es (las picadas, 30/11/2026)
+        ...(personasValidas(prod?.pican_personas) ? { picanPersonas: Number(prod.pican_personas) } : {}),
         disponible: true, // cantidades y sucursales no viajan: son internas (1/10/2026)
       });
     });
@@ -3081,7 +3089,7 @@ export class BotService {
           categoriaAlt = (ref as any).categoria?.nombre ?? null;
           const { data: mismos } = await this.db
             .from('productos')
-            .select('id, sku, nombre, es_alcohol, unidades_pack, vendido_por_peso, se_arma_a_pedido, stock(cantidad, sucursal:sucursales(nombre))')
+            .select('id, sku, nombre, es_alcohol, unidades_pack, vendido_por_peso, se_arma_a_pedido, pican_personas, stock(cantidad, sucursal:sucursales(nombre))')
             .eq('categoria_id', (ref as any).categoria_id)
             .eq('activo', true)
             .limit(80);
@@ -3102,6 +3110,7 @@ export class BotService {
                 ...presentacionProducto(p),
                 alcohol: !!p.es_alcohol,
                 medida: etiquetaVolumen(volumenMl(p.nombre)),
+                ...(personasValidas(p.pican_personas) ? { picanPersonas: Number(p.pican_personas) } : {}),
                 // sin `stock` (6/10/2026, revisión del tope): las cantidades y las
                 // sucursales no viajan al modelo (regla del dueño del 1/10/2026, que
                 // en las fichas ya se cumplía) y ya se filtró lo que se puede pedir
@@ -3159,6 +3168,7 @@ export class BotService {
       ...(tamanos ? { tamanos } : {}),
       ...(avisoGrandes ? { formatosGrandes: avisoGrandes } : {}),
       ...(items.some((i: any) => i.seArmaAPedido) ? { seArmanAPedido: AVISO_SE_ARMA_A_PEDIDO } : {}),
+      ...([...items, ...alternativas].some((i: any) => i.picanPersonas) ? { personas: AVISO_PERSONAS } : {}),
       ...(sinStock.length
         ? {
             sinStock: `${sinStock.slice(0, 6).map((p: any) => p.nombre).join(' | ')}${sinStock.length > 6 ? ` | +${sinStock.length - 6} más` : ''} [SIN STOCK — no ofrecer]`,
@@ -3194,7 +3204,7 @@ export class BotService {
   // nombre del producto elegido. Devuelve el motivo del desvío o null.
   // el control de desvío vive en desvio.ts (con tests): ver por qué ahí
 
-  async cotizarPedido(items: { sku: string; cantidad: number }[], telefono?: string, ctxCliente?: { textoCliente?: string; ultimosBot?: string[] }) {
+  async cotizarPedido(items: { sku: string; cantidad: number }[], telefono?: string, ctxCliente?: { textoCliente?: string; ultimosBot?: string[]; dichos?: string[] }) {
     items = agruparItems(items);
 
     // el precio depende del cliente (mayorista/segmento), igual que en la venta
@@ -3222,7 +3232,7 @@ export class BotService {
       if (!sku || !Number.isFinite(cantidad) || !(cantidad > 0)) throw new BadRequestException('Cada renglón necesita SKU y cantidad positiva finita');
 
       // por SKU exacto: la búsqueda por texto fallaba con códigos cortos (L1063)
-      const { data: prod } = await this.db.from('productos').select('id, sku, nombre, activo, unidades_pack, vendido_por_peso, se_arma_a_pedido, categoria:categorias(nombre), stock(cantidad, sucursal_id)').eq('sku', sku).maybeSingle();
+      const { data: prod } = await this.db.from('productos').select('id, sku, nombre, activo, unidades_pack, vendido_por_peso, se_arma_a_pedido, pican_personas, categoria:categorias(nombre), stock(cantidad, sucursal_id)').eq('sku', sku).maybeSingle();
       if (!prod || prod.activo === false) {
         renglones.push({ sku, cantidad, error: 'No existe ese código en el catálogo' });
         hayFaltantes = true;
@@ -3290,6 +3300,7 @@ export class BotService {
         subtotal,
         ...(conDescuento ? { subtotalEfectivo } : {}),
         ...(aPedido ? { seArmaAPedido: true } : { stockDisponible: disponible }),
+        ...(personasValidas((prod as any).pican_personas) ? { picanPersonas: Number((prod as any).pican_personas) } : {}),
         alcanzaElStock: disponible >= cantidad,
         ...(disponible < cantidad ? { aviso: `No alcanza el stock para ${cantidad}. NO le digas al cliente cuántas hay ni dónde: decile UNA sola vez en la charla que esa cantidad no la tenés disponible ahora (si ya se lo dijiste, no lo repitas) y llamá consultar_interno, sin decirle nada de eso al cliente (ni que lo consultás, ni que le vas a confirmar). No prometas lo que no hay.` } : {}),
         ...(desvio ? { reemplazo: `Es un reemplazo (${desvio}): aclaralo en su renglón, sin preguntar («no hay de 1 L»). Si es otra medida, la cantidad tiene que llegar a lo que pidió (1 L = 2 × 500 ml).` } : {}),
@@ -3297,8 +3308,11 @@ export class BotService {
       if (disponible < cantidad) hayFaltantes = true;
     }
 
+    // dijo cuántos son y las picadas que eligió no alcanzan (Sandra, 30/11/2026: para 6 se llevó la Box, que es para 3)
+    const avisoPersonas = avisoDePersonas(renglones, ctxCliente?.dichos ?? []);
     return {
       renglones,
+      ...(avisoPersonas ? { avisoPersonas } : {}),
       total: Math.round(total * 100) / 100,
       ...(Math.round(totalEfectivo) < Math.round(total) ? {
         totalEfectivo: Math.round(totalEfectivo * 100) / 100,
@@ -3405,7 +3419,8 @@ export class BotService {
     }
     const franja = ['mañana','tarde'].includes(input.entrega_franja) ? input.entrega_franja : null;
     const resumen = [
-      ...cot.renglones.map((r: any) => `• ${r.nombre}${r.aclaracion ? ` (${r.aclaracion})` : ''} — ${r.renglon}`),
+      // las personas van acá y no al final: crear_pedido compara este texto, letra por letra, con el que vio el cliente
+      ...cot.renglones.map((r: any) => `• ${nombreConPersonas(String(r.nombre), r.picanPersonas)}${r.aclaracion ? ` (${r.aclaracion})` : ''} — ${r.renglon}`),
       `Total: $${pesos(cot.total)}`,
       (cot as any).totalEfectivo ? `Pagando en efectivo o transferencia: $${pesos((cot as any).totalEfectivo)} (${porcentajeEfectivo()}% off en ${RUBROS_DESCUENTO_EFECTIVO}).` : null,
       tipo === 'domicilio' ? `Envío sin cargo a ${direccion}. Recibe ${nombre}.` : `Retiro en la sucursal Saint Thomas. Retira ${nombre}.`,
@@ -5897,6 +5912,25 @@ export class BotService {
     return { contestado: envio.enviado, ...envio };
   }
 
+  // Las picadas que tienen cargado para cuántas personas son. Cambian muy poco: se leen
+  // cada 5 minutos. Si la lectura falla, la respuesta sale igual, sin ese dato.
+  private picadasLeidas: { en: number; lista: PicadaConPersonas[] } | null = null;
+  private async conPersonasDeLasPicadas(respuesta: string): Promise<string> {
+    if (!/\b(?:picada|tabla)/i.test(respuesta)) return respuesta;
+    try {
+      if (!this.picadasLeidas || Date.now() - this.picadasLeidas.en > 5 * 60_000) {
+        const { data, error } = await this.db.from('productos').select('sku, nombre, pican_personas').eq('activo', true).not('pican_personas', 'is', null).limit(50);
+        if (error) throw new Error(error.message);
+        const lista = ((data ?? []) as any[]).map((p) => ({ sku: p.sku, nombre: String(p.nombre ?? ''), pican: Number(p.pican_personas) }));
+        this.picadasLeidas = { en: Date.now(), lista };
+      }
+      return conPersonas(respuesta, this.picadasLeidas.lista);
+    } catch (e: any) {
+      this.log.warn(`no pude leer para cuántas personas es cada picada: ${e?.message ?? e}`);
+      return respuesta;
+    }
+  }
+
   // La respuesta del bot sale con su tarjeta Placa roja cuando detalla
   // productos (resumen, pedido confirmado, precios); si la tarjeta no se arma o
   // no sale, va el texto. Es el mismo camino para texto, foto, audio y video
@@ -6009,7 +6043,7 @@ export class BotService {
     if (!/\bconfirmad[oa]\b/i.test(respuesta) || /\bcancelad[oa]\b/i.test(respuesta)) return null;
     try {
       const { data: ped } = await this.db.from('pedidos')
-        .select('id, destino_direccion, pedidos_items(cantidad, precio_unitario, productos(nombre))')
+        .select('id, destino_direccion, pedidos_items(cantidad, precio_unitario, productos(nombre, pican_personas))')
         .eq('qr_retiro', codigo).maybeSingle();
       const items = (((ped as any)?.pedidos_items ?? []) as any[]).filter((i) => Number(i.cantidad) > 0);
       if (!items.length) return null;
@@ -6018,6 +6052,7 @@ export class BotService {
         cantidad: Number(i.cantidad),
         unitario: Number(i.precio_unitario),
         subtotal: Math.round(Number(i.cantidad) * Number(i.precio_unitario)),
+        ...datoPican(i.productos?.pican_personas),
       }));
       const suma = renglones.reduce((t, r) => t + r.subtotal, 0);
       const dicho = respuesta.match(/total[^:\n]{0,20}:\s*\$\s?([\d.]+)/i)?.[1];
@@ -6063,7 +6098,7 @@ export class BotService {
         if (!m) return null;
         const precio = Number(m[2].replace(/\./g, ''));
         const efectivo = m[3] ? Number(m[3].replace(/\./g, '')) : null;
-        return { nombre: m[1].replace(/[—–:-]\s*$/, '').trim(), precio, precioEfectivo: efectivo && efectivo < precio ? efectivo : null };
+        return { nombre: m[1].replace(/[—–:-]\s*$/, '').trim(), precio, precioEfectivo: efectivo && efectivo < precio ? efectivo : null, ...datoPican(picanEnTexto(m[1])) };
       })
       .filter((p): p is ProductoConPrecio => !!p && !!p.nombre && p.precio > 0));
     if (productos.length < 2) return null;

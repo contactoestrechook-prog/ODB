@@ -25,6 +25,7 @@
 // controlar todo en confirmar_cotizacion_bot (modo 'dato').
 // ============================================================
 
+import { sinPican } from '../comun/pican';
 import { nombreLimpio } from './prolijo';
 import { confirmacionInequivoca, pesos } from './comercio';
 import { cambiaElPedido, cambiaLaEntrega } from './pago-confirma';
@@ -73,7 +74,8 @@ const RE_NO_ES_SOLO_EL_DATO = /\?|\b(no|pero|tambi[eé]n|sum[aá]\w*|agreg\w*|ca
 const RE_SOLO_TEXTO = /^[\p{L}\p{N}\s.,'’°º#-]+$/u;
 // las palabras que cuentan de un nombre de producto: sin medidas, números ni conectores
 const MEDIDAS = new Set('x de del la el los las con sin y en cc ml l lt lts litro litros kg kgs g gr grs gramos un unid unidades u pack packs caja cajas botella botellas lata latas'.split(' '));
-const palabrasDeProducto = (t: string) => new Set(norm(t).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length >= 2 && !/\d/.test(w) && !MEDIDAS.has(w)));
+// («(pican 6 personas)» no es parte del nombre: la lista que vio el cliente lo trae y la cotización no, 30/11/2026)
+const palabrasDeProducto = (t: string) => new Set(norm(sinPican(t)).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length >= 2 && !/\d/.test(w) && !MEDIDAS.has(w)));
 const mismas = (a: Set<string>, b: Set<string>) => a.size > 0 && a.size === b.size && [...a].every((w) => b.has(w));
 
 export type CotizacionPreparada = {

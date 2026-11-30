@@ -1,3 +1,4 @@
+import { sinPican } from '../comun/pican';
 // ---- PROLIJIDAD DEL LISTADO ----
 // En WhatsApp un listado escrito de corrido es ilegible: "Ya cotizado: - 4 ×
 // Agua 2L: 4 × $2.300 c/u = $9.200 - 1/2 kg Queso..." es un bloque de texto.
@@ -252,6 +253,8 @@ const palabrasDe = (t: string) =>
  * una lista actualizada con un renglón distinto NO es lo mismo.
  */
 export function mismasPalabras(a: string, b: string): boolean {
+  // «(pican 6 personas)» lo agrega el sistema al final: lo guardado lo trae y lo recién escrito puede que no
+  a = sinPican(a); b = sinPican(b);
   const solo = (t: string) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
     .replace(/[^a-z0-9ñ]+/g, ' ').trim();
   const A = solo(a);

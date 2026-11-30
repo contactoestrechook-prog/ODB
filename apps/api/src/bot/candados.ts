@@ -15,9 +15,10 @@
 //    charla() con mismasPalabras y lo consulta en silencio.)
 // ============================================================
 
+import { nombreConPersonas } from '../comun/pican';
 import { pesos } from './comercio';
 
-type RenglonCotizado = { nombre?: string; renglon?: string; subtotal?: number; subtotalEfectivo?: number; error?: string; reemplazo_no_confirmado?: boolean; alcanzaElStock?: boolean };
+type RenglonCotizado = { picanPersonas?: number | null; nombre?: string; renglon?: string; subtotal?: number; subtotalEfectivo?: number; error?: string; reemplazo_no_confirmado?: boolean; alcanzaElStock?: boolean };
 export type Cotizacion = { renglones?: RenglonCotizado[]; total?: number; totalEfectivo?: number; hayFaltantes?: boolean; reemplazoSinConfirmar?: unknown } | null | undefined;
 
 const normal = (t: string) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9$ ]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -42,7 +43,7 @@ export function totalConSuLista(respuesta: string, cot: Cotizacion): string {
   const estanTodos = renglones.every((x) => listados.some((l) => l.includes(normal(String(x.nombre)).slice(0, 18))));
   if (estanTodos && lineas.some(esLineaDeTotal)) return r;
 
-  const lista = renglones.map((x) => `• ${x.nombre} — ${x.renglon}${x.subtotalEfectivo != null && x.subtotal != null && x.subtotalEfectivo < x.subtotal ? ` ($${pesos(x.subtotalEfectivo)} en efectivo o transferencia)` : ''}`);
+  const lista = renglones.map((x) => `• ${nombreConPersonas(String(x.nombre), x.picanPersonas)} — ${x.renglon}${x.subtotalEfectivo != null && x.subtotal != null && x.subtotalEfectivo < x.subtotal ? ` ($${pesos(x.subtotalEfectivo)} en efectivo o transferencia)` : ''}`);
   const total = `Total: $${pesos(Number(cot.total))}${cot.totalEfectivo != null && cot.totalEfectivo < Number(cot.total) ? `, o $${pesos(cot.totalEfectivo)} en efectivo o transferencia` : ''}`;
   // de lo que escribió el modelo se va SOLO lo que la lista reemplaza: renglones (cantidad × precio)
   // y los montos del total o de los renglones. Quedan las preguntas, el mínimo, el envío y el retiro.
