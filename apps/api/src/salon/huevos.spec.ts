@@ -1,6 +1,7 @@
 // LA RUTA DE LOS HUEVOS (Leandro, 1/12/2026: «entran a administración por cajón, cajón 12
 // maples, administración lo pasa a fiambrería y ellos lo dividen»). Quien es solo fiambrería ve el
-// stock («que tengan acceso a stock también») y no tiene Puerta de depósito.
+// stock («que tengan acceso a stock también») y recibe cualquier mercadería por la Puerta de
+// depósito («fiambreria tb puede recibir cualquier tipo de mercaderia»).
 import 'reflect-metadata';
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -60,7 +61,7 @@ describe('la cuenta que se ve mientras se divide', () => {
 
 describe('dónde está cada cosa', () => {
   it.each([
-    [['fiambreria'], ['armar', 'huevos', 'stock']],
+    [['fiambreria'], ['armar', 'huevos', 'stock', 'puerta']],
     [['op_salon', 'fiambreria'], ['armar', 'huevos', 'stock', 'puerta']],
     [['op_salon'], ['armar', 'stock', 'puerta']],
     [['deposito'], ['armar', 'stock', 'puerta']],
@@ -269,9 +270,9 @@ describe('quién entra a cada cosa', () => {
   // lo que fiambrería necesita para armar y para su ventana
   const ARMAR = [['get', '/salon/pedidos'], ['post', '/salon/pedidos/x/carro'], ['post', '/salon/pedidos/x/falta'], ['post', '/salon/pedidos/x/terminar'], ['post', '/salon/pedidos/x/devolver'], ['get', '/salon/stock?q=queso'], ['get', '/salon/fiambreria'], ['post', '/salon/fiambreria/x/preparo'], ['post', '/salon/fiambreria/x/falta']] as const;
 
-  it('solo fiambrería: los huevos, el armado y el stock sí; la Puerta de depósito, no', async () => {
-    for (const [m, r] of [...HUEVOS, ...ARMAR, ...STOCK]) expect([r, await entra(['fiambreria'], m, r)]).toEqual([r, true]);
-    for (const [m, r] of PUERTA) expect([r, await entra(['fiambreria'], m, r)]).toEqual([r, false]);
+  it('solo fiambrería: huevos, armado, stock y recibir mercadería; confirmarla con la factura, no', async () => {
+    for (const [m, r] of [...HUEVOS, ...ARMAR, ...STOCK_Y_PUERTA]) expect([r, await entra(['fiambreria'], m, r)]).toEqual([r, true]);
+    for (const r of [`/salon/ingresos/${PASE}/confirmar`, `/salon/ingresos/${PASE}/rechazar`]) expect([r, await entra(['fiambreria'], 'post', r)]).toEqual([r, false]);
   });
 
   it('quien además es op salón (Belén, Sabrina) conserva todo', async () => {

@@ -31,14 +31,13 @@ export function veTodoElArmado(roles: string[]): boolean {
 export type PestanaSalon = 'armar' | 'huevos' | 'stock' | 'puerta';
 /**
  * Las pestañas de Salón (Leandro, 1/12/2026). En «Huevos», fiambrería recibe y divide los
- * que le pasa administración (que los pasa desde /huevos). Quien es SOLO fiambrería no tiene
- * Puerta de depósito, que heredaba de op salón; Stock y ubicación sí («que tengan acceso a
- * stock también»). La API lo frena igual (salon.controller).
+ * que le pasa administración (que los pasa desde /huevos). Stock y Puerta de depósito son de
+ * todos, también de quien es solo fiambrería: «que tengan acceso a stock también» y «puede
+ * recibir cualquier tipo de mercadería».
  */
 export function pestanasDelSalon(roles: string[]): PestanaSalon[] {
   const huevos = roles.includes('fiambreria');
-  const soloFiambreria = roles.length > 0 && roles.every((r) => r === 'fiambreria');
-  return ['armar', ...(huevos ? (['huevos'] as const) : []), 'stock', ...(soloFiambreria ? [] : (['puerta'] as const))];
+  return ['armar', ...(huevos ? (['huevos'] as const) : []), 'stock', 'puerta'];
 }
 
 export function esEncerrado(roles: Roles): boolean {

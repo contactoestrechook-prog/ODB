@@ -186,7 +186,7 @@ export const SECCIONES_PANTALLAS: Seccion[] = [
       {
         tipo: 'texto',
         texto:
-          'Tiene hasta cuatro pestañas, según lo que hace cada uno: «Armar pedidos», «Huevos» (fiambrería), «Stock y ubicación» y «Puerta de depósito». Quien es solo fiambrería ve las tres primeras. Quien arma (op salón, fiambrería, depósito) ve solo sus pedidos. Dueños, gerentes y la caja que no arma ven la sala de control: «Esperan quién lo arme», «Se están armando» (cada punto es un producto, en el orden en que se camina el salón), «En la mesa de retiro» y «La gente del salón».',
+          'Tiene hasta cuatro pestañas, según lo que hace cada uno: «Armar pedidos», «Huevos» (fiambrería), «Stock y ubicación» y «Puerta de depósito». Fiambrería ve las cuatro y, por la puerta de depósito, puede cargar cualquier mercadería, no solo fiambres. Quien arma (op salón, fiambrería, depósito) ve solo sus pedidos. Dueños, gerentes y la caja que no arma ven la sala de control: «Esperan quién lo arme», «Se están armando» (cada punto es un producto, en el orden en que se camina el salón), «En la mesa de retiro» y «La gente del salón».',
       },
       {
         tipo: 'pasos',
@@ -222,9 +222,10 @@ export const SECCIONES_PANTALLAS: Seccion[] = [
         tipo: 'pasos',
         titulo: 'Cuando baja mercadería por la puerta de depósito',
         pasos: [
-          'En «Puerta de depósito», en «Cargar lo que bajó», elegí el «Proveedor», el «N.º de remito» y la «Sucursal».',
-          'Escaneá cada bulto (si ya está en la lista, suma uno) o buscalo. Poné el vencimiento si tiene.',
-          'Tocá «Mandar a administración». Queda «Espera factura» y todavía no suma al stock.',
+          'En «Puerta de depósito» elegí cómo cargarla: «Con una foto», «Escaneando uno por uno» o «A mano». Es la misma pantalla de Recepción.',
+          'Poné el proveedor, el número del remito o la factura y la sucursal. De cada producto, contá cuánto llegó y tocá «Agregar y seguir»: ese botón no cierra nada.',
+          'Cuando cargaste todo, tocá «Terminé: ver el repaso» y después «Guardar la recepción completa».',
+          'Queda en prebodega y no suma al stock. Pasa a bodega cuando administración registra la factura. Hasta ahí la podés corregir o deshacer.',
         ],
       },
       {
@@ -233,7 +234,7 @@ export const SECCIONES_PANTALLAS: Seccion[] = [
           'Cómo le pasa administración los huevos a fiambrería, y qué pasa con el stock, está en «Huevos: de administración a fiambrería».',
           'Con los lugares cargados, la lista de armado sale en el orden en que se camina el salón; sin lugar, sale por orden alfabético y el que arma camina de más.',
           'Si a alguien le sacan un pedido que estaba armando, le aparece «Se lo pasaron a otra persona o se canceló: no lo armes».',
-          'Si un producto no está en el sistema, la puerta de depósito avisa: «Ese producto no está en el sistema: avisale a administración».',
+          'Si lo que llegó no está en el sistema, cargalo igual con «Cargarlo con ese nombre». Administración lo ve cuando carga esa factura y dice qué producto es.',
           'Cómo se arma un pedido paso a paso (lo que falta, los parecidos, la consulta al cliente) está en «Preparar pedidos».',
         ],
       },
@@ -737,24 +738,32 @@ export const SECCIONES_PANTALLAS: Seccion[] = [
   // ---------------------------------------------------------------- compras
   {
     id: 'puerta-deposito',
-    titulo: 'Puerta de depósito: confirmar con la factura',
+    titulo: 'Puerta de depósito: lo que está en prebodega',
     area: 'Compras',
     roles: ['administrativo', 'comprador', 'gerente', 'dueno'],
     pantallas: ['/puerta-deposito'],
-    bajada: 'Lo que el salón recibió con remito espera acá la factura antes de sumar al stock.',
+    bajada: 'Lo que se recibió espera acá su factura. Pasa a bodega y suma al stock cuando se carga en Compras.',
     bloques: [
       {
         tipo: 'texto',
         texto:
-          'Cada ingreso que cargó el salón aparece con su proveedor, el remito, lo que bajó y la nota del salón. Pestañas: «Esperan factura» y «Todos».',
+          'Es la misma lista de Facturas de compra › Conciliaciones. Muestra lo que se recibió en Recepción y en Salón, junto a la factura que le corresponde: «Para revisar», «En espera», «Conciliadas» y «Sin factura».',
       },
       {
         tipo: 'pasos',
         pasos: [
-          'Abrí el ingreso y escribí el «N.º de factura».',
-          'Corregí la cantidad de los renglones donde la factura dice otra cosa que el remito.',
-          'Tocá «Confirmar y sumar al stock»: entra como una recepción más y el remito queda para conciliar con la factura de compra.',
-          'Si no corresponde, «Rechazar» con el motivo: no suma nada y el salón ve por qué.',
+          'Buscá la entrega y tocá «Cargar la factura» (si se recibió con una foto, «Cargar la factura con su foto»). Se abre Compras.',
+          'Ahí se comparan los productos que llegaron con los de la factura. Con el mismo número o la misma foto, la entrega ya viene unida. Si no, elegila.',
+          'Si alguna cantidad no coincide, tocá «Que entre lo que llegó» o confirmá la de la factura. Si llegó algo que no está en el sistema, decí qué producto es.',
+          'Al registrar la factura, la entrega pasa a bodega y suma al stock, una sola vez.',
+          'Si la factura ya estaba cargada, tocá «Ya está cargada» y elegila: la entrega queda conciliada y el stock no cambia.',
+        ],
+      },
+      {
+        tipo: 'ojo',
+        puntos: [
+          'Con «Editar» se corrige lo que se contó, con «Deshacer» deja de contar y con «Deshacer el cruce» vuelve a esperar su factura. Nada de eso cambia el stock.',
+          '«Deshacer este ingreso» sí cambia el stock. Saca lo que sumó de más la pantalla anterior, sólo si entró sin precio y sin factura. Muestra qué va a sacar y pide el motivo.',
         ],
       },
     ],

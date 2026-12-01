@@ -443,7 +443,7 @@ describe('quién entra a cada cosa', () => {
     return [...new Set(r)];
   };
 
-  const RECIBIR = [['post', '/recepciones'], ['get', '/recepciones'], ['get', '/recepciones/r1'], ['post', '/recepciones/r1/anular'], ['post', '/recepciones/r1/recuperar'], ['post', '/recepciones/foto'], ['get', '/recepciones/foto/l1'], ['get', '/recepciones/codigo/779']] as const;
+  const RECIBIR = [['post', '/recepciones'], ['get', '/recepciones'], ['get', '/recepciones/r1'], ['post', '/recepciones/r1/anular'], ['post', '/recepciones/r1/recuperar'], ['post', '/recepciones/foto'], ['get', '/recepciones/foto/l1'], ['get', '/recepciones/codigo/779'], ['get', '/proveedores']] as const;
   const CONCILIAR = [['get', '/conciliaciones'], ['get', '/conciliaciones/comprobantes?proveedorId=x'], ['get', '/conciliaciones/cruce'], ['post', '/conciliaciones/cerrar'], ['post', '/conciliaciones/revisar'], ['post', '/conciliaciones/volver-a-revisar'], ['post', '/conciliaciones/sin-factura'], ['post', '/conciliaciones/facturas/f/esperar-nc'], ['post', '/conciliaciones/sin-producto/s'], ['post', '/conciliaciones/r1/deshacer'], ['post', '/conciliaciones/r1/separar']] as const;
   const SACAR = [['post', '/conciliaciones/remitos/rem/deshacer']] as const;
   const SUMAN = [['post', '/compras/entrada-directa'], ['post', '/compras/ordenes/o/recibir'], ['post', '/compras/ordenes/o/corregir-ingreso']] as const;

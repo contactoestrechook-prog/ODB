@@ -13,8 +13,8 @@ const ROLES: Record<string, { etiqueta: string; descripcion: string }> = {
   cajero: { etiqueta: 'Caja', descripcion: 'Ventas, caja y control de salida' },
   deposito: { etiqueta: 'Depósito', descripcion: 'Stock, recepción y pedidos' },
   repartidor: { etiqueta: 'Reparto', descripcion: 'Sus entregas del día' },
-  op_salon: { etiqueta: 'Op salón', descripcion: 'Arma los pedidos que le asigna la caja, ve el stock y dónde está cada producto, y carga lo que entra por puerta de depósito (administración lo confirma con la factura)' },
-  fiambreria: { etiqueta: 'Fiambrería', descripcion: 'Prepara los fiambres, quesos y picadas de los pedidos, recibe y divide los huevos que le pasa administración y arma lo que le asigna la caja. Ve el stock. Sin Caja ni Puerta de depósito' },
+  op_salon: { etiqueta: 'Op salón', descripcion: 'Arma los pedidos que le asigna la caja, ve el stock y dónde está cada producto, y carga lo que entra por puerta de depósito (suma al stock cuando administración carga la factura)' },
+  fiambreria: { etiqueta: 'Fiambrería', descripcion: 'Prepara los fiambres, quesos y picadas de los pedidos, recibe y divide los huevos que le pasa administración y arma lo que le asigna la caja. Ve el stock y carga cualquier mercadería que entra por puerta de depósito (suma al stock cuando administración carga la factura). Sin Caja' },
 };
 // el principal es el de más alcance: adónde entra al loguearse (igual que la API)
 const ORDEN = ['dueno', 'gerente', 'administrativo', 'comprador', 'cajero', 'deposito', 'repartidor', 'op_salon', 'fiambreria'];

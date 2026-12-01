@@ -20,14 +20,14 @@ export default async function Salon() {
   // la sala de control (los pedidos de todos) solo para dueños, gerentes y la
   // caja que no arma; el que arma ve lo suyo (19/11/2026)
   const verTodos = veTodoElArmado(roles);
-  // huevos para fiambrería; sin Puerta de depósito si es lo único que hace (1/12/2026)
+  // huevos, solo para fiambrería; Stock y Puerta de depósito, para todos (1/12/2026)
   const pestanas = pestanasDelSalon(roles);
   let proveedores: any[] = [];
   let sucursales: any[] = [];
   try {
-    // los proveedores son solo para cargar la Puerta de depósito
-    const [rp, rs] = await Promise.all([pestanas.includes('puerta') ? apiFetch('/proveedores') : null, apiFetch('/sucursales')]);
-    if (rp?.ok) proveedores = await rp.json();
+    // los proveedores son para cargar la Puerta de depósito
+    const [rp, rs] = await Promise.all([apiFetch('/proveedores'), apiFetch('/sucursales')]);
+    if (rp.ok) proveedores = await rp.json();
     if (rs.ok) sucursales = await rs.json();
   } catch {
     // las pestañas avisan solas si la API no responde

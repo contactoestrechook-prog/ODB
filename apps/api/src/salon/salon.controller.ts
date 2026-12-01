@@ -47,16 +47,17 @@ export class SalonController {
   }
 
   // --- puerta de depósito: el salón lo carga, administración confirma con la factura ---
-  // sin herencia (1/12/2026): quien es solo fiambrería no entra; administrativo, que entraba por herencia, va nombrado
+  // fiambrería también recibe, y cualquier mercadería (Leandro, 1/12/2026: «fiambreria tb puede
+  // recibir cualquier tipo de mercaderia»). Todos los que entran van nombrados.
   @SinHerencia()
-  @Roles('op_salon', 'deposito', 'administrativo', 'gerente', 'dueno')
+  @Roles('op_salon', 'fiambreria', 'deposito', 'administrativo', 'gerente', 'dueno')
   @Post('ingresos')
   crearIngreso(@Body() dto: any, @Req() req: any) {
     return this.salon.crearIngreso(dto ?? {}, req.usuario ?? {});
   }
 
   @SinHerencia()
-  @Roles('op_salon', 'deposito', 'comprador', 'administrativo', 'gerente', 'dueno')
+  @Roles('op_salon', 'fiambreria', 'deposito', 'comprador', 'administrativo', 'gerente', 'dueno')
   @Get('ingresos')
   ingresos(@Query('estado') estado?: string) {
     return this.salon.ingresos(estado || 'espera_factura');
