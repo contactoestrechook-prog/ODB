@@ -7,7 +7,7 @@ import { esRutaDeAcceso, llevaFlotantes } from '../lib/rutas';
 import { haceCuanto } from '../lib/pedidos';
 import { pesos } from '../lib/formato';
 import { useAlarmaHastaQueSeAtienda } from '../lib/usar-alarma';
-import { Boton, clasesBoton, FOCO, unir } from './kit';
+import { Boton, clasesBoton, FOCO, TextoClaro, unir } from './kit';
 
 // «CONFIRMÓ Y NO ENTRÓ» SUENA EN LA CAJA (Leandro, 28/11/2026: «pasa muchas veces que se
 // genera un bug que no manda el pedido al sistema, queda inconcluso» → «Sí, seguí»).
@@ -169,11 +169,11 @@ export function AvisoPedidoSinCargar({ sucursalId }: { sucursalId?: string | nul
                 <span className="min-w-0 break-words">{p.entrega}</span>
                 {p.total != null && <span className="importe">{pesos(p.total)}</span>}
               </p>
-              {p.notas && <p className="mt-1 break-words text-xs text-tinta/70">{p.notas}</p>}
+              <TextoClaro texto={p.notas} className="mt-1 text-xs text-tinta/70" />
             </div>
           )}
           {!!p.pago?.falta.length && <p className="break-words text-sm text-tinta">Falta saber <b className="font-semibold">{p.pago.falta.join(' y ')}</b>.</p>}
-          <p className="text-xs text-tinta/70">{p.motivo}</p>
+          <TextoClaro texto={p.motivo} className="text-xs text-tinta/70" />
           {p.charla.length > 0 && (
             <button type="button" onClick={() => setVerCharla((v) => !v)} aria-expanded={verCharla}
               className={unir('rounded-sm py-1 text-xs font-semibold text-tinta/70 underline-offset-2 hover:text-tinta hover:underline', FOCO)}>

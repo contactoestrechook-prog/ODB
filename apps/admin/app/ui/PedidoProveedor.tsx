@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Aviso, BarraInferior, Boton, Cargando, Chip, Entrada, FOCO, FOCO_ADENTRO, IconoFlechaAbajo, PlacaRoja, Selector, Tarjeta, unir } from './kit';
+import { Aviso, BarraInferior, Boton, Cargando, Chip, Entrada, FOCO, FOCO_ADENTRO, IconoFlechaAbajo, PlacaRoja, Selector, Tarjeta, TextoClaro, unir, useConfirmar } from './kit';
 import { fecha, pesos } from '../lib/formato';
 import { filtrarPorBusqueda } from '../lib/busqueda';
 import { ParecidosProducto } from './ParecidosProducto';
@@ -340,8 +340,9 @@ export function PedidoProveedor({ sucursales, proveedorInicial, sucursalInicial 
   };
 
   // vaciar el pedido a propósito: la única forma de que lo guardado desaparezca sin enviarlo
-  const vaciar = () => {
-    if (!window.confirm(`¿Vaciar el pedido a ${proveedor?.razon_social}? Se borra lo cargado para ${sucursalNombre ?? 'esta sucursal'}.`)) return;
+  const { confirmar: preguntar, dialogo } = useConfirmar();
+  const vaciar = async () => {
+    if (!(await preguntar({ titulo: `¿Vaciar el pedido a ${proveedor?.razon_social}?`, texto: `Se borra lo cargado para ${sucursalNombre ?? 'esta sucursal'}.`, variante: 'peligro', textoConfirmar: 'Vaciar' }))) return;
     setCant({});
   };
 
@@ -420,6 +421,7 @@ export function PedidoProveedor({ sucursales, proveedorInicial, sucursalInicial 
   // ---- paso 2: armar el pedido ----
   return (
     <div className="space-y-3">
+      {dialogo}
       <div className="flex flex-wrap items-center gap-2">
         <Boton variante="secundario" tamano="chico" icono={<IconoFlechaAbajo className="size-4 rotate-90" />} onClick={volverAProveedores}>
           Proveedores
@@ -537,7 +539,7 @@ export function PedidoProveedor({ sucursales, proveedorInicial, sucursalInicial 
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                 <div className={unir('flex size-16 shrink-0 flex-col items-center justify-center rounded-xl text-center', ESTADO_STOCK[est].caja)}>
                   <span className="importe text-2xl font-bold leading-none">{formatoStock(it.stock)}</span>
-                  <span className="mt-0.5 text-[10px] font-medium uppercase tracking-wide">stock</span>
+                  <span className="mt-0.5 text-xs font-medium">stock</span>
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="break-words text-sm font-semibold leading-snug text-tinta">{it.nombre}</p>
@@ -590,7 +592,7 @@ export function PedidoProveedor({ sucursales, proveedorInicial, sucursalInicial 
                     ¿Qué tengo parecido?
                   </button>
                   {explicado === it.sku && it.explicacion && (
-                    <p className="mt-1.5 rounded-xl bg-crema-claro px-3 py-2 text-xs leading-relaxed text-tinta">{it.explicacion}</p>
+                    <TextoClaro texto={it.explicacion} className="mt-1.5 rounded-xl bg-crema-claro px-3 py-2 text-xs leading-relaxed text-tinta" />
                   )}
                 </div>
                 <div className="ml-auto flex shrink-0 items-center gap-1.5">

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Aviso, Boton, Campo, Cargando, Entrada, Etiqueta, IconoAtencion, IconoOk, Kpi, Modal, Pestanas, Selector, TablaResponsiva, Tarjeta, TarjetaCabecera } from './kit';
 import { fecha as formatoFecha, pesos } from '../lib/formato';
+import { cuantos } from '../lib/texto-claro';
 
 const fecha = (s: string) => formatoFecha(s, 'corta');
 const hoy = () => new Date().toISOString().slice(0, 10);
@@ -39,7 +40,7 @@ export function ConciliacionWorkspace({ resumen, pendientes }: { resumen: any; p
 
   const conciliarMP = async () => {
     const d = await post({ accion: 'mp' });
-    if (d) setAviso(`Mercado Pago: ${d.conciliadas} acreditación(es) conciliada(s) de ${d.revisados} revisadas.`);
+    if (d) setAviso(`Mercado Pago: ${cuantos(d.conciliadas, 'acreditación conciliada', 'acreditaciones conciliadas')} de ${d.revisados} revisadas.`);
   };
 
   return (

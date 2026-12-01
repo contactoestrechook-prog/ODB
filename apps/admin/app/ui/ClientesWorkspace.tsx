@@ -25,6 +25,7 @@ import {
   unir,
   type TonoEtiqueta,
 } from './kit';
+import { enPalabras } from '../lib/texto-claro';
 
 const pesos = (n: any) => pesosFmt(Number(n) || 0);
 const fecha = (iso: string) => fechaFmt(iso);
@@ -179,7 +180,7 @@ export function ClienteTabla({ lista, router }: any) {
             </div>
           ),
         },
-        { clave: 'categoria', titulo: 'Categoría', celda: (c: any) => <Etiqueta tono={TIPO_TONO[c.tipo] ?? 'neutro'}>{c.tipo}</Etiqueta> },
+        { clave: 'categoria', titulo: 'Categoría', celda: (c: any) => <Etiqueta tono={TIPO_TONO[c.tipo] ?? 'neutro'}>{enPalabras(c.tipo)}</Etiqueta> },
         { clave: 'compras', titulo: 'Compras', importe: true, celda: (c: any) => c.compras },
         { clave: 'total', titulo: 'Total', importe: true, celda: (c: any) => <span className="font-medium">{pesos(c.totalGastado)}</span> },
         {
@@ -282,7 +283,7 @@ function Difusiones({ segmentos }: { segmentos: any[] }) {
                 <div key={d.id} className="px-4 py-3 sm:px-5">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <p className="min-w-0 break-words text-sm font-medium text-tinta">{d.titulo}</p>
-                    <Etiqueta tono={d.estado === 'enviada' ? 'ok' : 'atencion'}>{d.estado}</Etiqueta>
+                    <Etiqueta tono={d.estado === 'enviada' ? 'ok' : 'atencion'}>{enPalabras(d.estado)}</Etiqueta>
                   </div>
                   <p className="mt-0.5 text-xs text-tinta/60">{d.audiencia} destinatarios · {fecha(d.creado_en)}</p>
                 </div>

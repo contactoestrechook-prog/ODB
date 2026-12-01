@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import { fechaHora as fechaHoraFmt } from '../lib/formato';
-import { Aviso, Boton, Entrada, Etiqueta, Kpi, Modal, Tarjeta, TarjetaCabecera, type TonoEtiqueta } from './kit';
+import { Aviso, Boton, Entrada, Etiqueta, Kpi, Modal, Tarjeta, TarjetaCabecera, TextoClaro, type TonoEtiqueta } from './kit';
+import { cuantos, enPalabras } from '../lib/texto-claro';
 
 const fechaHora = (s: string) => fechaHoraFmt(s);
 
@@ -13,6 +14,27 @@ const ESTADO: Record<string, { label: string; tono: TonoEtiqueta }> = {
   escalada: { label: 'Escalada', tono: 'atencion' },
   error: { label: 'Error', tono: 'error' },
 };
+
+/** Los datos de una acción del agente, cada uno con su nombre (1/12/2026: se veía el código crudo). */
+function DatosDeLaAccion({ titulo, datos }: { titulo: string; datos: unknown }) {
+  const dicho = (v: unknown): string => (
+    v == null || v === '' ? '—'
+      : typeof v === 'boolean' ? (v ? 'Sí' : 'No')
+        : Array.isArray(v) ? (v.length && v.every((x) => typeof x !== 'object') ? v.join(', ') : cuantos(v.length, 'renglón', 'renglones'))
+          : typeof v === 'object' ? Object.entries(v).map(([k, x]) => `${enPalabras(k)}: ${typeof x === 'object' && x ? '…' : String(x ?? '—')}`).join(', ')
+            : String(v)
+  );
+  const pares = datos && typeof datos === 'object' && !Array.isArray(datos) ? Object.entries(datos) : null;
+  if (datos == null || (pares && !pares.length)) return null;
+  return (
+    <div className="mt-2 text-xs text-tinta/70">
+      <p className="font-semibold text-tinta">{titulo}</p>
+      {pares
+        ? pares.map(([k, v]) => <TextoClaro key={k} rotulo={enPalabras(k)} texto={dicho(v)} max={4} />)
+        : <TextoClaro texto={dicho(datos)} max={6} />}
+    </div>
+  );
+}
 
 export function AgenteWorkspace({ resumenInicial, tareasIniciales }: { resumenInicial: any; tareasIniciales: any[] }) {
   const [resumen, setResumen] = useState(resumenInicial ?? {});
@@ -103,11 +125,11 @@ export function AgenteWorkspace({ resumenInicial, tareasIniciales }: { resumenIn
             <div key={t.id} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-start sm:gap-3 sm:px-5">
               <Etiqueta tono={ESTADO[t.estado]?.tono ?? 'neutro'} className="shrink-0 self-start sm:mt-0.5">{ESTADO[t.estado]?.label ?? t.estado}</Etiqueta>
               <div className="min-w-0 flex-1">
-                <p className="break-words text-sm text-tinta">{t.descripcion}</p>
+                <TextoClaro texto={t.descripcion} className="text-sm text-tinta" />
                 <p className="mt-0.5 break-words text-xs text-tinta/60">
-                  #{t.id} · {t.tipo} · {fechaHora(t.creado_en)}
-                  {t.resultado && <span className="text-tinta/70"> · {t.resultado}</span>}
+                  Tarea #{t.id}, {enPalabras(t.tipo).toLowerCase()}, {fechaHora(t.creado_en)}
                 </p>
+                <TextoClaro texto={t.resultado} max={4} className="mt-0.5 text-xs text-tinta/70" />
               </div>
               <div className="flex shrink-0 flex-wrap gap-1.5">
                 <Boton variante="fantasma" tamano="chico" onClick={() => verAuditoria(t)}>Auditoría</Boton>
@@ -132,10 +154,11 @@ export function AgenteWorkspace({ resumenInicial, tareasIniciales }: { resumenIn
           {auditoria.map((a) => (
             <div key={a.id} className="rounded-xl border border-black/[0.06] bg-crema-claro p-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="min-w-0 break-all font-mono text-xs text-tinta">{a.herramienta}</span>
-                <Etiqueta tono={a.ok ? 'ok' : 'error'} className="shrink-0">{a.ok ? 'ok' : 'error'}</Etiqueta>
+                <span className="min-w-0 break-words text-sm font-semibold text-tinta">{enPalabras(a.herramienta)}</span>
+                <Etiqueta tono={a.ok ? 'ok' : 'error'} className="shrink-0">{a.ok ? 'Salió bien' : 'Falló'}</Etiqueta>
               </div>
-              <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-xs text-tinta/70 [overflow-wrap:anywhere]">{JSON.stringify(a.argumentos)} → {JSON.stringify(a.resultado)}</pre>
+              <DatosDeLaAccion titulo="Con estos datos" datos={a.argumentos} />
+              <DatosDeLaAccion titulo="Resultado" datos={a.resultado} />
             </div>
           ))}
         </div>

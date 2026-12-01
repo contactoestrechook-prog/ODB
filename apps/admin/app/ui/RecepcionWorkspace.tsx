@@ -1,10 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Aviso, Etiqueta, Selector } from './kit';
+import { Aviso, Boton, Campo, Entrada, Etiqueta, FOCO, FOCO_ADENTRO, IconoCerrar, IconoOk, Selector, Tarjeta, TarjetaCabecera, TarjetaCuerpo, unir } from './kit';
 import { fecha, numero } from '../lib/formato';
-
-const input = 'w-full rounded-lg border border-black/15 bg-white px-3 py-2.5 text-sm text-black focus:border-[#B82D25] focus:outline-none';
+import { cuantos } from '../lib/texto-claro';
 
 // Orden del proveedor que espera mercadería (GET /compras/recepcion/ordenes)
 type OrdenAbierta = {
@@ -22,6 +21,10 @@ const ESTADO_ORDEN: Record<string, string> = { enviada: 'enviada', aprobada: 'ap
 // Recepción con pistola: llega el camión, el depósito escanea lo que baja y el
 // remito digital nace con lo REALMENTE ingresado. Mueve stock al confirmar y
 // queda en la bandeja de Administración esperando la factura para el cruce.
+//
+// 1/12/2026 (Leandro: «no quiero más cosas así en todo el sistema»): era la única pantalla que
+// seguía con el diseño viejo. Solo cambió cómo se ve: el escáner, las órdenes y el ingreso son
+// los mismos. Las listas de productos, que iban pegadas con « · », van una por renglón.
 export function RecepcionWorkspace({ proveedores, sucursales }: { proveedores: any[]; sucursales: any[] }) {
   const [proveedorId, setProveedorId] = useState('');
   const [sucursalId, setSucursalId] = useState(sucursales.length === 1 ? sucursales[0].id : '');
@@ -216,51 +219,68 @@ export function RecepcionWorkspace({ proveedores, sucursales }: { proveedores: a
     }
   };
 
+  // los productos que encontró el buscador (el mismo para las dos búsquedas)
+  const sugerencias = (lista: any[], elegir: (p: any) => void, frenado = false) => lista.length > 0 && (
+    <ul className="absolute inset-x-0 z-barra mt-1 max-h-64 overflow-y-auto rounded-xl bg-white shadow-flotante ring-1 ring-black/10">
+      {lista.map((p: any) => (
+        <li key={p.sku} className="border-b border-black/[0.06] last:border-0">
+          <button type="button" disabled={frenado} onClick={() => elegir(p)} className={unir('flex min-h-11 w-full flex-col justify-center px-3.5 py-2 text-left hover:bg-crema-claro disabled:opacity-50', FOCO_ADENTRO)}>
+            <span className="break-words text-sm font-medium text-tinta">{p.nombre}</span>
+            <span className="text-xs text-tinta/60">{p.sku}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+  const cambiarCantidad = (idx: number, cantidad: number | '') => setItems((xs) => xs.map((x, j) => (j === idx ? { ...x, cantidad } : x)));
+
   if (listo) {
     return (
-      <div className="max-w-lg mx-auto rounded-2xl bg-white p-8 text-center space-y-4">
-        <div className="mx-auto h-16 w-16 rounded-full bg-emerald-600 grid place-items-center text-3xl text-white">✓</div>
-        <h2 className="font-semibold text-black text-xl">Mercadería ingresada</h2>
-        <p className="text-sm text-black/60">
-          {listo.renglones} producto{listo.renglones === 1 ? '' : 's'} · {listo.unidades} unidad{listo.unidades === 1 ? '' : 'es'}.
-          El stock ya está actualizado{numeroRemito ? ` (remito ${numeroRemito})` : ''}.
-        </p>
+      <Tarjeta className="text-center">
+        <div className="mx-auto grid size-14 place-items-center rounded-full bg-ok-suave text-ok"><IconoOk className="size-7" /></div>
+        <h2 className="mt-3 text-xl font-bold text-tinta">Mercadería ingresada</h2>
+        <div className="mt-2 space-y-1 text-sm text-tinta/70">
+          <p>{cuantos(listo.renglones, 'producto')}, {cuantos(listo.unidades, 'unidad', 'unidades')}.</p>
+          <p>El stock ya está actualizado{numeroRemito ? ` (remito ${numeroRemito})` : ''}.</p>
+        </div>
         {listo.numeroOc != null && (
-          <p className="text-sm font-medium text-tinta">
+          <p className="mt-3 text-sm font-semibold text-tinta">
             {listo.estadoOc === 'recibida'
               ? `La orden #${listo.numeroOc} quedó recibida completa.`
               : `La orden #${listo.numeroOc} quedó recibida en parte: lo que falta sigue esperando.`}
           </p>
         )}
-        <p className="rounded-lg bg-[#F0EBE2] px-4 py-3 text-xs text-black/60">
-          El remito quedó en <b>Administración → Facturas de compra → Conciliación</b>, esperando la factura del proveedor para el cruce.
+        <p className="mt-4 rounded-xl bg-crema-claro px-4 py-3 text-sm text-tinta/70">
+          El remito espera la factura del proveedor en <b className="font-semibold text-tinta">Facturas de compra → Conciliación</b>.
         </p>
-        <button onClick={() => { setListo(null); setItems([]); setNumeroRemito(''); setUltimo(null); setRecarga((n) => n + 1); }} className="rounded-full bg-[#B82D25] px-6 py-2.5 text-sm font-medium text-white hover:bg-[#932A1F]">
+        <Boton className="mt-4" onClick={() => { setListo(null); setItems([]); setNumeroRemito(''); setUltimo(null); setRecarga((n) => n + 1); }}>
           Recibir otro camión
-        </button>
-      </div>
+        </Boton>
+      </Tarjeta>
     );
   }
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-        <select value={proveedorId} onChange={(e) => setProveedorId(e.target.value)} className={input}>
-          <option value="">¿De qué proveedor llegó?</option>
-          {proveedores.map((p: any) => <option key={p.id} value={p.id}>{p.razon_social}</option>)}
-        </select>
-        <select
-          value={sucursalId}
-          onChange={(e) => setSucursalId(e.target.value)}
-          disabled={!!orden}
-          title={orden ? 'Entra en la sucursal de la orden' : undefined}
-          className={`${input} disabled:opacity-60`}
-        >
-          <option value="">Sucursal…</option>
-          {sucursales.map((s: any) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
-        </select>
-        <input value={numeroRemito} onChange={(e) => setNumeroRemito(e.target.value)} placeholder="N° del remito de papel (opcional)" className={input} />
-      </div>
+      <Tarjeta>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <Campo etiqueta="Proveedor">
+            <Selector value={proveedorId} onChange={(e) => setProveedorId(e.target.value)}>
+              <option value="">¿De quién llegó?</option>
+              {proveedores.map((p: any) => <option key={p.id} value={p.id}>{p.razon_social}</option>)}
+            </Selector>
+          </Campo>
+          <Campo etiqueta="Sucursal" ayuda={orden ? 'Entra en la sucursal de la orden.' : undefined}>
+            <Selector value={sucursalId} onChange={(e) => setSucursalId(e.target.value)} disabled={!!orden}>
+              <option value="">Elegí la sucursal</option>
+              {sucursales.map((s: any) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
+            </Selector>
+          </Campo>
+          <Campo etiqueta="N.º del remito de papel" ayuda="Opcional.">
+            <Entrada value={numeroRemito} onChange={(e) => setNumeroRemito(e.target.value)} />
+          </Campo>
+        </div>
+      </Tarjeta>
 
       {/* el proveedor tiene órdenes esperando: se ofrece recibir contra una */}
       {ordenes.length > 0 && (
@@ -272,7 +292,7 @@ export function RecepcionWorkspace({ proveedores, sucursales }: { proveedores: a
               : `Este proveedor tiene ${ordenes.length} órdenes esperando mercadería`
           }
         >
-          <p>¿Lo que llegó es de una orden? Recibilo contra ella: la orden se cierra y deja de figurar “en camino”.</p>
+          <p>¿Lo que llegó es de una orden? Recibilo contra ella: la orden se cierra y deja de figurar «en camino».</p>
           <Selector
             className="mt-2"
             aria-label="Contra qué orden se recibe"
@@ -282,109 +302,92 @@ export function RecepcionWorkspace({ proveedores, sucursales }: { proveedores: a
               { valor: '', etiqueta: 'Sin orden (entrada directa)' },
               ...ordenes.map((o) => ({
                 valor: o.id,
-                etiqueta: `Recibir contra la orden #${o.numero} · ${ESTADO_ORDEN[o.estado] ?? o.estado} ${fecha(o.enviadaEn ?? o.creadoEn, 'corta')} · ${o.items.filter((i) => i.falta > 0).length} productos${o.sucursal ? ` · ${o.sucursal}` : ''}`,
+                etiqueta: `Orden #${o.numero}, ${ESTADO_ORDEN[o.estado] ?? 'en curso'} el ${fecha(o.enviadaEn ?? o.creadoEn, 'corta')} (${cuantos(o.items.filter((i) => i.falta > 0).length, 'producto')}${o.sucursal ? `, ${o.sucursal}` : ''})`,
               })),
             ]}
           />
           {orden && (
-            <p className="mt-2">
-              Entra en {orden.sucursal ?? 'la sucursal de la orden'}. Faltan llegar: {orden.items.filter((i) => i.falta > 0).map((i) => `${i.nombre} × ${numero(i.falta)}`).join(' · ')}.
-            </p>
+            <div className="mt-3">
+              <p>Entra en {orden.sucursal ?? 'la sucursal de la orden'}. Falta que llegue:</p>
+              <ul className="mt-1 space-y-0.5">
+                {orden.items.filter((i) => i.falta > 0).map((i, k) => (
+                  <li key={i.sku ?? k} className="flex justify-between gap-3">
+                    <span className="min-w-0 break-words">{i.nombre}</span>
+                    <b className="importe shrink-0 font-semibold">{numero(i.falta)}</b>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </Aviso>
       )}
 
       {/* estado del escáner */}
-      <div className={`rounded-2xl p-6 text-center ${ultimo ? 'bg-emerald-600 text-white' : 'bg-black text-[#F0EBE2]'}`}>
+      <div role="status" className={unir('rounded-2xl p-6 text-center shadow-tarjeta', ultimo ? 'bg-ok text-white' : 'border border-black/[0.06] bg-white text-tinta')}>
         {ultimo ? (
           <>
-            <p className="text-xs uppercase tracking-widest opacity-80">Último escaneado</p>
-            <p className="text-xl font-semibold mt-1">{ultimo}</p>
+            <p className="text-sm">Último escaneado</p>
+            <p className="mt-1 break-words text-xl font-semibold">{ultimo}</p>
           </>
         ) : (
           <>
-            <p className="text-3xl">🔫</p>
-            <p className="text-sm mt-2 opacity-80">Escaneá los productos a medida que bajan del camión.<br />No hace falta tocar nada: la pistola carga sola.</p>
+            <svg viewBox="0 0 24 24" aria-hidden="true" className="mx-auto size-9 text-tinta/60" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+              <path d="M3 8V5h3M18 5h3v3M21 16v3h-3M6 19H3v-3M7 9v6M10 9v6M13 9v6M17 9v6" />
+            </svg>
+            <p className="mt-2 text-base font-semibold">Escaneá los productos a medida que bajan</p>
+            <p className="mt-0.5 text-sm text-tinta/70">No hace falta tocar nada: la pistola los carga sola.</p>
           </>
         )}
       </div>
+
       {/* código que el sistema no conoce: en vez de mandar al depósito a otra
           pantalla, se pregunta de quién es y queda aprendido para siempre */}
       {huerfano && (
-        <div className="rounded-lg border-2 border-[#B82D25] bg-white p-4">
-          <p className="text-sm font-semibold text-black">Este código no lo conocemos todavía</p>
-          <p className="mt-0.5 font-mono text-lg tracking-wider text-[#B82D25]">{huerfano}</p>
-          <p className="mt-2 text-sm text-black/60">Buscá el producto que tenés en la mano y queda vinculado para siempre.</p>
+        <Tarjeta className="border-marca">
+          <p className="text-base font-semibold text-tinta">Este código no lo conocemos todavía</p>
+          <p className="mt-0.5 break-all font-mono text-lg tracking-wider text-marca">{huerfano}</p>
           <div className="relative mt-3">
-            <input
-              autoFocus
-              value={buscaH}
-              onChange={(e) => setBuscaH(e.target.value)}
-              placeholder="Nombre del producto…"
-              className={input}
-            />
-            {sugH.length > 0 && (
-              <div className="absolute z-30 mt-1 w-full rounded-lg bg-white shadow-lg border border-black/10 max-h-56 overflow-y-auto">
-                {sugH.map((p: any) => (
-                  <button
-                    key={p.sku}
-                    disabled={vinculando}
-                    onClick={() => vincular(p.sku, p.nombre)}
-                    className="w-full text-left px-3 py-2 text-sm hover:bg-[#F0EBE2] border-b border-black/5 last:border-0 disabled:opacity-50"
-                  >
-                    {p.nombre} <span className="text-xs text-black/40">{p.sku}</span>
-                  </button>
-                ))}
-              </div>
-            )}
+            <Campo etiqueta="¿Qué producto tenés en la mano?" ayuda="Queda vinculado para siempre.">
+              <Entrada autoFocus value={buscaH} onChange={(e) => setBuscaH(e.target.value)} placeholder="Nombre del producto" />
+            </Campo>
+            {sugerencias(sugH, (p) => vincular(p.sku, p.nombre), vinculando)}
           </div>
           {/* el producto puede no existir todavía: antes no había salida y había
               que abandonar el remito a la mitad */}
-          <p className="mt-3 border-t border-black/10 pt-3 text-sm text-black/60">
+          <p className="mt-3 border-t border-black/[0.06] pt-3 text-sm text-tinta/70">
             ¿No está en el sistema?{' '}
             <a
               href={`/productos/nuevo?codigo=${encodeURIComponent(huerfano)}&volver=/recepcion`}
-              className="font-medium text-[#B82D25] underline"
+              className={unir('font-semibold text-marca underline underline-offset-2', FOCO)}
             >
               Dalo de alta con este código
             </a>{' '}
             y volvés acá a seguir escaneando.
           </p>
-          <button onClick={() => setHuerfano(null)} className="mt-3 text-xs text-black/45 underline">
-            Ahora no, sigo escaneando
-          </button>
-        </div>
+          <Boton variante="secundario" tamano="chico" className="mt-3" onClick={() => setHuerfano(null)}>Ahora no, sigo escaneando</Boton>
+        </Tarjeta>
       )}
 
-      {aviso && <p className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-900">{aviso}</p>}
+      {aviso && <Aviso tono="atencion">{aviso}</Aviso>}
 
       {/* búsqueda manual */}
       <div className="relative">
-        <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="¿Sin código o roto? Buscá por nombre…" className={input} />
-        {sug.length > 0 && (
-          <div className="absolute z-20 mt-1 w-full rounded-lg bg-white shadow-lg border border-black/10 max-h-56 overflow-y-auto">
-            {sug.map((p: any) => (
-              <button key={p.sku} onClick={() => { agregarSku(p.sku, p.nombre); setBusca(''); setSug([]); }} className="w-full text-left px-3 py-2 text-sm hover:bg-[#F0EBE2] border-b border-black/5 last:border-0">
-                {p.nombre} <span className="text-xs text-black/40">{p.sku}</span>
-              </button>
-            ))}
-          </div>
-        )}
+        <Campo etiqueta="¿Sin código o roto?">
+          <Entrada value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscalo por el nombre" />
+        </Campo>
+        {sugerencias(sug, (p) => { agregarSku(p.sku, p.nombre); setBusca(''); setSug([]); })}
       </div>
 
       {/* lo ingresado */}
-      <div className="rounded-xl bg-white overflow-hidden">
-        <div className="flex items-center justify-between px-4 py-2.5 border-b border-black/10">
-          <p className="text-sm font-medium text-black">Lo que entró</p>
-          <p className="text-xs text-black/50">{items.length} producto{items.length === 1 ? '' : 's'} · {totalUnidades} unidad{totalUnidades === 1 ? '' : 'es'}</p>
-        </div>
+      <Tarjeta relleno={false}>
+        <TarjetaCabecera titulo="Lo que entró" sub={items.length ? `${cuantos(items.length, 'producto')}, ${cuantos(totalUnidades, 'unidad', 'unidades')}` : undefined} />
         {items.length === 0 ? (
-          <p className="px-4 py-10 text-center text-sm text-black/40">Todavía no escaneaste nada.</p>
+          <TarjetaCuerpo><p className="py-6 text-center text-sm text-tinta/60">Todavía no escaneaste nada.</p></TarjetaCuerpo>
         ) : items.map((i, idx) => (
-          <div key={i.sku} className="flex items-center gap-3 px-4 py-2.5 border-b border-black/5 last:border-0">
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-black min-w-0 break-words">{i.nombre}</p>
-              <p className="text-[11px] text-black/40">{i.sku}</p>
+          <div key={i.sku} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-black/[0.06] px-4 py-3 last:border-0 sm:flex-nowrap sm:px-5">
+            <div className="min-w-0 flex-1 basis-full sm:basis-auto">
+              <p className="min-w-0 break-words text-sm font-medium text-tinta">{i.nombre}</p>
+              <p className="text-xs text-tinta/60">{i.sku}</p>
               {/* contra una orden: si el renglón está en ella y cuánto faltaba */}
               {orden && (() => {
                 const problema = problemaDe(i);
@@ -392,24 +395,26 @@ export function RecepcionWorkspace({ proveedores, sucursales }: { proveedores: a
                 return problema
                   ? <Etiqueta tono="error" className="mt-1">{problema}</Etiqueta>
                   : falta != null
-                    ? <Etiqueta tono="ok" className="mt-1">De la orden · faltaban {numero(falta)}</Etiqueta>
+                    ? <Etiqueta tono="ok" className="mt-1">De la orden: faltaban {numero(falta)}</Etiqueta>
                     : null;
               })()}
             </div>
             <div className="flex items-center gap-1.5">
-              <button onClick={() => setItems((xs) => xs.map((x, j) => j === idx ? { ...x, cantidad: Math.max(Number(x.cantidad) - 1, 0) } : x))} className="h-9 w-9 rounded-lg border border-black/15 text-black text-lg leading-none">−</button>
-              <input
+              <button type="button" aria-label={`Sacar uno de ${i.nombre}`} onClick={() => cambiarCantidad(idx, Math.max(Number(i.cantidad) - 1, 0))} className={unir('grid size-11 place-items-center rounded-full border border-black/15 bg-white text-lg leading-none text-tinta hover:bg-crema-claro', FOCO)}>−</button>
+              <Entrada
                 type="number"
+                inputMode="numeric"
+                aria-label={`Cantidad de ${i.nombre}`}
                 value={i.cantidad}
-                onChange={(e) => setItems((xs) => xs.map((x, j) => j === idx ? { ...x, cantidad: e.target.value === '' ? '' : Math.max(Number(e.target.value), 0) } : x))}
-                className="w-16 rounded-lg border border-black/15 px-1 py-2 text-center text-base font-semibold text-black"
+                onChange={(e) => cambiarCantidad(idx, e.target.value === '' ? '' : Math.max(Number(e.target.value), 0))}
+                className="!w-20 text-center font-semibold"
               />
-              <button onClick={() => setItems((xs) => xs.map((x, j) => j === idx ? { ...x, cantidad: Number(x.cantidad) + 1 } : x))} className="h-9 w-9 rounded-lg border border-black/15 text-black text-lg leading-none">+</button>
+              <button type="button" aria-label={`Sumar uno de ${i.nombre}`} onClick={() => cambiarCantidad(idx, Number(i.cantidad) + 1)} className={unir('grid size-11 place-items-center rounded-full border border-black/15 bg-white text-lg leading-none text-tinta hover:bg-crema-claro', FOCO)}>+</button>
             </div>
-            <button onClick={() => setItems((xs) => xs.filter((_, j) => j !== idx))} className="text-black/30 hover:text-[#B82D25] px-1" aria-label="Quitar">✕</button>
+            <button type="button" aria-label={`Quitar ${i.nombre}`} onClick={() => setItems((xs) => xs.filter((_, j) => j !== idx))} className={unir('ml-auto grid size-11 place-items-center rounded-full text-tinta/60 hover:bg-marca-suave hover:text-marca-hondo sm:ml-0', FOCO)}><IconoCerrar className="size-5" /></button>
           </div>
         ))}
-      </div>
+      </Tarjeta>
 
       {/* contra una orden no entra nada que no coincida: se nombra y se resuelve antes */}
       {orden && fueraDeOrden.length > 0 && (
@@ -417,27 +422,33 @@ export function RecepcionWorkspace({ proveedores, sucursales }: { proveedores: a
           tono="error"
           titulo={`${fueraDeOrden.length === 1 ? 'Un producto no coincide' : `${fueraDeOrden.length} productos no coinciden`} con la orden #${orden.numero}`}
         >
-          {fueraDeOrden.map((i) => `${i.nombre} (${(problemaDe(i) ?? '').toLowerCase()})`).join(' · ')}. Sacalos de la lista y recibilos después sin orden, o elegí «Sin orden» para recibir todo junto.
+          <ul className="space-y-0.5">
+            {fueraDeOrden.map((i) => <li key={i.sku} className="break-words">{i.nombre}: {(problemaDe(i) ?? '').toLowerCase()}</li>)}
+          </ul>
+          <p className="mt-2">Sacalos de la lista y recibilos después sin orden, o elegí «Sin orden» para recibir todo junto.</p>
         </Aviso>
       )}
       {orden && fueraDeOrden.length === 0 && items.length > 0 && sinLlegar.length > 0 && (
-        <Aviso tono="atencion">
-          De la orden #{orden.numero} todavía no llegaron: {sinLlegar.map((i) => i.nombre).join(', ')}. La orden queda «llegó en parte» hasta que entren.
+        <Aviso tono="atencion" titulo={`De la orden #${orden.numero} todavía no llegaron`}>
+          <ul className="space-y-0.5">
+            {sinLlegar.map((i, k) => <li key={i.sku ?? k} className="break-words">{i.nombre}</li>)}
+          </ul>
+          <p className="mt-2">La orden queda «llegó en parte» hasta que entren.</p>
         </Aviso>
       )}
 
-      <button
+      <Boton
+        className="w-full"
         onClick={confirmar}
         disabled={confirmando || !proveedorId || !sucursalId || !items.length || items.some((i) => i.cantidad === '' || Number(i.cantidad) < 0) || (!!orden && fueraDeOrden.length > 0)}
-        className="w-full rounded-xl bg-[#B82D25] py-4 text-base font-semibold text-white hover:bg-[#932A1F] disabled:opacity-40"
       >
         {confirmando
           ? 'Ingresando…'
           : orden
-            ? `Recibir contra la orden #${orden.numero} (${totalUnidades} unidades)`
-            : `Confirmar ingreso (${totalUnidades} unidades)`}
-      </button>
-      <p className="text-center text-[11px] text-black/40">Al confirmar se suma el stock y el remito pasa a Administración para el cruce con la factura.</p>
+            ? `Recibir contra la orden #${orden.numero} (${cuantos(totalUnidades, 'unidad', 'unidades')})`
+            : `Confirmar ingreso (${cuantos(totalUnidades, 'unidad', 'unidades')})`}
+      </Boton>
+      <p className="text-center text-sm text-tinta/60">Al confirmar se suma el stock. El remito pasa a Administración para cruzarlo con la factura.</p>
     </div>
   );
 }

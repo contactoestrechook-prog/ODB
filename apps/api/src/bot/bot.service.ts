@@ -76,8 +76,11 @@ const maxUnidadesBot = () => Number(process.env.ODB_BOT_MAX_UNIDADES ?? 60);
 function bonitoTelefono(t: string): string {
   const d = String(t ?? '').replace(/\D/g, '');
   if (d.length === 13 && d.startsWith('549')) return `${d.slice(3, 5)} ${d.slice(5, 9)}-${d.slice(9)}`;
-  return d ? `+${d}` : '';
+  // 14 cifras o más es el número interno de un chat, no un teléfono: no se muestra (1/12/2026)
+  return d && d.length < 14 ? `+${d}` : '';
 }
+const SIN_NOMBRE = 'Cliente sin identificar';
+import { cuantos, estadoDeSesion, fallaEnCastellano } from '../comun/texto-claro';
 import { costoUSD, usoDeRespuesta } from './tarifas';
 import { esfuerzo, ESFUERZO_BOT, RAZONAMIENTO } from '../comun/modelos';
 import { unirConLoDicho } from '../comun/sin-repetir';
@@ -307,7 +310,12 @@ export class BotService {
             para_usuario: cfg?.avisar_proveedores_a ?? null,
             tipo: 'bot_caido',
             titulo: 'El bot de WhatsApp no puede responder',
-            detalle: `${/credit balance/i.test(msg) ? 'Se acabó el crédito de Anthropic (recargar en console.anthropic.com). ' : ''}Error: ${msg.slice(0, 160)}. Mientras tanto hay que atender los chats a mano desde RESPONDE. Último: +${telefono}: "${texto.slice(0, 120)}"`,
+            // lo técnico queda en la referencia y en los registros (1/12/2026: se veía el error crudo)
+            detalle: [
+              fallaEnCastellano(msg),
+              'Mientras tanto, atiendan los chats a mano desde RESPONDE.',
+              `El último que escribió: ${await this.nombreDeContacto(telefono).catch(() => SIN_NOMBRE)}.${texto ? ` Dijo: «${texto.slice(0, 120)}»` : ''}`,
+            ].join('\n'),
             referencia: { linea, telefono, error: msg.slice(0, 200) },
           });
         }
@@ -2745,7 +2753,7 @@ export class BotService {
           if (nota) {
             await this.db.from('bot_notas_equipo').insert({ linea, telefono, nota });
             const cfg = await this.lineas.config(linea);
-            await this.insertarAlerta({ para_usuario: cfg?.avisar_proveedores_a ?? null, tipo: 'nota_bot', titulo: `Consulta de +${telefono}`, detalle: nota, referencia: { linea, telefono } });
+            await this.insertarAlerta({ para_usuario: cfg?.avisar_proveedores_a ?? null, tipo: 'nota_bot', titulo: `Consulta de ${await this.nombreDeContacto(telefono)}`, detalle: nota, referencia: { linea, telefono } });
           }
           out = { ok: !!nota, guardada: !!nota, aviso: nota ? 'Nota registrada para el equipo. Al cliente no le digas que quedó anotada, que avisaste ni que el equipo lo va a ver: vos seguís atendiendo lo suyo. Si el cliente espera un dato que no tenés, la nota no alcanza: llamá consultar_interno (area administracion) y al cliente no le digas nada de eso.' : 'NO se guardó nada: la nota venía vacía. No digas que quedó anotado.' };
           break;
@@ -2815,13 +2823,13 @@ export class BotService {
         try {
           const items = Array.isArray(input?.items) ? input.items : [];
           const unidades = items.reduce((n: number, i: any) => n + (Number(i?.cantidad) || 0), 0);
-          const nota = `PEDIDO GRANDE NO CARGADO (supera el máximo del canal WhatsApp: ${items.length} renglones / ${unidades} u). Ítems: ${items.map((i: any) => `${i.cantidad}x ${i.sku}`).join(', ') || '(sin ítems)'}. Modalidad: ${input?.tipo ?? '?'}. Dirección: ${input?.direccion ?? '-'}. Recibe: ${input?.nombre ?? '-'}. Notas: ${input?.notas ?? '-'}. Hay que cargarlo a mano y avisarle por este chat.`;
+          const nota = await this.notaDePedidoSinCargar(`PEDIDO GRANDE NO CARGADO (supera el máximo de WhatsApp: ${cuantos(items.length, 'renglón', 'renglones')}, ${cuantos(unidades, 'unidad', 'unidades')})`, input);
           const hace10 = new Date(Date.now() - 10 * 60_000).toISOString();
           const { data: prev } = await this.db.from('bot_notas_equipo').select('id').eq('telefono', telefono).like('nota', 'PEDIDO GRANDE NO CARGADO%').gte('creada_en', hace10).limit(1).maybeSingle();
           if (!prev) {
             await this.db.from('bot_notas_equipo').insert({ linea, telefono, nota });
             const cfg = await this.lineas.config(linea);
-            await this.insertarAlerta({ para_usuario: cfg?.avisar_proveedores_a ?? null, tipo: 'derivacion', titulo: `Pedido grande de +${telefono} para cargar a mano`, detalle: nota, referencia: { linea, telefono } });
+            await this.insertarAlerta({ para_usuario: cfg?.avisar_proveedores_a ?? null, tipo: 'derivacion', titulo: `Pedido grande de ${await this.nombreDeContacto(telefono)} para cargar a mano`, detalle: nota, referencia: { linea, telefono } });
           }
           await this.encolarPedidoSinCargar(linea, telefono, nota);
           // 6/10/2026: sin «doy aviso al sector correspondiente»; el aviso ya salió (encolarPedidoSinCargar, arriba)
@@ -2833,14 +2841,13 @@ export class BotService {
       // estructurada para el local y el cliente recibe una salida honesta.
       if (block.name === 'crear_pedido' && n === 2 && tipoLinea === 'pedidos') {
         try {
-          const items = Array.isArray(input?.items) ? input.items.map((i: any) => `${i.cantidad}x ${i.sku}`).join(', ') : '(sin ítems)';
-          const nota = `PEDIDO NO CARGADO (falló crear_pedido: ${msg.slice(0, 120)}). Cliente confirmó. Ítems: ${items}. Modalidad: ${input?.tipo ?? '?'}. Dirección: ${input?.direccion ?? '-'}. Recibe: ${input?.nombre ?? '-'}. Notas: ${input?.notas ?? '-'}. Hay que cargarlo a mano y avisarle por este chat.`;
+          const nota = await this.notaDePedidoSinCargar(`PEDIDO NO CARGADO: el cliente lo confirmó y no entró (${msg.slice(0, 120)})`, input);
           const hace10 = new Date(Date.now() - 10 * 60_000).toISOString();
           const { data: prev } = await this.db.from('bot_notas_equipo').select('id').eq('telefono', telefono).like('nota', 'PEDIDO NO CARGADO%').gte('creada_en', hace10).limit(1).maybeSingle();
           if (!prev) {
             await this.db.from('bot_notas_equipo').insert({ linea, telefono, nota });
             const cfg = await this.lineas.config(linea);
-            await this.insertarAlerta({ para_usuario: cfg?.avisar_proveedores_a ?? null, tipo: 'derivacion', titulo: `Pedido confirmado SIN cargar de +${telefono}`, detalle: nota, referencia: { linea, telefono } });
+            await this.insertarAlerta({ para_usuario: cfg?.avisar_proveedores_a ?? null, tipo: 'derivacion', titulo: `Pedido confirmado SIN cargar de ${await this.nombreDeContacto(telefono)}`, detalle: nota, referencia: { linea, telefono } });
           }
           // y sale por WhatsApp a administración (regla del 3/10/2026), sin
           // depender de cómo redacte el bot la respuesta: es el caso en que más
@@ -3660,7 +3667,7 @@ export class BotService {
         this.log.error(`no pude encolar el aviso de pedido sin cargar de ${telefono}: ${error.message}`);
         // que al menos quede la nota y la campanita
         await this.db.from('bot_notas_equipo').insert({ linea, telefono, nota: `PEDIDO SIN CARGAR (no salió el aviso a administración): ${nota.slice(0, 900)}` }).then(() => null, () => null);
-        await this.db.from('alertas_internas').insert({ para_usuario: null, tipo: 'pedido_sin_aviso', titulo: `Pedido sin cargar de +${telefono}: no salió el aviso a administración`, detalle: nota.slice(0, 900), referencia: { linea, telefono } }).then(() => null, () => null);
+        await this.db.from('alertas_internas').insert({ para_usuario: null, tipo: 'pedido_sin_aviso', titulo: `Pedido sin cargar de ${await this.nombreDeContacto(telefono).catch(() => SIN_NOMBRE)}: no salió el aviso a administración`, detalle: nota.slice(0, 900), referencia: { linea, telefono } }).then(() => null, () => null);
       }
       else this.log.error(`pedido confirmado SIN cargar de ${telefono}: sale a administración`);
     } catch (e: any) {
@@ -3759,7 +3766,7 @@ export class BotService {
         // sin resumen no se puede cargar de un toque: se pasa la charla a pedido
         puedeCargar: !!q,
         id: f.id, linea: f.linea, telefono: tel,
-        nombre: (q as any)?.nombre || await this.nombreDeContacto(tel).catch(() => bonitoTelefono(tel)),
+        nombre: (q as any)?.nombre || await this.nombreDeContacto(tel).catch(() => bonitoTelefono(tel) || SIN_NOMBRE),
         lineaTexto: await this.renglonDeLinea(f.linea),
         dicho: String(f.dicho ?? ''), creadoEn: f.creado_en,
         total: (q as any)?.total != null ? Number((q as any).total) : compra?.total ?? null,
@@ -3880,7 +3887,7 @@ export class BotService {
     // ¿a quién se le avisa? lo dice la configuración de la línea (la compartida, 6/10/2026)
     const cfg = await this.lineas.config(linea);
 
-    const titulo = `${dto.urgente ? '🔴 ' : ''}Proveedor por WhatsApp: ${dto.nombre || bonitoTelefono(telefono)}`;
+    const titulo = `${dto.urgente ? '🔴 ' : ''}Proveedor por WhatsApp: ${dto.nombre || await this.nombreDeContacto(telefono)}`;
     await this.insertarAlerta({
       para_usuario: cfg?.avisar_proveedores_a ?? null,
       tipo: 'proveedor_ofrece',
@@ -3970,8 +3977,7 @@ export class BotService {
   private async telefonoParaMostrar(telefono: string): Promise<string> {
     const { data } = await this.db.from('bot_contactos').select('telefono_real').eq('telefono', telefono).maybeSingle().then((x: any) => x, () => ({ data: null }));
     const real = String((data as any)?.telefono_real ?? '').replace(/\D/g, '');
-    if (real) return bonitoTelefono(real);
-    return telefono.replace(/\D/g, '').length >= 14 ? '' : bonitoTelefono(telefono);
+    return bonitoTelefono(real) || bonitoTelefono(telefono);
   }
 
   /** Pagó una compra y no hay pedido: queda para la caja, a los 5 minutos (una abierta por charla). */
@@ -4156,8 +4162,7 @@ export class BotService {
     // teléfono de verdad, un chat @lid mostraba su número interno
     const deQuien = String(extra.deQuien ?? '').trim();
     if (!nombre && conArchivo) {
-      const deWhatsapp = await this.nombreDeContacto(telefono);
-      nombre = extra.deQuien = `${/^\+\d{14,}$/.test(deWhatsapp) ? 'Cliente sin identificar' : deWhatsapp} (ver comprobante adjunto)`;
+      nombre = extra.deQuien = `${await this.nombreDeContacto(telefono)} (ver comprobante adjunto)`;
     }
     if (!nombre && !conArchivo) {
       return {
@@ -4239,7 +4244,7 @@ export class BotService {
         monto > 0 ? `Monto: $${Math.round(monto).toLocaleString('es-AR')}` : null,
         ...(esPago ? ['', ...renglones, ''].filter((l, i, a) => l !== '' || a[i - 1] !== '') : [motivo]),
         extra.dichoPorElCliente && extra.dichoPorElCliente.trim() && extra.dichoPorElCliente.trim() !== motivo ? `El cliente escribió: "${extra.dichoPorElCliente.trim().slice(0, 300)}"` : null,
-        `Respondele al cliente por RESPONDE (la charla está en la ${deLinea || `línea ${bonitoTelefono(telefono) ? 'de pedidos' : ''}`}).`,
+        `Respondele al cliente por RESPONDE (la charla está en la ${deLinea || 'línea de pedidos'}).`,
       ].filter((l) => l != null).join('\n').trim();
       // el comprobante viaja como lo mandó el cliente (la foto o el PDF), no
       // como un link: administración lo abre directo en el chat
@@ -4432,8 +4437,8 @@ export class BotService {
     if (!esPrueba) await this.insertarAlerta({
       para_usuario: cfg?.avisar_proveedores_a ?? null,
       tipo: 'consulta',
-      titulo: `${etiqueta}: ${nombre ?? bonitoTelefono(telefono)}`,
-      detalle: `${consulta}${direccion ? ` · dirección: ${direccion}` : ''}`,
+      titulo: `${etiqueta}: ${nombre ?? await this.nombreDeContacto(telefono).catch(() => SIN_NOMBRE)}`,
+      detalle: `${consulta}${direccion ? `\nDirección: ${direccion}` : ''}`,
       referencia: { linea, telefono, area, direccion: direccion || null, consulta_id: pendiente?.id ?? null },
     }).then(() => null, () => null);
     if (error || !pendiente?.id) throw new Error('No se pudo registrar la consulta interna');
@@ -4460,7 +4465,27 @@ export class BotService {
   private async nombreDeContacto(telefono: string): Promise<string> {
     const { data: k } = await this.db.from('bot_contactos').select('nombre, nombre_wa, telefono_real').eq('telefono', String(telefono).replace(/\D/g, '')).maybeSingle();
     return String((k as any)?.nombre ?? (k as any)?.nombre_wa ?? '').trim()
-      || ((k as any)?.telefono_real ? bonitoTelefono((k as any).telefono_real) : bonitoTelefono(telefono));
+      || bonitoTelefono((k as any)?.telefono_real ?? '') || bonitoTelefono(telefono) || SIN_NOMBRE;
+  }
+
+  /** El pedido que no entró, para cargarlo a mano: cada dato en su renglón y los productos por su nombre (1/12/2026: iban los códigos). */
+  private async notaDePedidoSinCargar(motivo: string, input: any): Promise<string> {
+    const items: any[] = Array.isArray(input?.items) ? input.items : [];
+    const skus = [...new Set(items.map((i) => String(i?.sku ?? '')).filter(Boolean))];
+    const { data } = skus.length
+      ? await this.db.from('productos').select('sku, nombre').in('sku', skus).then((x: any) => x, () => ({ data: null }))
+      : { data: null };
+    const nombres = new Map((Array.isArray(data) ? data : []).map((p: any) => [String(p.sku), String(p.nombre ?? '').trim()]));
+    const dato = (rotulo: string, valor: unknown) => (String(valor ?? '').trim() ? `${rotulo}: ${String(valor).trim()}` : null);
+    return [
+      `${motivo}.`,
+      ...(items.length ? items.map((i) => `• ${i?.cantidad ?? '?'} × ${nombres.get(String(i?.sku)) || i?.nombre || `código ${i?.sku}`}`) : ['No dice qué productos: mirá la charla.']),
+      input?.tipo === 'domicilio' ? 'Con envío' : input?.tipo === 'pickup' ? 'Retira en el local' : dato('Entrega', input?.tipo),
+      dato('Dirección', input?.direccion),
+      dato('Recibe', input?.nombre),
+      dato('Nota', input?.notas),
+      'Hay que cargarlo a mano y avisarle por la charla.',
+    ].filter(Boolean).join('\n');
   }
 
   // esperandoTexto: lo que muestra la espera de esa charla (21/10/2026: la consulta vencida no
@@ -4508,7 +4533,7 @@ export class BotService {
       para_usuario: cfgAviso?.avisar_proveedores_a ?? null,
       tipo: 'derivacion',
       titulo: `${urgente ? '🔴' : '🟡'} Conversación derivada: ${await this.nombreDeContacto(telefono)}`,
-      detalle: `${motivo || 'El cliente pidió hablar con una persona'} · Contestarle desde RESPONDE.`,
+      detalle: `${motivo || 'El cliente pidió hablar con una persona'}\nContestale desde RESPONDE.`,
       referencia: { linea, telefono, urgente },
     }).then(() => null, () => null);
 
@@ -4939,7 +4964,7 @@ export class BotService {
       }
       consultas.push({
         id: c.id, linea: c.linea, telefono: tel,
-        nombre: c.nombre ?? await this.nombreDeContacto(tel).catch(() => bonitoTelefono(tel)),
+        nombre: c.nombre ?? await this.nombreDeContacto(tel).catch(() => bonitoTelefono(tel) || SIN_NOMBRE),
         lineaTexto: await this.renglonDeLinea(c.linea),
         area: c.area ?? null, tema: temaDeConsulta(c.tema) || null, consulta: String(c.consulta ?? ''), direccion: c.direccion ?? null,
         creadoEn: c.creado_en, insistioEn: c.insistio_en ?? null,
@@ -5523,9 +5548,10 @@ export class BotService {
     await this.insertarAlerta({
       para_usuario: (cfg as any)?.avisar_proveedores_a ?? null,
       tipo: 'whatsapp_caido',
-      titulo: `Llegan mensajes de WhatsApp de una sesión sin línea («${sesion.slice(0, 40)}»)`,
-      detalle: 'Esos mensajes NO se contestan: el bot no sabe de qué número son. Hay que cargar la línea en lineas_whatsapp con esa sesión (waha_sesion) o desvincular esa sesión en WAHA. Mientras tanto, atendé desde ese teléfono.',
-      referencia: { sesion, desconocida: true },
+      // qué hay que tocar (lineas_whatsapp.waha_sesion o desvincularla en WAHA) está en la referencia
+      titulo: 'Hay un número de WhatsApp conectado que el sistema no reconoce',
+      detalle: 'Lo que escriben a ese número NO se contesta.\nAvisale a MetoGroup para que lo conecte.\nMientras tanto, atendé desde ese teléfono.',
+      referencia: { sesion, desconocida: true, tecnico: 'cargar la línea en lineas_whatsapp con esta sesión (waha_sesion) o desvincularla en WAHA' },
     });
   }
 
@@ -5967,7 +5993,7 @@ export class BotService {
 
       await this.db.from('bot_notas_equipo').insert({ linea, telefono: clave, nota: `El cliente mandó ${queEs} por WhatsApp. Hay que escucharlo/abrirlo y responderle.${enlace ? ` Archivo: ${enlace}` : ''}` }).then(() => null, () => null);
       const cfg = await this.lineas.config(linea);
-      await this.insertarAlerta({ para_usuario: cfg?.avisar_proveedores_a ?? null, tipo: 'derivacion', titulo: `Mensaje de voz de +${identidad}`, detalle: `El cliente mandó ${queEs}. Escuchalo y respondele por WhatsApp.${enlace ? ` ${enlace}` : ''}`, referencia: { linea, telefono: clave, enlace } }).then(() => null, () => null);
+      await this.insertarAlerta({ para_usuario: cfg?.avisar_proveedores_a ?? null, tipo: 'derivacion', titulo: `${esAudio ? 'Audio' : tipo === 'video' ? 'Video' : 'Archivo'} de ${await this.nombreDeContacto(clave).catch(() => SIN_NOMBRE)}`, detalle: `Mandó ${queEs}: ${esAudio ? 'escuchalo' : 'abrilo'} y contestale por WhatsApp.`, referencia: { linea, telefono: clave, enlace } }).then(() => null, () => null);
 
       const { data: conv } = await this.db.from('bot_conversaciones').select('mensajes').eq('linea', linea).eq('telefono', clave).maybeSingle();
       const hist: any[] = Array.isArray(conv?.mensajes) ? conv!.mensajes : [];
@@ -6696,11 +6722,11 @@ export class BotService {
       await this.insertarAlerta({
         para_usuario: (cfg as any)?.avisar_proveedores_a ?? null,
         tipo: 'whatsapp_caido',
-        titulo: `La ${etiquetaDeFila(f.linea, f)} tiene cargada la sesión de WhatsApp de la línea general`,
-        detalle: 'Se la ignora: todo lo que entra por esa sesión sigue siendo de la línea general, y esa línea no recibe nada. Hay que corregir waha_sesion de esa fila en lineas_whatsapp con el nombre de SU sesión en WAHA (nunca el de WAHA_SESSION).',
+        titulo: `La ${etiquetaDeFila(f.linea, f)} está mal conectada: no recibe mensajes`,
+        detalle: 'Quedó conectada con el WhatsApp de la línea general, que sigue andando bien.\nAvisale a MetoGroup para que la corrija.',
         // sin `sesion` en la referencia: la alerta de caída de la general se
         // deduplica por referencia->>sesion y esta no la puede tapar
-        referencia: { conflicto: f.linea, linea: f.linea },
+        referencia: { conflicto: f.linea, linea: f.linea, tecnico: 'corregir waha_sesion de esta fila en lineas_whatsapp con SU sesión en WAHA (nunca la de WAHA_SESSION)' },
       }).then(() => null, () => null);
     }
   }
@@ -6743,7 +6769,7 @@ export class BotService {
       titulo: `${status === 'SCAN_QR_CODE' ? 'WhatsApp desvinculado: hay que escanear el QR' : 'La línea de WhatsApp no recibe mensajes'}${deLinea ? ` · ${deLinea}` : ''}`,
       detalle: status === 'SCAN_QR_CODE'
         ? 'El teléfono de la línea se desvinculó del sistema. Hasta escanear el QR de nuevo, el bot no recibe ni manda nada: atendé desde el teléfono.'
-        : `La sesión de WhatsApp está ${status ?? 'sin respuesta'}. ${d.reiniciar ? 'Ya se intentó reiniciar sola.' : 'Sigue caída después del reinicio.'} Mientras tanto los clientes escriben y el bot no los ve: atendé desde el teléfono.`,
+        : `La conexión con WhatsApp está ${estadoDeSesion(status)}.\n${d.reiniciar ? 'Ya se intentó reiniciar sola.' : 'Sigue así después de reiniciarla.'}\nLos clientes escriben y el bot no los ve: atendé desde el teléfono.`,
       referencia: { sesion, status, linea },
     }).then(() => null, () => null);
   }
@@ -6805,7 +6831,7 @@ export class BotService {
         ? 'La charla quedó en pausa porque alguien escribió desde el teléfono de la línea'
         : (conv as any)?.atendida_por ? 'La charla la tomó una persona desde el panel' : 'La charla está en pausa';
       const quien = String((k as any)?.nombre ?? (k as any)?.nombre_wa ?? '').trim()
-        || ((k as any)?.telefono_real ? `+${(k as any).telefono_real}` : c.telefono);
+        || bonitoTelefono((k as any)?.telefono_real ?? '') || bonitoTelefono(c.telefono) || SIN_NOMBRE;
       // con más de una línea, el aviso dice a qué número escribió (6/10/2026)
       const deLinea = await this.deLaLinea(c.linea);
       const aviso = botActivo

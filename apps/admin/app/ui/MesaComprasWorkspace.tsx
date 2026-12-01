@@ -5,7 +5,7 @@ import { BotonMicrofono } from './BotonMicrofono';
 import { prepararComprobante } from './comprimirImagen';
 import { AbastecimientoPanel } from './AbastecimientoPanel';
 import { HistorialProveedor } from './HistorialProveedor';
-import { Aviso, Boton, CLASES_ENTRADA, Cargando, FOCO, Pestanas, PlacaRoja, Tarjeta, TarjetaCabecera, Vacio, unir, useConfirmar, type DetallePlaca } from './kit';
+import { Aviso, Boton, Cargando, CLASES_ENTRADA, type DetallePlaca, FOCO, Pestanas, PlacaRoja, Tarjeta, TarjetaCabecera, TextoClaro, unir, useConfirmar, Vacio } from './kit';
 import { numero, pesos } from '../lib/formato';
 
 // Mesa de compras: el comprador negocia con el proveedor y acá saca el costo
@@ -172,7 +172,7 @@ export function MesaComprasWorkspace({ esDueno, tabInicial }: { esDueno: boolean
                 <div className={`max-w-[85%] min-w-0 whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
                   m.rol === 'usuario' ? 'bg-tinta text-crema' : 'bg-crema text-tinta'}`}>
                   {m.imagen && <p className="mb-1 flex items-center gap-1 text-xs opacity-70"><IconoClip className="size-3.5 shrink-0" /><span className="min-w-0 break-words">{m.nombre ?? 'Adjunto'}</span></p>}
-                  {m.texto}
+                  {m.rol === 'usuario' ? m.texto : <TextoClaro texto={m.texto} />}
                 </div>
                 {m.detalle && <PlacaRoja {...m.detalle} className="mt-2 w-full" />}
               </div>
@@ -260,7 +260,7 @@ export function MesaComprasWorkspace({ esDueno, tabInicial }: { esDueno: boolean
                   destacado: avisos.length ? avisos.join(' · ') : undefined,
                 };
               })}
-              recuadro={p.notas ? <span className="text-tinta/70">{p.notas}</span> : undefined}
+              recuadro={p.notas ? <TextoClaro texto={p.notas} className="text-tinta/70" /> : undefined}
               acciones={
                 <>
                   <Boton variante="peligro" onClick={() => decidir(p.id, 'rechazar')} disabled={!!trabajando}>

@@ -36,11 +36,13 @@ import { AgregarRenglon } from './AgregarRenglon';
 import {
   Aviso, Boton, CLASES_ENTRADA, Cargando, Etiqueta, FOCO, FOCO_ADENTRO, Girador, IconoAtencion, IconoCerrar, IconoError, IconoInfo, IconoOk, Kpi, Modal as Ventana,
   Pestanas, PlacaRoja, TablaResponsiva, Tarjeta, TarjetaCabecera, Vacio, clasesBoton, unir, useConfirmar, type TonoEtiqueta,
+  TextoClaro,
 } from './kit';
 // `numero` se renombra: OrdenDetalle ya tiene una prop `numero` (el de la OC)
 import { fecha, numero as cifra, pesos } from '../lib/formato';
 import { conPuntos, montoEscrito, montoParaCampo } from '../lib/montos';
 import { VencimientoPlazo } from './VencimientoPlazo';
+import { cuantos } from '../lib/texto-claro';
 
 // Mismo redondeo de góndola que aplica el servidor al guardar el precio
 // (apps/api/src/compras/precio.ts): a la centena, de 50 para arriba sube. Se
@@ -267,7 +269,7 @@ export function ComprasWorkspace({ resumen, ordenes, proveedores, sugerencias, s
                   <span className="min-w-0 flex-1 basis-48">
                     <span className="block min-w-0 break-words text-tinta">{l.nombreArchivo || 'Factura'}{l.releida ? ' · releída con aclaraciones' : ''}</span>
                     {l.estado === 'procesando' && <span className="mt-0.5 flex items-center gap-1.5 text-xs text-tinta/60"><Girador className="size-3.5 shrink-0 text-marca" />leyendo… {seg}s — podés seguir con otra cosa</span>}
-                    {l.estado === 'listo' && <span className="mt-0.5 flex items-start gap-1.5 text-xs text-ok"><IconoOk className="mt-px size-3.5 shrink-0" /><span className="min-w-0">lista{l.resumen?.proveedor ? ` · ${l.resumen.proveedor}` : ''}{l.resumen?.numero ? ` · ${l.resumen.numero}` : ''} · {l.resumen?.renglones ?? 0} renglones{l.resumen?.dudas ? ` · ${l.resumen.dudas} duda(s)` : ''}{l.resumen?.total != null ? ` · ${pesos(l.resumen.total)}` : ''}{l.abiertaEn ? ' · ya abierta' : ''}</span></span>}
+                    {l.estado === 'listo' && <span className="mt-0.5 flex items-start gap-1.5 text-xs text-ok"><IconoOk className="mt-px size-3.5 shrink-0" /><span className="min-w-0">lista{l.resumen?.proveedor ? ` · ${l.resumen.proveedor}` : ''}{l.resumen?.numero ? ` · ${l.resumen.numero}` : ''} · {l.resumen?.renglones ?? 0} renglones{l.resumen?.dudas ? ` · ${cuantos(l.resumen.dudas, 'duda')}` : ''}{l.resumen?.total != null ? ` · ${pesos(l.resumen.total)}` : ''}{l.abiertaEn ? ' · ya abierta' : ''}</span></span>}
                     {l.estado === 'error' && <span className="mt-0.5 flex items-start gap-1.5 text-xs text-marca-hondo"><IconoError className="mt-px size-3.5 shrink-0" /><span className="min-w-0">{l.error || 'No se pudo leer'}</span></span>}
                   </span>
                   <span className="flex items-center gap-1">
@@ -321,7 +323,7 @@ export function ComprasWorkspace({ resumen, ordenes, proveedores, sugerencias, s
                     {o.fecha_entrega && ` · entrega ${fecha(o.fecha_entrega)}`}
                     {o.firmadaPor && ` · aprobó ${o.firmadaPor}`}
                   </p>
-                  {o.observaciones && <p className="mt-0.5 break-words text-xs italic text-tinta/60">“{o.observaciones}”</p>}
+                  <TextoClaro texto={o.observaciones} className="mt-0.5 text-xs text-tinta/60" />
                   {o.estado === 'cancelada' && o.rechazo_motivo && (
                     <p className="mt-0.5 text-xs text-marca-hondo">
                       Rechazada{o.rechazador?.nombre ? ` por ${o.rechazador.nombre}` : ''}{o.rechazada_en ? ` el ${fecha(o.rechazada_en)}` : ''}: {o.rechazo_motivo}
@@ -391,7 +393,7 @@ export function ComprasWorkspace({ resumen, ordenes, proveedores, sugerencias, s
               : deuda.map((d) => (
                 <div key={d.proveedor?.id} className="border-b border-black/[0.06] px-4 py-3 last:border-0 sm:px-5">
                   <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-                    <div className="min-w-0"><p className="break-words font-medium text-tinta">{d.proveedor?.razon_social}</p><p className="text-xs text-tinta/60">{d.facturas.length} factura(s) · próx. vence {fecha(d.facturas[0]?.vencimiento)}</p></div>
+                    <div className="min-w-0"><p className="break-words font-medium text-tinta">{d.proveedor?.razon_social}</p><p className="text-xs text-tinta/60">{cuantos(d.facturas.length, 'factura')}, la próxima vence el {fecha(d.facturas[0]?.vencimiento)}</p></div>
                     <div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-end"><p className="importe font-semibold text-marca-hondo">{pesos(d.total ?? 0)}</p>
                       <Boton tamano="chico" variante="secundario" onClick={() => setModal({ tipo: 'pagar', prov: d })}>Crear orden de pago</Boton></div>
                   </div>
@@ -1003,7 +1005,7 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
       } catch (e) { errores.push(`${a.name}: ${e instanceof Error ? e.message : 'error'}`); }
     }
     setLeyendoFoto(false);
-    onLecturasEncoladas?.(`${ok} factura(s) en lectura. Podés seguir trabajando: cuando estén listas aparecen en la bandeja de lectura.${errores.length ? ' No se pudo cargar → ' + errores.join(' · ') : ''}`);
+    onLecturasEncoladas?.(`${cuantos(ok, 'factura')} en lectura. Podés seguir trabajando: cuando estén listas aparecen en la bandeja de lectura.${errores.length ? ` No se pudo cargar: ${errores.join(', ')}.` : ''}`);
     setModal(null);
   }
 
@@ -2912,7 +2914,7 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
           </label>
           {importInfo && (
             <div className="space-y-1 rounded-xl bg-crema-claro px-3 py-2 text-xs text-tinta/70">
-              {importInfo.conMatch > 0 && <p className="flex items-start gap-1.5 font-medium text-ok"><IconoOk className="size-4 shrink-0" />{importInfo.conMatch} renglón(es) importados al pedido</p>}
+              {importInfo.conMatch > 0 && <p className="flex items-start gap-1.5 font-medium text-ok"><IconoOk className="size-4 shrink-0" />{cuantos(importInfo.conMatch, 'renglón importado', 'renglones importados')} al pedido</p>}
               {importInfo.sinMatch.length > 0 && (
                 <>
                   <p className="flex items-start gap-1.5 font-medium text-marca-hondo"><IconoAtencion className="size-4 shrink-0" /><span className="min-w-0">Sin match en el catálogo ({importInfo.sinMatch.length}) — agregalos a mano:</span></p>
@@ -3813,7 +3815,7 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
                         ))}
                         {numImp(i.cantidadCorregida) > 0 && (
                           <span className="rounded-xl bg-ok-suave px-2.5 py-1.5 text-ok">Cantidad corregida: {numImp(i.bultoConsumido) > 1
-                            ? <>el papel decía <b>{numImp(i.cantidadCorregida)} bulto(s) de {numImp(i.bultoConsumido)}</b> al precio por unidad; el importe ({pesos(Math.abs(numImp(i.importe)))}) da <b>{numImp(i.cantidad)}</b> unidades.</>
+                            ? <>el papel decía <b>{cuantos(numImp(i.cantidadCorregida), 'bulto')} de {numImp(i.bultoConsumido)}</b> al precio por unidad; el importe ({pesos(Math.abs(numImp(i.importe)))}) da <b>{numImp(i.cantidad)}</b> unidades.</>
                             : <>se leyó {numImp(i.cantidadCorregida)}, pero el importe ({pesos(Math.abs(numImp(i.importe)))}) ÷ el precio da exactamente <b>{numImp(i.cantidad)}</b>.</>}
                             <button onClick={() => setFotoItems((xs) => xs.map((x, j) => j === idx ? { ...x, cantidad: numImp(x.cantidadCorregida), cantidadCorregida: null, unidadesPorBulto: numImp(x.bultoConsumido) > 1 ? numImp(x.bultoConsumido) : x.unidadesPorBulto, bultoConsumido: null } : x))} className={unir(ENLACE, 'ml-2 text-tinta/70 hover:text-marca-hondo')}>deshacer</button>
                           </span>
@@ -3888,7 +3890,7 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
                           </span>
                         )}
                         {estadoDelBulto(i) === 'caja' && (
-                          <span className="text-info">Entran <b>{numImp(i.cantidad).toLocaleString('es-AR')} caja(s) de {Math.round(numImp(i.bultoDescartado))}</b> a {pesos(baseUnitaria(i))}: el producto es la caja.
+                          <span className="text-info">Entran <b>{cuantos(numImp(i.cantidad), 'caja')} de {Math.round(numImp(i.bultoDescartado))}</b> a {pesos(baseUnitaria(i))}: el producto es la caja.
                             {i.bultoAuto && i.razonBulto?.motivo && <span className="text-tinta/70"> Lo decidió el lector: {i.razonBulto.motivo}.</span>}
                             <button onClick={() => deshacerBultoDescartado(idx)} className={unir(ENLACE, 'ml-2 text-tinta/70 hover:text-marca-hondo')}>{i.bultoAuto ? 'cambiar' : 'deshacer'}</button>
                           </span>
@@ -3897,12 +3899,12 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
                           <span className="text-info">El importe leído ({pesos(Math.abs(numImp(i.importeConIvaLeido)))}) traía el IVA adentro: se toma el neto <b>{pesos(Math.abs(numImp(i.importe)))}</b>.</span>
                         )}
                         {numImp(i.envaseAplicado) > 1 && (
-                          <span className="text-info">La factura trae unidades sueltas: {numImp(i.cantidad) * Math.round(numImp(i.envaseAplicado))} u. = <b>{numImp(i.cantidad)} caja(s) de {Math.round(numImp(i.envaseAplicado))}</b> a {pesos(numImp(i.precio))} cada una.
+                          <span className="text-info">La factura trae unidades sueltas: {numImp(i.cantidad) * Math.round(numImp(i.envaseAplicado))} u. = <b>{cuantos(numImp(i.cantidad), 'caja')} de {Math.round(numImp(i.envaseAplicado))}</b> a {pesos(numImp(i.precio))} cada una.
                             <button onClick={() => deshacerEnvases(idx)} className={unir(ENLACE, 'ml-2 text-tinta/70 hover:text-marca-hondo')}>deshacer</button>
                           </span>
                         )}
                         {numImp(i.paqueteAplicado) > 0 && (
-                          <span className="text-info">Facturado por kilo: entran <b>{numImp(i.cantidad)} paquete(s) de {Math.round(numImp(i.paqueteAplicado))} g</b> a {pesos(numImp(i.precio))} cada uno.
+                          <span className="text-info">Facturado por kilo: entran <b>{cuantos(numImp(i.cantidad), 'paquete')} de {Math.round(numImp(i.paqueteAplicado))} g</b> a {pesos(numImp(i.precio))} cada uno.
                             <button onClick={() => deshacerPaquetes(idx)} className={unir(ENLACE, 'ml-2 text-tinta/70 hover:text-marca-hondo')}>deshacer</button>
                           </span>
                         )}
@@ -3934,7 +3936,7 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
                           </span>
                         )}
                         {medidaVariable(i) && (
-                          <span className="rounded-xl bg-info-suave px-2.5 py-1.5 text-info">Se factura por peso: el importe ({pesos(Math.abs(numImp(i.importe)))}) a {pesos(numImp(i.precio))} el kilo da <b>{pesoDelImporte(i).toFixed(3).replace('.', ',')} kg</b>, pero entra como {numImp(i.cantidad)} unidad(es).
+                          <span className="rounded-xl bg-info-suave px-2.5 py-1.5 text-info">Se factura por peso: el importe ({pesos(Math.abs(numImp(i.importe)))}) a {pesos(numImp(i.precio))} el kilo da <b>{pesoDelImporte(i).toFixed(3).replace('.', ',')} kg</b>, pero entra como {cuantos(numImp(i.cantidad), 'unidad', 'unidades')}.
                             <Boton tamano="chico" variante="secundario" onClick={() => pasarAPeso(idx)} className="ml-2 align-middle">Pasar a kilos</Boton>
                             <span className="ml-1 text-info/80">(dejalo así solo si en stock va la horma entera)</span>
                           </span>
@@ -4057,7 +4059,7 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
                 <p className="text-xs text-marca-hondo">Hay renglones tildados sin producto asignado: vinculalos o destildalos.</p>
               )}
               {fotoItems.some((i) => i.sugerido) && (
-                <p className="text-xs text-atencion"><IconoInfo className="mr-1 inline size-4 align-[-3px]" />La IA sugirió {fotoItems.filter((i) => i.sugerido).length} vínculo(s): confirmá “¿es este?” en los renglones amarillos para incluirlos.</p>
+                <p className="text-xs text-atencion"><IconoInfo className="mr-1 inline size-4 align-[-3px]" />La IA sugirió {cuantos(fotoItems.filter((i) => i.sugerido).length, 'vínculo')}: confirmá “¿es este?” en los renglones amarillos para incluirlos.</p>
               )}
               <p className="text-xs text-tinta/60">Al confirmar, cada vínculo y su remarcación quedan guardados: la próxima compra de este proveedor los toma solos.</p>
 
@@ -4268,7 +4270,7 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
                 )}
                 {skusFusionados.length > 0 && (
                   <div className="mt-1.5 rounded-xl bg-ok-suave px-2.5 py-2 text-ok">
-                    <p><b>{skusFusionados.length}</b> producto(s) con mercadería sin cargo o repetidos. {prorrateoAut ? 'El regalo se reparte entre todo el grupo del mismo precio:' : 'El regalo abarata solo a su propio producto (sin autorización de prorrateo):'}</p>
+                    <p><b>{cuantos(skusFusionados.length, 'producto')}</b> con mercadería sin cargo o repetidos. {prorrateoAut ? 'El regalo se reparte entre todo el grupo del mismo precio:' : 'El regalo abarata solo a su propio producto (sin autorización de prorrateo):'}</p>
                     {skusFusionados.map((i) => (
                       <p key={i.sku} className="mt-0.5">
                         · {i.nombre ?? i.descripcion}:{' '}
@@ -4282,7 +4284,7 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
                 )}
                 {sinAtribuir.length > 0 && (
                   <p className="mt-1.5 rounded-xl bg-marca-suave px-2.5 py-2 font-medium text-marca-hondo">
-                    <IconoAtencion className="mr-1 inline size-4 align-[-3px]" />Hay <b>{sinAtribuir.length}</b> rebaja(s) por <b>{pesos(sinAtribuir.reduce((a, x) => a + x.importe, 0))}</b> que no se pudo saber
+                    <IconoAtencion className="mr-1 inline size-4 align-[-3px]" />Hay <b>{cuantos(sinAtribuir.length, 'rebaja')}</b> por <b>{pesos(sinAtribuir.reduce((a, x) => a + x.importe, 0))}</b> que no se pudo saber
                     a qué renglón corresponden: por ahora bajan el costo de todos los renglones, en proporción. Si no tienen que bajar
                     ningún costo, tocá «No aplicar» en cada una y la mercadería queda a precio de lista.
                   </p>
@@ -4564,7 +4566,7 @@ function OrdenDetalle({ id, numero, cerrar, verFactura }: { id: string; numero: 
               {d.condicion_pago ? ` · ${d.condicion_pago}` : ''}
               {d.origen === 'directa' ? ' · entrada directa (sin OC previa)' : ''}
             </p>
-            {d.observaciones && <p className="mt-0.5 break-words text-xs italic text-tinta/60">“{d.observaciones}”</p>}
+            <TextoClaro texto={d.observaciones} className="mt-0.5 text-xs text-tinta/60" />
           </div>
 
           {/* Los productos de la orden, como Placa roja (el paquete gráfico de

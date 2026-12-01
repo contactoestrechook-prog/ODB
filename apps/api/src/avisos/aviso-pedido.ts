@@ -331,8 +331,10 @@ export type SinCargar = { telefono: string; telefonoReal: string | null; nombre?
 
 /** El cliente confirmó por WhatsApp y el pedido no se pudo cargar: hay que cargarlo a mano. */
 export function textoDeSinCargar(s: SinCargar): string {
-  // un chat @lid sin teléfono conocido: el id tal como lo muestra RESPONDE, para encontrarlo
-  const tel = telefonoLegible(s.telefonoReal) ?? telefonoLegible(s.telefono) ?? `chat +${String(s.telefono).replace(/\D/g, '')}`;
+  // sin teléfono conocido, el nombre (1/12/2026: iba el número interno del chat). Si tampoco hay
+  // nombre, ese número tal como lo muestra RESPONDE: es lo único que sirve para encontrar la charla
+  const tel = telefonoLegible(s.telefonoReal) ?? telefonoLegible(s.telefono)
+    ?? (s.nombre?.trim() || `chat +${String(s.telefono).replace(/\D/g, '')}`);
   // el encabezado lleva un número propio de cada aviso: con el teléfono solo,
   // el reintento de un segundo pedido sin cargar del mismo chat encontraba el primero
   const numero = s.aviso ? ` · #${s.aviso.replace(/-/g, '').slice(0, 6).toUpperCase()}` : '';

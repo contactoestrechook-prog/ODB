@@ -10,7 +10,7 @@
 // en letra normal y el TOTAL en la píldora negra con cómo paga.
 
 import type { ReactNode } from 'react';
-import { FOCO, unir } from '../ui/kit';
+import { FOCO, TextoClaro, unir } from '../ui/kit';
 import { conCodigo } from '../lib/codigo-producto';
 import { pesos } from '../lib/formato';
 import { cantidadLegible, linkWhatsapp, origenDe, telefonoLegible, type PedidoCola } from '../lib/pedidos';
@@ -172,10 +172,8 @@ export function NotaDePedido({
       {nota && (
         <div className="mx-4 mb-3 rounded-xl border-l-4 border-marca bg-marca-suave/60 px-3 py-2">
           <p className="text-xs font-semibold uppercase tracking-[0.08em] text-marca-hondo">Nota del pedido</p>
-          <p className={unir('mt-0.5 whitespace-pre-line break-words text-sm leading-snug text-tinta', !abierto && 'line-clamp-4')}>{nota}</p>
-          {!abierto && nota.length > 180 && (
-            <button type="button" onClick={onAlternar} className={unir('mt-1 text-xs font-semibold text-marca-hondo underline-offset-2 hover:underline', FOCO)}>Leer la nota entera</button>
-          )}
+          {/* entera: es lo que hay que armar (1/12/2026: se cortaba a los 4 renglones) */}
+          <TextoClaro texto={nota} className="mt-0.5 text-sm leading-snug text-tinta" />
         </div>
       )}
 

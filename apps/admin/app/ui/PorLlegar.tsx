@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Aviso, Boton, BotonLink, Cargando, Entrada, Etiqueta, FOCO, Modal, Pestanas, Selector, Tarjeta, Vacio, unir } from './kit';
+import { Aviso, Boton, BotonLink, Cargando, Entrada, Etiqueta, FOCO, Modal, Pestanas, Selector, Tarjeta, TextoClaro, unir, Vacio } from './kit';
 import type { TonoEtiqueta } from './kit';
 import { fecha, fechaHora, hoyISO, pesos } from '../lib/formato';
 import { filtrarPorBusqueda } from '../lib/busqueda';
@@ -176,8 +176,8 @@ function TarjetaOrden({ o, atrasado, onFijar }: { o: Orden; atrasado: boolean; o
         ) : <p className="text-tinta/70">Sin fecha de entrega</p>}
         {o.enviadaEn && <p className="text-xs text-tinta/60">Pedido enviado {fechaHora(o.enviadaEn)}</p>}
       </div>
-      {o.faltantes && <p className="mt-2 text-sm text-marca-hondo">Avisó que falta: {o.faltantes}</p>}
-      {o.respuesta && <p className="mt-2 break-words rounded-xl bg-crema-claro px-3 py-2 text-sm text-tinta/70">«{o.respuesta}»</p>}
+      <TextoClaro rotulo="Avisó que falta" texto={o.faltantes} className="mt-2 text-sm text-marca-hondo" />
+      <TextoClaro texto={o.respuesta && `«${o.respuesta}»`} className="mt-2 rounded-xl bg-crema-claro px-3 py-2 text-sm text-tinta/70" />
       {!o.telefono && <p className="mt-2 text-xs text-marca-hondo">El proveedor no tiene WhatsApp cargado: el pedido no sale solo.</p>}
       <div className="mt-3 flex flex-wrap gap-2">
         <BotonLink href="/recepcion" tamano="chico">Recibir</BotonLink>

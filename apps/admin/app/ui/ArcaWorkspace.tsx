@@ -19,6 +19,7 @@ import {
   Vacio,
 } from './kit';
 import { fecha, pesos } from '../lib/formato';
+import { cuantos } from '../lib/texto-claro';
 
 const EMISOR_LABEL: Record<string, string> = {
   principal: 'Sant Thomas · Chinvenguencha SRL',
@@ -66,7 +67,7 @@ export function ArcaWorkspace({ estado, contador, pendientes }: { estado: any; c
       const res = await fetch('/api/arca', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accion: 'emitir' }) });
       const d = await res.json();
       if (!res.ok) throw new Error(d.message ?? 'Error');
-      setAviso(`Emitidos ${d.emitidos} comprobante(s) con CAE${d.errores ? ` · ${d.errores} con error (mirá el detalle abajo)` : ''}.`);
+      setAviso(`${cuantos(d.emitidos, 'comprobante emitido', 'comprobantes emitidos')} con CAE${d.errores ? ` · ${d.errores} con error (mirá el detalle abajo)` : ''}.`);
       router.refresh();
       await cambiarMes(mes);
     } catch (e) {

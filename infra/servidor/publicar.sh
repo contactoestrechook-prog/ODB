@@ -19,6 +19,12 @@ VERSION=$(git rev-parse --short HEAD)
 echo "Candado de la alarma de los pedidos…"
 ( cd apps/api && npx jest src/pedidos/alarma-escandalosa.spec.ts --silent ) >/tmp/candado-alarma-$$.log 2>&1 || { cat /tmp/candado-alarma-$$.log | tail -40; echo "CANDADO: la alarma de los pedidos no cumple la regla del 21/11/2026. No se publica."; exit 1; }
 echo "Candado de la alarma: ok."
+# CANDADO DE LAS PANTALLAS PROLIJAS (Leandro, 1/12/2026: «no quiero más cosas así en todo el
+# sistema de ODB a nivel gráfico»). Si una pantalla o un aviso vuelve a mostrar texto pegado,
+# enlaces, números internos, códigos o errores técnicos, no se publica.
+echo "Candado de las pantallas prolijas…"
+( cd apps/api && npx jest src/comun/texto-claro --silent ) >/tmp/candado-pantallas-$$.log 2>&1 || { cat /tmp/candado-pantallas-$$.log | tail -60; echo "CANDADO: hay pantallas o avisos que no cumplen la regla del 1/12/2026 (CLAUDE.md). No se publica."; exit 1; }
+echo "Candado de las pantallas: ok."
 # ServerAliveInterval: la compilación tarda minutos sin escribir nada y la red de la
 # Mac a veces se corta (21/10/2026 se colgó el primer envío)
 ssh_() { ssh -i "$LLAVE" -o IdentitiesOnly=yes -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=8 "$SERVIDOR" "$@"; }

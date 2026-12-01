@@ -1,6 +1,7 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE } from '../supabase.provider';
+import { cuantos } from '../comun/texto-claro';
 
 @Injectable()
 export class RepartosService {
@@ -184,7 +185,10 @@ export class RepartosService {
       await this.db.from('alertas_internas').insert({
         para_usuario: null, tipo: 'cobranza',
         titulo: `Reparto Nº ${d.numero} rendido`,
-        detalle: `${resumen.cobros} cobro(s) esperan tu aprobación en Clientes → Cobros a ingresar · ${resumen.deudas} entrega(s) quedaron anotadas como deuda.`,
+        detalle: [
+          resumen.cobros ? `${cuantos(resumen.cobros, 'cobro espera', 'cobros esperan')} tu aprobación en Clientes → Cobros a ingresar.` : null,
+          resumen.deudas ? `${cuantos(resumen.deudas, 'entrega quedó anotada', 'entregas quedaron anotadas')} como deuda.` : null,
+        ].filter(Boolean).join('\n'),
         referencia: { repartoId: d.id },
       }).then(() => null, () => null);
     }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { AreaTexto, Aviso, Boton, BotonLink, Etiqueta, Girador, ROTULO, Tarjeta, TarjetaCabecera, unir } from './kit';
+import { AreaTexto, Aviso, Boton, BotonLink, Etiqueta, Girador, ROTULO, Tarjeta, TarjetaCabecera, TextoClaro, unir } from './kit';
 import { BotonMicrofono } from './BotonMicrofono';
 import { fecha } from '../lib/formato';
 
@@ -131,13 +131,13 @@ export function PreguntarAlManual({
                   )
                 }
               >
-                <p className="break-words">{t.r.respuesta}</p>
+                <TextoClaro texto={t.r.respuesta} />
                 {t.pedido === 'listo' && <p className="mt-1 font-medium">Listo, le llegó a MetoGroup. Cuando lo vean te avisan por la campanita.</p>}
               </Aviso>
             ) : (
               <div className="space-y-2">
                 {t.r.existe === 'parcial' && <Etiqueta tono="atencion">En parte</Etiqueta>}
-                <p className="break-words text-sm leading-relaxed text-tinta/80">{t.r.respuesta}</p>
+                <TextoClaro texto={t.r.respuesta} className="text-sm leading-relaxed text-tinta/80" />
                 {t.r.pasos.length > 0 && (
                   <ol className="space-y-1.5">
                     {t.r.pasos.map((p, k) => (
@@ -217,7 +217,7 @@ export function LoNuevo({ novedades, abierto = false }: { novedades: Novedad[]; 
               <span>{fecha(n.publicado_en)}</span><span>·</span><span>{n.area}</span><span>·</span><span>{TIPO[n.tipo] ?? n.tipo}</span>
             </p>
             <p className="break-words text-sm font-semibold text-tinta">{n.titulo}</p>
-            <p className={unir('break-words text-sm leading-relaxed text-tinta/70', !todo && 'line-clamp-3')}>{n.que_se_hizo}</p>
+            <TextoClaro texto={n.que_se_hizo} max={todo ? undefined : 2} className="text-sm leading-relaxed text-tinta/70" />
           </li>
         ))}
       </ul>

@@ -2,6 +2,7 @@ import { apiFetch } from '../../lib/api';
 import { Aviso, Etiqueta, TablaResponsiva, Tarjeta, TarjetaCabecera, Vacio, unir } from '../ui/kit';
 import { Pantalla } from '../ui/kit/Pantalla';
 import { pesos } from '../lib/formato';
+import { cuantos, enPalabras } from '../lib/texto-claro';
 
 export const dynamic = 'force-dynamic';
 
@@ -63,7 +64,7 @@ export default async function Eficiencia() {
               clave: 'empleado',
               titulo: 'Empleado',
               principal: true,
-              celda: (c, i) => <Empleado nombre={c.usuario} primero={i === 0} detalle={`${c.rol} · ${c.sesiones} sesión(es)`} />,
+              celda: (c, i) => <Empleado nombre={c.usuario} primero={i === 0} detalle={`${enPalabras(c.rol)}, ${cuantos(c.sesiones, 'sesión', 'sesiones')}`} />,
             },
             { clave: 'tickets', titulo: 'Tickets', importe: true, celda: (c) => c.tickets },
             { clave: 'minCliente', titulo: 'Min/cliente', importe: true, claseCelda: 'font-medium', celda: (c) => `${c.min_por_ticket ?? '—'}′` },

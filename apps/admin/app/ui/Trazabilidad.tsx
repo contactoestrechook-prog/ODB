@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Aviso, Boton, Cargando, Etiqueta, Modal, Pestanas, Tarjeta, TarjetaCabecera, clasesBoton } from './kit';
+import { Aviso, Boton, Cargando, clasesBoton, Etiqueta, Modal, Pestanas, Tarjeta, TarjetaCabecera, TextoClaro } from './kit';
 import { fechaHora, pesos } from '../lib/formato';
 
 // Lo que en una ISO 9001 sería el "control de registros": cada compra tiene que
@@ -208,9 +208,8 @@ export function Trazabilidad() {
                     </p>
                     {/* un rechazo ya trae "Rechazada por X el …" armado: no se repite quién y cuándo */}
                     <p className={`break-words text-xs ${p.estado === 'rechazado' ? 'text-marca-hondo' : 'text-tinta/60'}`}>
-                      {p.detalle}
-                      {p.estado !== 'rechazado' && p.quien && ` · ${p.quien}`}
-                      {p.estado !== 'rechazado' && p.cuando && ` · ${cuando(p.cuando)}`}
+                      <TextoClaro texto={p.detalle} />
+                      {p.estado !== 'rechazado' && [p.quien, p.cuando && cuando(p.cuando)].filter(Boolean).join(' · ')}
                     </p>
                     <div className="flex flex-wrap gap-x-4">
                       {p.paso === 'Orden de compra' && (

@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Inject, Injectable, Logger } f
 import { rolesDe } from '../auth/roles';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE } from '../supabase.provider';
+import { cuantos } from '../comun/texto-claro';
 import { traspasoPDF } from '../comun/documentos';
 import { diferenciaDe, sugerirTraspaso, valorDe, type FilaSugerencia } from './logica';
 import { leerAbastecimiento } from '../abastecimiento/motor';
@@ -193,7 +194,7 @@ export class TraspasosService {
     const t = await this.uno(String(data));
     await this.avisar(t.origen?.id, ['cajero', 'deposito', 'gerente'], u.sub, {
       titulo: `${t.destino?.nombre} te pide mercadería (#${t.numero})`,
-      detalle: `${t.items.length} producto(s)${t.nota ? `: «${t.nota}»` : ''}. Preparalo y mandalo desde Traspasos.`,
+      detalle: `${cuantos(t.items.length, 'producto')}.${t.nota ? `\nNota: «${t.nota}»` : ''}\nPreparalo y mandalo desde Traspasos.`,
       traspasoId: t.id,
     });
     return t;

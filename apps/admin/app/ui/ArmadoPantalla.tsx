@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AreaTexto, Aviso, Boton, Entrada, Modal, unir, useConfirmar } from './kit';
+import { AreaTexto, Aviso, Boton, Entrada, Modal, TextoClaro, unir, useConfirmar } from './kit';
 import { numero, pesos } from '../lib/formato';
 import { cantidadDe, FaltaEnGondola, traerParecidos } from './FaltaEnGondola';
 import { CharlaPedido } from './CharlaPedido';
@@ -616,7 +616,7 @@ export function ArmadoPantalla({ p, ahora, onVolver, onTerminado, onDevuelto, on
 
       {/* lo que falta (tocar = carga manual) y lo que ya está */}
       <div className="flex-1 overflow-y-auto px-4 py-3">
-        {p.notas && <p className="mb-3 whitespace-pre-wrap rounded-lg bg-atencion-suave px-3 py-2 text-sm text-tinta"><b>Nota:</b> {p.notas}</p>}
+        <TextoClaro rotulo="Nota" texto={p.notas} className="mb-3 rounded-xl bg-atencion-suave px-3 py-2 text-sm text-tinta" />
         {cambios.length > 0 && <CambiosConElCliente cambios={cambios} ahora={ahora} aMano={sinWhatsapp} onAnotar={anotar} onQuitar={quitar} />}
         <ul className="space-y-2">
           {faltan.map((i) => {

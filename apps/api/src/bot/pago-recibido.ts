@@ -22,6 +22,9 @@
 import { leerResumenDePedido } from '../comun/cartel-pedido';
 import { pesos } from './comercio';
 import { esperaRetiroOEnvio } from './entrega';
+import { enOraciones } from '../comun/texto-claro';
+
+export { enOraciones };
 
 export type CompraEnArmado = {
   /** «1 × D.V. Catena Pinot-Pinot» */
@@ -117,17 +120,6 @@ export function diferenciaDelPago(monto: number | null | undefined, esperado: { 
   if (pago === debia) return { tono: 'bien', texto: `Transfirió justo: ${cuanto}.` };
   if (pago > debia) return { tono: 'ojo', texto: `Transfirió $${pesos(pago - debia)} de más: ${cuanto}.` };
   return { tono: 'ojo', texto: `Faltan $${pesos(debia - pago)}: ${cuanto}.` };
-}
-
-/**
- * Un párrafo, una oración por renglón. Corta después de «SRL.», pero no en las iniciales ni en
- * las abreviaturas («D.V. Catena», «Av. Castex», «Sra. Ana») ni en los números («$52.700»).
- */
-export function enOraciones(texto: string | null | undefined): string[] {
-  return String(texto ?? '')
-    .split(/\n+|(?<=[\p{L}\p{N})"»]{3}[.!?])(?<!(?:^|[^\p{L}])(?:Sra|Dra|Ing|Lic|Gral|Avda|Dto|Dpto|Depto|Nro)\.)\s+(?=[\p{Lu}¿¡"«])/u)
-    .map((o) => o.replace(/\s+/g, ' ').trim())
-    .filter(Boolean);
 }
 
 /** Qué es el pago: de la cuenta corriente, de un pedido cargado, de una compra SIN pedido, o suelto. */

@@ -8,7 +8,7 @@ import { haceCuanto } from '../lib/pedidos';
 import { alCambiarAudio, audioActivo, prepararAudio } from '../lib/alarma-pedido';
 import { useAlarmaHastaQueSeAtienda } from '../lib/usar-alarma';
 import { pareceIndicacionParaElBot } from './indicacion-bot';
-import { Boton, Entrada, FOCO, unir } from './kit';
+import { Boton, Entrada, FOCO, TextoClaro, unir } from './kit';
 
 // LA PREGUNTA DE UN CLIENTE SUENA EN LA CAJA (Leandro, 21/11/2026: «que no suene más en
 // administración, que no avise más administración, que no se apague el bot y que siempre
@@ -186,7 +186,7 @@ export function AvisoPreguntaCliente({ sucursalId }: { sucursalId?: string | nul
             <b className="font-semibold">{p.nombre}</b>
             {p.lineaTexto && <span className="text-tinta/60"> · {p.lineaTexto.replace(/^WhatsApp: /, '')}</span>}
           </p>
-          <p className="whitespace-pre-line break-words rounded-xl bg-crema-hondo px-3 py-2 text-sm text-tinta">{p.consulta}</p>
+          <TextoClaro texto={p.consulta} className="rounded-xl bg-crema-hondo px-3 py-2 text-sm text-tinta" />
           {p.direccion && <p className="text-xs text-tinta/70">Dirección: {p.direccion}</p>}
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold">
             {p.charla.length > 0 && (

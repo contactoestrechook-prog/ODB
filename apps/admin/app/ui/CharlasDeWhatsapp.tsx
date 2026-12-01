@@ -361,7 +361,7 @@ function PasarAPedido({ charla, onCerrar, onCreado }: { charla: Charla; onCerrar
             <ol className="max-h-[60vh] space-y-1.5 overflow-y-auto pr-1">
               {armado.charla.map((m, i) => (
                 <li key={i} className={unir('max-w-[92%] rounded-xl px-3 py-2 text-sm break-words whitespace-pre-line', m.de === 'cliente' ? 'bg-white text-tinta' : 'ml-auto bg-tinta/[0.06] text-tinta/80')}>
-                  <span className="mb-0.5 block text-[11px] font-semibold uppercase tracking-[0.06em] text-tinta/60">{QUIEN[m.de]}</span>
+                  <span className="mb-0.5 block text-xs font-semibold uppercase tracking-[0.06em] text-tinta/60">{QUIEN[m.de]}</span>
                   {m.texto}
                 </li>
               ))}

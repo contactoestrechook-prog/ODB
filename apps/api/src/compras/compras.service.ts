@@ -6,6 +6,15 @@ import { controlarCuenta } from './cuenta-servidor';
 import { BadRequestException, ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE } from '../supabase.provider';
+import { cuantos } from '../comun/texto-claro';
+
+// cómo se llama cada dato de la factura para una persona (igual que ETIQ en FacturasCompraWorkspace)
+const NOMBRE_DEL_CAMPO: Record<string, string> = {
+  numero: 'número', letra: 'letra', fechaEmision: 'fecha de emisión', vencimiento: 'vencimiento', empresa: 'empresa', categoriaGasto: 'categoría',
+  neto: 'neto', iva: 'IVA', percepcionIva: 'percepción de IVA', percepcionIibb: 'percepción de IIBB', impuestosInternos: 'impuestos internos',
+  otros: 'otros impuestos', monto: 'total', notas: 'notas', condicionVenta: 'condición de venta',
+};
+const campoDeFactura = (campo: string) => NOMBRE_DEL_CAMPO[campo] ?? 'otro dato';
 import { FrenoDePin, frenoDePin, registrarPinErrado } from '../comun/freno-pin';
 import { ordenDeCompraPDF, remitoRecepcionPDF, ordenDePagoPDF } from '../comun/documentos';
 import { enLotes } from '../comun/lotes';
@@ -1450,7 +1459,12 @@ export class ComprasService {
     const titulo = tipo === 'anular' ? `Pide anular la factura ${f.numero} (${prov})`
       : tipo === 'renglones' ? `Pide corregir renglones de la factura ${f.numero} (${prov})`
       : `Pide cambiar la factura ${f.numero} (${prov})`;
-    const detalle = `${quien?.nombre ?? 'Un usuario'}: ${motivo}${tipo === 'editar' ? ` · campos: ${Object.keys(cambios).join(', ')}` : tipo === 'renglones' ? ` · ${(cambios as any).renglones.length} renglón(es)` : ''}. Se aprueba desde Facturas de compra → Cambios pendientes.`;
+    const detalle = [
+      `Lo pide ${quien?.nombre ?? 'un usuario'}.`,
+      `Motivo: ${motivo}`,
+      tipo === 'editar' ? `Cambia: ${Object.keys(cambios).map(campoDeFactura).join(', ')}.` : tipo === 'renglones' ? `Cambia ${cuantos((cambios as any).renglones.length, 'renglón', 'renglones')}.` : null,
+      'Se aprueba en Facturas de compra → Cambios pendientes.',
+    ].filter(Boolean).join('\n');
     for (const d of (duenos ?? []) as any[]) {
       await this.db.from('alertas_internas').insert({ para_usuario: d.id, tipo: 'cambio_factura', titulo, detalle, referencia: { facturaId, solicitudId: id } }).then(() => null, () => null);
     }

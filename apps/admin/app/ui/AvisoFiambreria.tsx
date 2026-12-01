@@ -6,7 +6,7 @@ import { cantidadLegible, haceCuanto } from '../lib/pedidos';
 import { esRutaDeAcceso, llevaFlotantes } from '../lib/rutas';
 import { alCambiarAudio, audioActivo, prepararAudio } from '../lib/alarma-pedido';
 import { useAlarmaHastaQueSeAtienda } from '../lib/usar-alarma';
-import { Boton, FOCO, IconoCerrar, unir } from './kit';
+import { Boton, FOCO, IconoCerrar, TextoClaro, unir } from './kit';
 import { pesos } from '../lib/formato';
 import { FaltaEnGondola, cantidadDe, traerParecidos, type Reemplazo } from './FaltaEnGondola';
 
@@ -256,7 +256,7 @@ export function AvisoFiambreria() {
             {primero.otros > 0 && (
               <p className="text-xs text-tinta/60">{primero.otros === 1 ? 'El pedido trae 1 producto más' : `El pedido trae ${primero.otros} productos más`}: lo arma la caja.</p>
             )}
-            {primero.notas && <p className="break-words rounded-xl bg-crema-claro px-3 py-2 text-sm text-tinta">{primero.notas}</p>}
+            <TextoClaro texto={primero.notas} className="rounded-xl bg-crema-claro px-3 py-2 text-sm text-tinta" />
           </div>
 
           <div className="flex shrink-0 items-center gap-2 border-t border-black/[0.06] px-4 py-3">

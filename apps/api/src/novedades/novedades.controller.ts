@@ -2,6 +2,7 @@ import { BadRequestException, Body, Controller, Get, Inject, Param, Post, Req } 
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE } from '../supabase.provider';
 import { Roles } from '../auth/decorators';
+import { alertasParaMostrar } from './alerta-para-mostrar';
 
 // Novedades del sistema: cada actualización deja escrito qué cambió, y el
 // panel se lo muestra a cada persona una sola vez, con el botón para recargar.
@@ -37,7 +38,13 @@ export class NovedadesController {
     q = esJefe ? q.or(`para_usuario.eq.${req.usuario.sub},para_usuario.is.null`) : q.eq('para_usuario', req.usuario.sub);
     const { data, error } = await q;
     if (error) throw new BadRequestException(error.message);
-    return data ?? [];
+    // ya ordenados, y el archivo del cliente firmado ahora: el enlace guardado vencía a la hora (1/12/2026)
+    return Promise.all((await alertasParaMostrar(this.db, (data ?? []) as any[])).map(async ({ adjunto, ...a }) => {
+      const firma: any = adjunto
+        ? await this.db.storage.from('bot-adjuntos').createSignedUrl(adjunto, 3600).catch(() => null)
+        : null;
+      return { ...a, detalle: undefined, archivoUrl: firma?.data?.signedUrl ?? null };
+    }));
   }
 
   // Lo que ya se atendió (últimas 48 h) y quién lo cerró (6/10/2026): con la
@@ -54,7 +61,8 @@ export class NovedadesController {
     if (error) throw new BadRequestException(error.message);
     const nombres = new Map(((usuarios ?? []) as any[]).map((u) => [String(u.id), String(u.nombre ?? '')]));
     // las archivadas en una limpieza no las cerró nadie: no se muestran como atendidas
-    return ((data ?? []) as any[]).filter((a) => a.leida_por).map((a) => ({ ...a, leidaPorNombre: nombres.get(String(a.leida_por)) ?? 'alguien del equipo' }));
+    const atendidas = await alertasParaMostrar(this.db, ((data ?? []) as any[]).filter((a) => a.leida_por));
+    return atendidas.map(({ adjunto: _adjunto, ...a }) => ({ ...a, detalle: undefined, leidaPorNombre: nombres.get(String(a.leida_por)) ?? 'alguien del equipo' }));
   }
 
   // Avisarle a UNA persona que se arregló algo. La novedad del panel la ve todo

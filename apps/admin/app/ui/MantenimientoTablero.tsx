@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Aviso, Boton, Cargando, FOCO, ROTULO, Tarjeta, unir, useConfirmar, Vacio } from './kit';
+import { Aviso, Boton, Cargando, FOCO, ROTULO, Tarjeta, TextoClaro, unir, useConfirmar, Vacio } from './kit';
 
 // MANTENIMIENTO (Leandro, 9/11/2026: «6 horas de programación de mantenimiento
 // mensuales… qué hicimos, sobre qué trabajamos, qué se mejoró, si fueron
@@ -449,8 +449,8 @@ function Item({ t, abierto, abrir }: { t: Trabajo; abierto: boolean; abrir: () =
           <span className="ml-auto text-tinta/60">{horaDe(t.publicado_en)} · {horas(t.minutos)}</span>
         </span>
         <span className="mt-2 block text-base font-semibold text-tinta">{t.titulo}</span>
-        <span className="mt-0.5 block text-sm text-tinta/70">{t.que_se_hizo}</span>
-        {t.para_que && <span className="mt-1 block text-sm text-tinta/70">Para qué: {t.para_que}</span>}
+        <TextoClaro texto={t.que_se_hizo} className="mt-0.5 text-sm text-tinta/70" />
+        <TextoClaro rotulo="Para qué" texto={t.para_que} className="mt-1 text-sm text-tinta/70" />
         {t.pidio && (
           <span className="mt-3 flex flex-wrap items-baseline gap-x-2 rounded-xl bg-crema-claro px-3 py-2 text-sm">
             <span className="font-semibold text-tinta">
@@ -533,7 +533,7 @@ function Cotizaciones({ lista, cambio }: { lista: Cotizacion[]; cambio: (c: Part
                 <div className="min-w-0 flex-1">
                   <span className={unir('inline-block rounded-full px-2 py-0.5 text-xs font-semibold', e.clase)}>{e.texto}</span>
                   <p className="mt-2 font-semibold text-tinta">{c.titulo}</p>
-                  {c.detalle && <p className="mt-0.5 text-sm text-tinta/70">{c.detalle}</p>}
+                  <TextoClaro texto={c.detalle} className="mt-0.5 text-sm text-tinta/70" />
                   {c.estado !== 'pendiente' && (
                     <p className="mt-1 text-xs text-tinta/60">
                       {c.estado === 'aprobada' ? 'Aprobó' : 'Rechazó'} {c.firmante?.nombre ?? 'el dueño'}

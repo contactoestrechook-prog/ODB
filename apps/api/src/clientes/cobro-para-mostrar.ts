@@ -1,5 +1,5 @@
 import { rutaDeAdjunto } from '../bot/consultas-caja';
-import { enOraciones } from '../bot/pago-recibido';
+import { enOraciones, textoSinRuido } from '../comun/texto-claro';
 
 // UN COBRO, LISTO PARA LEER (Leandro, 30/11/2026: «súper desprolijo todo el texto, escrito
 // todo junto, no se entiende»). Los cobros que venían de WhatsApp guardaban todo en la nota:
@@ -51,7 +51,7 @@ export function cobroParaMostrar(c: CobroGuardado): CobroParaMostrar {
     porWhatsapp,
     de: c.datos?.de?.trim() || null,
     telefono: c.datos?.telefono?.trim() || null,
-    detalle: enOraciones(vieja ? vieja[1] : nota),
+    detalle: enOraciones(textoSinRuido(vieja ? vieja[1] : nota)),
     concepto: porWhatsapp || !nota ? 'Pago a cuenta' : nota,
     comprobante,
   };

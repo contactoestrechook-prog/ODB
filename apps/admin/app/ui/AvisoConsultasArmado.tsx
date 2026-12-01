@@ -7,7 +7,7 @@ import { esDeMiSucursal } from '../lib/aviso-caja';
 import { esRutaDeAcceso, llevaFlotantes } from '../lib/rutas';
 import { useAlarmaHastaQueSeAtienda } from '../lib/usar-alarma';
 import { mandarMensaje, marcarVistos } from './CharlaPedido';
-import { Boton, Entrada, FOCO, unir } from './kit';
+import { Boton, Entrada, FOCO, TextoClaro, unir } from './kit';
 import { nombrePropio, type MensajePedido } from './salon/comun';
 
 // LO QUE QUIEN ARMA LE DICE A LA CAJA (Juan Pablo, 20/11/2026: «si tienen que
@@ -136,7 +136,7 @@ export function AvisoConsultasArmado({ sucursalId, miId }: { sucursalId?: string
               <div className="space-y-1 px-4 py-3">
                 <p className="importe text-base font-bold text-tinta">{c.codigo}</p>
                 <p className="text-sm text-tinta"><b className="font-semibold">{primerNombre(c.devuelto?.porNombre) || 'Quien lo armaba'}</b> no lo puede armar{c.cliente ? <span className="text-tinta/70"> · pedido de {c.cliente}</span> : null}</p>
-                {c.devuelto?.motivo && <p className="rounded-xl bg-crema-hondo px-3 py-2 text-sm text-tinta">«{c.devuelto.motivo}»</p>}
+                <TextoClaro texto={c.devuelto?.motivo && `«${c.devuelto.motivo}»`} className="rounded-xl bg-crema-hondo px-3 py-2 text-sm text-tinta" />
                 <p className="text-xs text-tinta/60">Quedó sin quién lo arme. Lo que ya cargó sigue en el carro.</p>
               </div>
               <div className="flex items-center gap-2 border-t border-black/[0.06] px-4 py-2.5">

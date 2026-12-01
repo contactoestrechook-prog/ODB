@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Boton } from './kit';
+import { Boton, TextoClaro } from './kit';
 import { FOCO, unir } from './kit/clases';
 import { Dictado } from './Dictado';
 
@@ -367,7 +367,7 @@ export function AsistenteFactura({ lecturaId, proveedorId, proveedorNombre, comp
             )}
             {mensajes.map((m, k) => (
               <div key={k} className={unir('max-w-[92%] rounded-2xl px-3 py-2 text-sm', m.rol === 'usuario' ? 'ml-auto bg-tinta text-white' : 'bg-info-suave text-tinta')}>
-                <p className="whitespace-pre-wrap break-words">{m.texto}</p>
+                {m.rol === 'usuario' ? <p className="whitespace-pre-wrap break-words">{m.texto}</p> : <TextoClaro texto={m.texto} />}
                 {m.cambios?.length ? (
                   <ul className="mt-1.5 space-y-0.5 text-xs text-info">{m.cambios.map((c, j) => <li key={j}>{c}</li>)}</ul>
                 ) : null}
@@ -386,7 +386,7 @@ export function AsistenteFactura({ lecturaId, proveedorId, proveedorNombre, comp
           {aprendida && (
             <div className="rounded-xl bg-info-suave p-3 text-sm text-tinta">
               <p className="font-semibold text-info">Aprendido para las próximas facturas de {proveedorNombre ?? 'este proveedor'}</p>
-              <p className="mt-1">{aprendida.regla}</p>
+              <TextoClaro texto={aprendida.regla} className="mt-1" />
               <div className="mt-2">
                 <Boton tamano="chico" variante="secundario" onClick={async () => { const id = aprendida.id; setAprendida(null); await quitarRegla(id); }}>No, no la guardes</Boton>
               </div>
@@ -455,7 +455,7 @@ export function AsistenteFactura({ lecturaId, proveedorId, proveedorNombre, comp
               <span className={unir('font-semibold', c.quien === 'IA' || c.quien === 'Memoria' ? 'text-info' : 'text-tinta')}>{c.quien}</span>
               <div className="min-w-0">
                 <p className="break-words text-tinta">{describirCambio(c)}</p>
-                {c.motivo && <p className="break-words text-xs text-tinta/70">{c.motivo}</p>}
+                <TextoClaro texto={c.motivo} className="text-xs text-tinta/70" />
                 <p className="text-xs text-tinta/60">{new Date(c.cuando).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}{c.deshecho ? ' · deshecho' : ''}</p>
               </div>
               {!c.deshecho && <Boton tamano="chico" variante="secundario" onClick={() => onDeshacer(c)}>Deshacer</Boton>}
@@ -471,7 +471,7 @@ export function AsistenteFactura({ lecturaId, proveedorId, proveedorNombre, comp
           {reglas.map((r) => (
             <div key={r.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-xl bg-crema-claro px-3 py-2 text-sm">
               <div className="min-w-0">
-                <p className="break-words text-tinta">{r.regla}</p>
+                <TextoClaro texto={r.regla} className="text-tinta" />
                 <p className="text-xs text-tinta/60">{r.autor ?? 'Alguien del equipo'} · {new Date(r.creadaEn).toLocaleDateString('es-AR')}</p>
               </div>
               <Boton tamano="chico" variante="fantasma" onClick={() => quitarRegla(r.id)}>Quitar</Boton>

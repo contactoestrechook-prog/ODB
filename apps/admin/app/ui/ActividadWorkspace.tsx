@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Aviso, Boton, Cargando, Chips, FOCO, ROTULO, Selector, Tarjeta, unir, Vacio } from './kit';
+import { Aviso, Boton, Cargando, Chips, FOCO, ROTULO, Selector, Tarjeta, TextoClaro, unir, Vacio } from './kit';
 
 // QUIÉN HIZO QUÉ (Leandro, 6/10/2026: "en dónde nos quedan los datos de quién
 // hizo cada cosa"). Todo lo que tiene autor en el sistema, en una sola lista:
@@ -152,7 +152,7 @@ export function ActividadWorkspace() {
                       </p>
                       <p className="mt-0.5 min-w-0 break-words text-xs text-tinta/60">
                         {f.area}
-                        {f.detalle && <> · {f.detalle.replace(/\$-/g, '-$')}</>}
+                        <TextoClaro texto={f.detalle?.replace(/\$-/g, '-$')} />
                       </p>
                     </div>
                     {f.link && (

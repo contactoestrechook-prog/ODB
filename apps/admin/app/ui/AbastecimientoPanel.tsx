@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { BotonMicrofono } from './BotonMicrofono';
 import { NotaDePedido, type Armada, type EstadoNota, type Propuesta } from './NotaDePedido';
 import { PuestaAlDia } from './PuestaAlDia';
-import { Aviso, Boton, BotonLink, CLASES_ENTRADA, Cargando, Chips, Entrada, Etiqueta, FOCO, PlacaRoja, Tarjeta, TarjetaCabecera, Vacio, unir, type DetallePlaca } from './kit';
+import { Aviso, Boton, BotonLink, Cargando, Chips, CLASES_ENTRADA, type DetallePlaca, Entrada, Etiqueta, FOCO, PlacaRoja, Tarjeta, TarjetaCabecera, TextoClaro, unir, Vacio } from './kit';
 import { fecha as fechaFmt, numero } from '../lib/formato';
 import { filtrarPorBusqueda } from '../lib/busqueda';
 
@@ -434,7 +434,7 @@ export function AbastecimientoPanel({ esDueno = false }: { esDueno?: boolean }) 
           {mensajes.map((m, i) => (
             <div key={i} className={`flex flex-col ${m.rol === 'usuario' ? 'items-end' : 'items-start'}`}>
               <div className={`max-w-[85%] min-w-0 whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${m.rol === 'usuario' ? 'bg-tinta text-crema' : 'bg-crema text-tinta'}`}>
-                {m.texto}
+                {m.rol === 'usuario' ? m.texto : <TextoClaro texto={m.texto} />}
                 {m.ordenes && (
                   <a href="/aprobaciones" className={unir('mt-2 block rounded-sm text-xs font-semibold text-marca-hondo underline', FOCO)}>
                     {m.ordenes.length === 1 ? `Orden #${m.ordenes[0]}` : `Órdenes #${m.ordenes.join(', #')}`} creada{m.ordenes.length > 1 ? 's' : ''}: ver en Aprobaciones

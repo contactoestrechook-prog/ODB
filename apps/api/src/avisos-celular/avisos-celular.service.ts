@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { SupabaseClient } from '@supabase/supabase-js';
 import webpush from 'web-push';
 import { SUPABASE } from '../supabase.provider';
+import { alertasParaMostrar } from '../novedades/alerta-para-mostrar';
 import { AlertaCampanita, Aviso, avisoDe, resumenDeNoche } from './aviso-celular';
 
 // AVISOS AL CELULAR (6/11/2026, Leandro: «que les lleguen a los celulares, como
@@ -89,6 +90,11 @@ export class AvisosCelularService {
     return { enviados, aparatos: subs.length };
   }
 
+  /** Los avisos como se leen en la campanita: con el nombre, sin números internos, enlaces ni errores (1/12/2026). */
+  private async ordenadas(alertas: AlertaCampanita[]): Promise<AlertaCampanita[]> {
+    return (await alertasParaMostrar(this.db, alertas)).map((a) => ({ ...a, detalle: a.renglones.join(' ') }));
+  }
+
   /** Un aviso nuevo de la campanita (lo pide la base apenas se guarda). Sale una sola vez. */
   async enviarAlerta(alertaId: string) {
     const cfg = await this.config();
@@ -101,7 +107,7 @@ export class AvisosCelularService {
     const { data: marcada } = await this.db.from('alertas_internas').update({ celular_en: new Date().toISOString() })
       .eq('id', a.id).is('celular_en', null).select('id');
     if (!marcada?.length) return { salteado: 'ya salió' };
-    return this.enviarAvisos(await this.destinatarios(a.para_usuario), avisoDe(a as AlertaCampanita));
+    return this.enviarAvisos(await this.destinatarios(a.para_usuario), avisoDe((await this.ordenadas([a as AlertaCampanita]))[0]));
   }
 
   /** A las 8: lo importante que llegó entre las 22 y las 8 (y nadie cerró), en un solo aviso por persona. */
@@ -122,7 +128,7 @@ export class AvisosCelularService {
     if (!alertas?.length) return { personas: 0 };
     const jefes = await this.destinatarios(null);
     const porPersona = new Map<string, AlertaCampanita[]>();
-    for (const a of alertas as AlertaCampanita[]) {
+    for (const a of await this.ordenadas(alertas as AlertaCampanita[])) {
       for (const uid of a.para_usuario ? [a.para_usuario] : jefes) {
         if (conAparato.has(uid)) porPersona.set(uid, [...(porPersona.get(uid) ?? []), a]);
       }

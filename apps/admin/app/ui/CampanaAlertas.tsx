@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { FOCO, unir } from './kit';
+import { FOCO, TextoClaro, unir, useConfirmar } from './kit';
 import { estadoAvisos, renovarAvisos } from '../lib/avisos-celular';
 
 // La campanita: avisos internos que el sistema le deja a cada persona (pagos,
@@ -15,7 +15,12 @@ import { estadoAvisos, renovarAvisos } from '../lib/avisos-celular';
 //   pedido tomado, el WhatsApp que finalmente llegó).
 // - Si la API no contesta lo dice, en vez de mostrar "Nada pendiente".
 // - Íconos de línea por tipo en lugar de emojis (regla del kit).
-type Alerta = { id: string; tipo: string; titulo: string; detalle: string | null; referencia: any; creada_en: string; leida_en?: string; leidaPorNombre?: string };
+//
+// 1/12/2026 (Leandro: «no quiero más cosas así en todo el sistema»): el título y el texto llegan
+// ya ordenados de la API (novedades/alerta-para-mostrar.ts): con el nombre de quien escribió, en
+// renglones y sin enlaces, números internos ni errores de programa. El texto se cortaba a los 4
+// renglones y no se podía leer el resto: ahora tiene «Ver todo», y el archivo, su botón.
+type Alerta = { id: string; tipo: string; titulo: string; renglones?: string[]; archivoUrl?: string | null; urgente?: boolean; referencia: any; creada_en: string; leida_en?: string; leidaPorNombre?: string };
 
 // un trazo por familia de aviso (24×24)
 const TRAZOS: Record<string, string> = {
@@ -39,8 +44,8 @@ const FAMILIA: Record<string, string> = {
 };
 const URGENTES = new Set(['bot_caido', 'whatsapp_caido', 'oc_no_salio', 'pedido_sin_tomar', 'pedido_sin_aviso']);
 
-function IconoAviso({ tipo }: { tipo: string }) {
-  const urgente = URGENTES.has(tipo);
+function IconoAviso({ tipo, urgente: marcado = false }: { tipo: string; urgente?: boolean }) {
+  const urgente = marcado || URGENTES.has(tipo);
   return (
     <span aria-hidden="true" className={unir('flex size-8 shrink-0 items-center justify-center rounded-full', urgente ? 'bg-marca-suave text-marca-hondo' : 'bg-crema-claro text-tinta/70')}>
       <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -138,13 +143,14 @@ export function CampanaAlertas({ donde = 'lateral', esDuenio = true, avisosCelul
 
   // "Borrar todos" (28/10/2026): cierra todo lo pendiente de una vez, como tocar
   // "Listo" en cada uno (queda en Atendidos con tu nombre)
+  const { confirmar, avisar, dialogo } = useConfirmar();
   const [borrando, setBorrando] = useState(false);
   async function borrarTodos() {
-    if (!window.confirm('¿Borrar todos los avisos por atender? Van a quedar en Atendidos con tu nombre.')) return;
+    if (!(await confirmar({ titulo: '¿Borrar todos los avisos?', texto: 'Van a quedar en Atendidos, con tu nombre.', textoConfirmar: 'Borrar todos' }))) return;
     setBorrando(true);
     const r = await fetch('/api/novedades', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ que: 'alertas-todas' }) }).catch(() => null);
     setBorrando(false);
-    if (!r?.ok) { window.alert('No pude borrar los avisos. Probá de nuevo.'); return; }
+    if (!r?.ok) { await avisar({ titulo: 'No pude borrar los avisos', texto: 'Probá de nuevo.' }); return; }
     setAlertas([]);
     setAtendidas(null);
     cargar();
@@ -153,6 +159,7 @@ export function CampanaAlertas({ donde = 'lateral', esDuenio = true, avisosCelul
   const cuenta = alertas.length;
   return (
     <div className="relative">
+      {dialogo}
       <button
         type="button"
         onClick={() => setAbierta((v) => !v)}
@@ -222,19 +229,22 @@ export function CampanaAlertas({ donde = 'lateral', esDuenio = true, avisosCelul
                 {!sinRespuesta && cuenta === 0 && <p className="px-4 py-8 text-center text-sm text-tinta/60">Nada por atender.</p>}
                 {alertas.map((a) => (
                   <div key={a.id} className="flex items-start gap-3 border-b border-black/[0.06] px-4 py-3 last:border-0">
-                    <IconoAviso tipo={a.tipo} />
+                    <IconoAviso tipo={a.tipo} urgente={a.urgente} />
                     <div className="min-w-0 flex-1">
                       <p className="break-words text-sm font-semibold leading-snug">{a.titulo}</p>
                       {/* con más de un número de WhatsApp, a cuál escribió el cliente (6/10/2026) */}
                       {a.referencia?.lineaNombre && (
-                        <span className="mt-0.5 inline-block rounded-full bg-info-suave px-2 py-0.5 text-[11px] font-semibold text-info">{String(a.referencia.lineaNombre)}</span>
+                        <span className="mt-0.5 inline-block rounded-full bg-info-suave px-2 py-0.5 text-xs font-semibold text-info">{String(a.referencia.lineaNombre)}</span>
                       )}
-                      {a.detalle && <p className="mt-0.5 line-clamp-4 whitespace-pre-wrap break-words text-xs text-tinta/70">{a.detalle}</p>}
+                      <TextoClaro renglones={a.renglones} max={3} className="mt-1.5 text-sm leading-snug text-tinta/70" />
                       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
                         <span className="text-tinta/60">{hace(a.creada_en)}</span>
                         {/* la charla la abre solo el dueño (RESPONDE): a los demás los mandaba a Inicio */}
                         {a.referencia?.telefono && esDuenio && (
                           <a href="/whatsapp" className={unir('font-semibold text-marca underline-offset-2 hover:underline', FOCO)}>Abrir la charla</a>
+                        )}
+                        {a.archivoUrl && (
+                          <a href={a.archivoUrl} target="_blank" rel="noreferrer" className={unir('font-semibold text-marca underline-offset-2 hover:underline', FOCO)}>Ver archivo</a>
                         )}
                         {a.referencia?.link && (
                           <a href={String(a.referencia.link)} className={unir('font-semibold text-marca underline-offset-2 hover:underline', FOCO)}>{destino(String(a.referencia.link))}</a>
@@ -252,7 +262,7 @@ export function CampanaAlertas({ donde = 'lateral', esDuenio = true, avisosCelul
             ) : (
               atendidas.map((a) => (
                 <div key={a.id} className="flex items-start gap-3 border-b border-black/[0.06] px-4 py-3 last:border-0">
-                  <IconoAviso tipo={a.tipo} />
+                  <IconoAviso tipo={a.tipo} urgente={a.urgente} />
                   <div className="min-w-0 flex-1">
                     <p className="break-words text-sm leading-snug text-tinta/70">{a.titulo}</p>
                     <p className="mt-1 text-xs text-tinta/60">

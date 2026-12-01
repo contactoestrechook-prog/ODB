@@ -287,10 +287,15 @@ describe('AvisosPedidosService: el aviso sale a administración', () => {
     expect(ultimaActualizacion(db)).toMatchObject({ estado: 'omitido', motivo: expect.stringContaining('PICKUP-ABC') });
   });
 
-  it('un chat sin teléfono conocido: el aviso sin cargar dice el chat como lo muestra RESPONDE', () => {
-    const t = textoDeSinCargar({ telefono: '230566779732018', telefonoReal: null, nombre: 'Marta', nota: 'n', resumen: null, aviso: 'abc12345' });
-    expect(t).toMatch(/^PEDIDO CONFIRMADO SIN CARGAR · chat \+230566779732018 · #ABC123\n/);
+  // Leandro, 1/12/2026 («no quiero más cosas así en todo el sistema»): el número interno no se
+  // muestra si hay con qué nombrar a la persona; sin nombre, es lo único para encontrar la charla
+  it('un chat sin teléfono conocido: el aviso sin cargar lleva el nombre; sin nombre, el chat como lo muestra RESPONDE', () => {
+    const sinCargar = { telefono: '230566779732018', telefonoReal: null, nota: 'n', resumen: null, aviso: 'abc12345' };
+    const t = textoDeSinCargar({ ...sinCargar, nombre: 'Marta' });
+    expect(t).toMatch(/^PEDIDO CONFIRMADO SIN CARGAR · Marta · #ABC123\n/);
     expect(t).toMatch(/\nCliente: Marta\n/);
+    expect(t).not.toContain('230566779732018');
+    expect(textoDeSinCargar({ ...sinCargar, nombre: ' ' })).toMatch(/^PEDIDO CONFIRMADO SIN CARGAR · chat \+230566779732018 · #ABC123\n/);
   });
 
   it('el alta de un pedido que antes llegó como "sin cargar" lo aclara', () => {

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { numero } from '../../lib/formato';
-import { Aviso, Boton, Campo, Chips, Entrada, FOCO_ADENTRO, Selector, Tarjeta, unir } from '../kit';
+import { Aviso, Boton, Campo, Chips, Entrada, FOCO_ADENTRO, Selector, Tarjeta, TextoClaro, unir } from '../kit';
 import { api, nombrePropio, sucursalCorta, type ProductoStock, type Sucursal } from './comun';
 
 // PUERTA DE DEPÓSITO (rediseño del 17/11/2026). Lo que baja con remito se
@@ -235,7 +235,7 @@ function FilaIngreso({ i }: { i: Ingreso }) {
             </span>
           </li>
         ))}
-        {i.notas && <li className="pt-1 text-xs text-tinta/70">Nota: {i.notas}</li>}
+        {i.notas && <li className="pt-1 text-xs text-tinta/70"><TextoClaro rotulo="Nota" texto={i.notas} /></li>}
       </ul>
     </details>
   );

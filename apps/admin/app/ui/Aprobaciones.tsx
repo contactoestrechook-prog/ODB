@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Aviso, Boton, Cargando, Chips, Etiqueta, Monto, PlacaRoja, Tarjeta, useConfirmar } from './kit';
+import { Aviso, Boton, Cargando, Chips, Etiqueta, Monto, PlacaRoja, Tarjeta, TextoClaro, useConfirmar } from './kit';
 import { FOCO_ADENTRO, ROTULO, unir } from './kit/clases';
 import { fechaHora, numero, pesos } from '../lib/formato';
 
@@ -248,7 +248,7 @@ export function Aprobaciones({ puedeFirmar }: { puedeFirmar: boolean }) {
                 <p className="mt-1 text-sm text-tinta/60">
                   {abierta.pidio ? `Pidió ${abierta.pidio} · ` : ''}{fechaHora(abierta.cuando)}
                 </p>
-                <p className="mt-2 max-w-prose whitespace-pre-line break-words text-sm text-tinta/70">{abierta.detalle}</p>
+                <TextoClaro texto={abierta.detalle} className="mt-2 max-w-prose text-sm text-tinta/70" />
               </div>
               <div className="flex shrink-0 flex-col items-end gap-3">
                 {abierta.monto != null && <Monto valor={abierta.monto} className="text-3xl font-bold tracking-tight text-tinta" />}
@@ -321,7 +321,7 @@ export function Aprobaciones({ puedeFirmar }: { puedeFirmar: boolean }) {
                   recuadro={
                     <div className="space-y-2">
                       {it.dias >= 2 && <Etiqueta tono="error">esperando hace {it.dias} días</Etiqueta>}
-                      <p className="break-words text-tinta/70">{it.detalle}</p>
+                      <TextoClaro texto={it.detalle} className="text-tinta/70" />
                     </div>
                   }
                   acciones={firma}
@@ -338,11 +338,8 @@ export function Aprobaciones({ puedeFirmar }: { puedeFirmar: boolean }) {
                       {it.dias >= 2 && <Etiqueta tono="error">esperando hace {it.dias} días</Etiqueta>}
                     </div>
                     <p className="mt-2 break-words text-base font-semibold text-tinta sm:text-sm">{it.titulo}</p>
-                    <p className="mt-0.5 break-words text-xs text-tinta/60">
-                      {it.detalle}
-                      {it.pidio && ` · pidió ${it.pidio}`}
-                      {` · ${fechaHora(it.cuando)}`}
-                    </p>
+                    <p className="mt-0.5 break-words text-xs text-tinta/60">{it.pidio ? `Pidió ${it.pidio} · ` : ''}{fechaHora(it.cuando)}</p>
+                    <TextoClaro texto={it.detalle} max={5} className="mt-1.5 text-sm text-tinta/70" />
                     {PDF[it.tipo] && (
                       <a href={`/api/documento?tipo=${PDF[it.tipo]}&id=${it.id}`} target="_blank" rel="noreferrer"
                         className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-marca-hondo underline underline-offset-2 sm:min-h-0 sm:text-xs">

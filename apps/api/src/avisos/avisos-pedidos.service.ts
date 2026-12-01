@@ -5,6 +5,7 @@ import { SUPABASE } from '../supabase.provider';
 import { celularWhatsapp, enviarImagenWhatsapp, enviarTextoWhatsapp } from '../comun/whatsapp';
 import { cartelesPedido, nombreParaCartel } from '../comun/cartel-pedido-cuadrado';
 import { cuandoLegible } from '../comun/cuando';
+import { estadoDeSesion } from '../comun/texto-claro';
 import { hayWhatsapp, Lineas, sesionDeAvisos, wahaUrlDe } from '../comun/lineas';
 import {
   A_QUIEN_ARMA, CON_TEXTO_ARMADO, codigoDe, encabezado, esperaParaEscalar, esperaParaReintentar, esTelefonoDePrueba, idLargoDeMensaje, LLEGO,
@@ -590,8 +591,8 @@ export class AvisosPedidosService {
           // lo que decía el texto que no llegó no cuenta (el PEDIDO PAGADO no se omite por él)
           detalle: { ...((a as any).detalle ?? {}), dijo_pagado: false },
           ultimo_error: basta
-            ? 'WhatsApp marcó error de entrega (ack -1) repetidas veces: no se reenvía más; avisen por otro medio'
-            : 'WhatsApp marcó error de entrega (ack -1): se reenvía',
+            ? 'WhatsApp no lo pudo entregar varias veces: no se reenvía más. Avisen por otro medio.'
+            : 'WhatsApp no lo pudo entregar: se reenvía.',
           proximo_intento: basta ? 'infinity' : new Date(Date.now() + esperaParaReintentar(Number(a.intentos ?? 1))).toISOString(),
           // el escalamiento se rearma solo con el PRIMER error: no un WhatsApp a los dueños por cada reenvío
           ...(primera ? { pendiente_desde: ahora, escalado_en: null, escalar_intentos: 0, escalar_proximo: null } : {}),
@@ -618,17 +619,17 @@ export class AvisosPedidosService {
       // tiene la comanda en la mano y el pedido en el sistema (16/11/2026)
       if (A_QUIEN_ARMA.includes(a.tipo)) continue;
       if (a.tipo === 'pedido_nuevo' && ['cancelado', 'entregado'].includes(String(a.pedidos?.estado ?? ''))) continue;
-      const codigo = a.pedidos?.qr_retiro ? String(a.pedidos.qr_retiro) : a.detalle?.telefono ? `chat ${telefonoLegible(a.detalle.telefono) ?? a.detalle.telefono}` : String(a.id).slice(0, 8);
+      const codigo = a.pedidos?.qr_retiro ? String(a.pedidos.qr_retiro) : a.detalle?.telefono ? (telefonoLegible(a.detalle.telefono) ? `chat ${telefonoLegible(a.detalle.telefono)}` : 'un chat sin teléfono') : String(a.id).slice(0, 8);
       if (a.estado === 'pendiente') {
         // un PEDIDO PAGADO retenido a propósito (el alta que ya dice "pagado" está en camino) no es un problema
         if (a.tipo === 'pedido_pagado' && a.pedido_id && (await this.pagoSegunElAlta(a.pedido_id))) continue;
         // se está mandando ahora mismo (tomado hace menos de 2 minutos): todavía no es un problema
         if (a.tomado_hasta && new Date(a.tomado_hasta).getTime() - ahora > 3 * 60_000) continue;
         const min = Math.floor((ahora - new Date(a.pendiente_desde).getTime()) / 60_000);
-        if (min >= MINUTOS_SIN_SALIR) salida.push({ avisoId: a.id, pedidoId: a.pedido_id, tipo: a.tipo, codigo, problema: 'no_salio', minutos: min, motivo: a.ultimo_error ?? (this.estadoWhatsapp && this.estadoWhatsapp !== 'WORKING' ? `el WhatsApp de la casa está desconectado (${this.estadoWhatsapp})` : null) });
+        if (min >= MINUTOS_SIN_SALIR) salida.push({ avisoId: a.id, pedidoId: a.pedido_id, tipo: a.tipo, codigo, problema: 'no_salio', minutos: min, motivo: a.ultimo_error ?? (this.estadoWhatsapp && this.estadoWhatsapp !== 'WORKING' ? `La conexión del WhatsApp de la casa está ${estadoDeSesion(this.estadoWhatsapp)}.` : null) });
       } else if (a.enviado_en) {
         const min = Math.floor((ahora - new Date(a.enviado_en).getTime()) / 60_000);
-        if (min >= MINUTOS_SIN_LLEGAR) salida.push({ avisoId: a.id, pedidoId: a.pedido_id, tipo: a.tipo, codigo, problema: 'no_llego', minutos: min, motivo: a.ack === null ? 'WhatsApp todavía no confirma que llegó' : `el mensaje quedó con un solo tilde (ack ${a.ack}): el teléfono de administración puede estar apagado o sin conexión` });
+        if (min >= MINUTOS_SIN_LLEGAR) salida.push({ avisoId: a.id, pedidoId: a.pedido_id, tipo: a.tipo, codigo, problema: 'no_llego', minutos: min, motivo: a.ack === null ? 'WhatsApp todavía no confirma que llegó.' : 'El mensaje quedó con un solo tilde: el teléfono de administración puede estar apagado o sin conexión.' });
       }
     }
     return salida;
@@ -727,7 +728,11 @@ export class AvisosPedidosService {
     const titulo = p.problema === 'no_salio'
       ? `El aviso ${p.tipo === 'pedido_nuevo' ? 'del pedido' : 'de'} ${p.codigo} NO SALIÓ a administración`
       : `El aviso ${p.tipo === 'pedido_nuevo' ? 'del pedido' : 'de'} ${p.codigo} no le LLEGÓ a administración`;
-    const detalle = `${p.problema === 'no_salio' ? `Hace ${p.minutos} min que no sale` : `Salió hace ${p.minutos} min y WhatsApp no confirma que llegó`}${admin ? ` al ${telefonoLegible(admin)}` : ''}. ${p.motivo ?? ''} Avisen al local por otro medio.`.replace(/\s{2,}/g, ' ').trim();
+    // un renglón por dato (1/12/2026: iba todo junto, con «(ack 0)» y «(FAILED)»)
+    const detalle = [
+      `${p.problema === 'no_salio' ? `Hace ${p.minutos} min que no sale` : `Salió hace ${p.minutos} min y WhatsApp no confirma que llegó`}${admin ? ` al ${telefonoLegible(admin)}` : ''}.`,
+      p.motivo, 'Avisen al local por otro medio.',
+    ].filter(Boolean).join('\n');
     this.log.error(`${titulo}. ${detalle}`);
     const { data: duenos } = await this.db.from('usuarios').select('id, nombre, telefono').eq('rol', 'dueno').eq('activo', true);
     if (primeraVez) {

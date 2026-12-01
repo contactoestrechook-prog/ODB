@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useAlarmaHastaQueSeAtienda } from '../lib/usar-alarma';
+import { cuantos } from '../lib/texto-claro';
+import { TextoClaro } from './kit';
 
 // REGLA (Leandro, 3/10/2026): toda confirmación de pedido sale al teléfono de
 // administración. Si el aviso de un pedido no salió en 3 minutos, o salió y
@@ -70,14 +72,14 @@ export function AvisoPedidosSinAviso() {
                 El aviso {NOMBRE[p.tipo] ?? 'del pedido'} {p.codigo} {p.problema === 'no_salio' ? 'NO SALIÓ a administración' : 'no le llegó a administración'}
               </span>{' '}
               (hace {p.minutos} min). Avisen al local por otro medio.
-              {p.motivo ? <span className="block text-white/80">{p.motivo}</span> : null}
+              <TextoClaro texto={p.motivo} className="text-white/80" />
             </p>
             <button onClick={() => yaAvise(p.avisoId)} className="shrink-0 rounded-lg bg-white px-3 py-1.5 text-sm font-semibold text-marca hover:bg-white/90">
               Ya avisé al local
             </button>
           </div>
         ))}
-        {problemas.length > 3 && <p className="text-sm text-white/90">Y {problemas.length - 3} aviso(s) más.</p>}
+        {problemas.length > 3 && <p className="text-sm text-white/90">Y {cuantos(problemas.length - 3, 'aviso')} más.</p>}
         <Link href="/pedidos" className="self-start rounded-lg bg-white/15 px-3 py-1.5 text-sm font-semibold hover:bg-white/25">Ver pedidos</Link>
       </div>
     </div>

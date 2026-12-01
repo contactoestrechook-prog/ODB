@@ -17,6 +17,7 @@ import {
   useConfirmar,
 } from './kit';
 import { ChipLinea, deClientes, hayVarias, type LineaWhatsapp, TarjetasDeLineas, useLineasWhatsapp } from './LineasWhatsapp';
+import { cuantos } from '../lib/texto-claro';
 
 // Difusiones · O.D.B — campañas por listas y mensajes programados de la línea
 // de WhatsApp. Hasta el 1/10/2026 esta pantalla se llamaba "RESPONDE · WhatsApp"
@@ -167,7 +168,7 @@ function Difusiones({ puede, lineas }: { puede: boolean; lineas: LineaWhatsapp[]
   async function enviar() {
     if (!texto.trim() || !destinatarios.length || enviando) return;
     if (!(await confirmar({
-      titulo: `¿Enviar a ${destinatarios.length} contacto(s)?`,
+      titulo: `¿Enviar a ${cuantos(destinatarios.length, 'contacto')}?`,
       texto: 'Sale con pausa entre mensajes.',
       textoConfirmar: 'Enviar',
     }))) return;
@@ -240,7 +241,7 @@ function Difusiones({ puede, lineas }: { puede: boolean; lineas: LineaWhatsapp[]
                 solo sin difusiones previas (arma las tandas)
               </label>
               <span className="text-sm font-semibold text-tinta sm:ml-auto">
-                {destinatarios.length} destinatario(s){recortada ? ` · tanda de 300 (quedan ${filtrados.length - 300} para la próxima)` : ''}
+                {cuantos(destinatarios.length, 'destinatario')}{recortada ? ` · tanda de 300 (quedan ${filtrados.length - 300} para la próxima)` : ''}
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -278,7 +279,7 @@ function Difusiones({ puede, lineas }: { puede: boolean; lineas: LineaWhatsapp[]
               </div>
               <p className="mt-1 line-clamp-2 break-words text-sm text-tinta/70">{d.texto}</p>
               <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs text-tinta/60">{d.total} destinatario(s)</span>
+                <span className="text-xs text-tinta/60">{cuantos(d.total, 'destinatario')}</span>
                 <Boton variante="peligro" tamano="chico" onClick={() => cancelarDifusion(d.id)}>Cancelar</Boton>
               </div>
             </div>

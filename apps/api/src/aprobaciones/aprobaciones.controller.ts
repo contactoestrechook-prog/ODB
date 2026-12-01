@@ -2,6 +2,7 @@ import { cobroParaMostrar } from '../clientes/cobro-para-mostrar';
 import { BadRequestException, Body, Controller, Get, Inject, Param, Post, Req } from '@nestjs/common';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE } from '../supabase.provider';
+import { cuantos } from '../comun/texto-claro';
 import { Roles } from '../auth/decorators';
 import { ComprasService, ESTADO_OP_A_FIRMAR } from '../compras/compras.service';
 import { aprobarCobranza, rechazarCobranza } from '../clientes/cobranzas.circuito';
@@ -143,7 +144,7 @@ export class AprobacionesController {
       items.push({
         tipo: 'propuesta_costo', id: p.id,
         titulo: p.titulo || `Costos de ${p.proveedor?.razon_social ?? 'un proveedor'}`,
-        detalle: `${(p.items ?? []).length} producto(s) cambian de costo y de precio de venta`,
+        detalle: `${cuantos((p.items ?? []).length, 'producto cambia', 'productos cambian')} de costo y de precio de venta`,
         monto: null, pidio: p.autor?.nombre ?? null, cuando: p.creada_en, dias: this.dias(p.creada_en),
       });
     }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Boton, Etiqueta, FOCO, FOCO_ADENTRO, PlacaRoja, unir, type RenglonPlaca, type TonoEtiqueta } from './kit';
+import { Boton, Etiqueta, FOCO, FOCO_ADENTRO, PlacaRoja, type RenglonPlaca, TextoClaro, type TonoEtiqueta, unir } from './kit';
 import { pesos } from '../lib/formato';
 import { CambiarProveedor } from './CambiarProveedor';
 
@@ -271,7 +271,7 @@ export function NotaDePedido({
             {it.ritmoDia > 0 && <span className="tabular-nums">vende {ritmo(it.ritmoDia)} por día</span>}
             {it.enCamino > 0 && <span className="tabular-nums">{dec(it.enCamino)} en camino</span>}
           </span>
-          {it.motivo && <span className="mt-0.5 block text-xs italic">{it.motivo}</span>}
+          <TextoClaro texto={it.motivo} className="mt-0.5 text-xs" />
           {/* el proveedor de este producto, y pasarlo a otro en dos toques */}
           <CambiarProveedor
             producto={{ id: it.productoId, sku: it.sku, nombre: it.nombre }}
@@ -287,7 +287,7 @@ export function NotaDePedido({
             }}
           />
           {/* qué queda de lo mismo en el local, y lo que le sobra al otro */}
-          {it.necesidad && <span className="mt-1 block text-xs leading-snug text-tinta/80">{it.necesidad.explicacion}</span>}
+          <TextoClaro texto={it.necesidad?.explicacion} className="mt-1 text-xs leading-snug text-tinta/80" />
           {it.necesidad?.traspaso && (
             <span className="mt-0.5 block text-xs leading-snug text-tinta">
               En {it.necesidad.traspaso.desde} sobran {dec(it.necesidad.traspaso.sobra)}: se pueden traer <b>{dec(it.necesidad.traspaso.cantidad)}</b> sin comprar.{' '}

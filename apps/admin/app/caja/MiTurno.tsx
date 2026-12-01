@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Boton, Entrada, IconoCerrar, PlacaRoja, Selector, unir, FOCO, FOCO_ADENTRO, ROTULO } from '../ui/kit';
 import { hora, numero, pesos } from '../lib/formato';
 import { NotasTicket, type NotaTicket } from './NotasTicket';
+import { cuantos, enPalabras } from '../lib/texto-claro';
 
 // ============================================================
 // "MI TURNO" — la caja deja de ser ciega (2026-09-12)
@@ -310,7 +311,7 @@ export default function MiTurno({
             <p className="importe truncate text-4xl font-bold leading-tight">{pesos(resumen?.total ?? 0)}</p>
             <p className="text-sm text-white/70">
               {resumen?.tickets ?? 0} {resumen?.tickets === 1 ? 'ticket' : 'tickets'}
-              {resumen?.anuladas ? ` · ${resumen.anuladas} anulada(s)` : ''}
+              {resumen?.anuladas ? ` · ${cuantos(resumen.anuladas, 'anulada')}` : ''}
             </p>
           </div>
           <div className="min-w-0 rounded-2xl bg-white px-4 py-4 shadow-tarjeta sm:px-5">
@@ -393,7 +394,7 @@ export default function MiTurno({
                     <span className="block break-words font-semibold text-tinta">
                       #{v.ticket}
                       {v.cliente?.nombre ? ` · ${v.cliente.nombre}` : v.cliente?.dni ? ` · DNI ${v.cliente.dni}` : ''}
-                      {v.estado !== 'completada' && <span className="ml-2 inline-block whitespace-nowrap text-xs uppercase text-marca-hondo">{v.estado}</span>}
+                      {v.estado !== 'completada' && <span className="ml-2 inline-block whitespace-nowrap text-xs font-semibold text-marca-hondo">{enPalabras(v.estado)}</span>}
                       {v.notas ? <span className="ml-2 inline-block whitespace-nowrap rounded-full bg-tinta/[0.07] px-2 py-0.5 text-xs font-semibold text-tinta/70">{v.notas === 1 ? 'nota' : `${v.notas} notas`}</span> : null}
                     </span>
                     <span className="block min-w-0 break-words text-xs text-tinta/60">
@@ -500,7 +501,7 @@ export default function MiTurno({
                   <p className="text-xs font-semibold uppercase tracking-[0.08em] text-atencion">Cambios de medio de pago</p>
                   {detalle.cambiosPago.map((c, n) => (
                     <p key={n} className="mt-1 break-words text-xs text-atencion">
-                      {hora(c.creadoEn)} · {(c.antes ?? []).map((p: any) => p.medio).join('+')} → {(c.despues ?? []).map((p: any) => p.medio).join('+')}
+                      {hora(c.creadoEn)} · {(c.antes ?? []).map((p: any) => enPalabras(p.medio)).join(' + ')} → {(c.despues ?? []).map((p: any) => enPalabras(p.medio)).join(' + ')}
                       {c.autorizante ? ` · autorizó ${c.autorizante}` : ''}
                       {c.motivo ? ` · «${c.motivo}»` : ''}
                     </p>

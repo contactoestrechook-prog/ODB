@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react';
 import { BotonMicrofono } from './BotonMicrofono';
-import { Boton, Chip, Entrada, Etiqueta, FOCO, Girador, IconoCerrar, PlacaRoja, ROTULO, Selector, Tarjeta, unir } from './kit';
+import { Boton, Chip, Entrada, Etiqueta, FOCO, Girador, IconoCerrar, PlacaRoja, ROTULO, Selector, Tarjeta, TextoClaro, unir } from './kit';
 import { pesos } from '../lib/formato';
 import {
   ESTILOS, OCASIONES, SIN_FILTROS, TRAMOS_PRECIO,
@@ -867,8 +867,8 @@ function FilaVino({ v, local, sucursales, recomendado, abierto, enCliente, onAbr
       {abierto && (
         <div className="grid gap-4 border-t border-black/[0.06] px-4 py-4 sm:pl-11 lg:grid-cols-[minmax(0,1fr)_auto]">
           <div className="min-w-0 space-y-2 text-sm">
-            {recomendado?.porque && <p className="text-tinta"><span className="font-semibold">Por qué lo eligió: </span>{recomendado.porque}</p>}
-            {v.descripcion && <p className="text-tinta/80">{v.descripcion}</p>}
+            <TextoClaro rotulo="Por qué lo eligió" texto={recomendado?.porque} className="text-tinta" />
+            <TextoClaro texto={v.descripcion} className="text-tinta/80" />
             {v.maridaje && <p className="text-tinta/80"><span className="font-semibold text-tinta">Va con: </span>{v.maridaje}</p>}
             <dl className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-tinta/60">
               {sucursales.map((s) => (

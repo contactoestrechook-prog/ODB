@@ -6,6 +6,7 @@ import { BotonMicrofono } from './BotonMicrofono';
 import { AreaTexto, Aviso, Boton, Campo, Entrada, Etiqueta, IconoOk, Kpi, Monto, TablaResponsiva, Tarjeta, TarjetaCabecera, clasesBoton } from './kit';
 import { pesos } from '../lib/formato';
 import { coincideBusqueda } from '../lib/busqueda';
+import { cuantos } from '../lib/texto-claro';
 
 // íconos de línea propios de esta pantalla (en lugar de 📎 y 🎤)
 function IconoClip({ className = 'size-4' }: { className?: string }) {
@@ -248,7 +249,7 @@ export function ComparadorWorkspace({ comparacion, directorio, stats }: { compar
               <div className="col-span-2 min-w-0 sm:min-w-40 sm:flex-1">
                 <p className="break-words text-sm font-semibold text-tinta">{p.razon_social}</p>
                 <p className="mt-0.5 text-xs text-tinta/60">
-                  {p.productos} producto(s){masBaratoEn[p.razon_social] > 0 && <span className="text-ok"> · el más barato en {masBaratoEn[p.razon_social]}</span>}
+                  {cuantos(p.productos, 'producto')}{masBaratoEn[p.razon_social] > 0 && <span className="text-ok"> · el más barato en {masBaratoEn[p.razon_social]}</span>}
                 </p>
               </div>
               <Campo etiqueta="Condición de pago" id={`cp-${p.id}`} className="sm:w-44">

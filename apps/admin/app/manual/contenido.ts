@@ -80,6 +80,7 @@ const ESCRITAS: Seccion[] = [
         pasos: [
           'En la computadora está arriba del menú lateral; en el celular, en la barra negra de arriba, al lado del logo. El número rojo es la cantidad de avisos sin leer.',
           'Ahí llegan los avisos que el sistema deja para vos: un proveedor que escribió, un pago para revisar, un pedido que nadie tomó, un arreglo que se hizo en tu área.',
+          'Cada aviso dice quién escribió y va en renglones. Si es largo, «Ver todo» lo muestra entero; si el cliente mandó un archivo, se abre con «Ver archivo».',
           'Los avisos del WhatsApp de la casa (pagos, consultas, derivaciones) les llegan a los tres dueños. El primero que toca "Listo" lo cierra para todos y queda su nombre.',
           'La pestaña "Atendidos" muestra quién cerró cada aviso en las últimas 48 horas.',
           'Muchos avisos se cierran solos cuando el tema se resuelve: el cobro que se aprobó, el pedido que alguien tomó, el WhatsApp que finalmente llegó.',

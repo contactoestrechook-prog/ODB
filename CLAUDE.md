@@ -18,6 +18,29 @@ en todas las máquinas, sin excepción, con candado esta regla».
   Un aviso nuevo de pedido va en `AVISOS_DE_PEDIDO` de esa prueba. La regla la cambia
   Leandro: nunca se arregla una falla de ese candado aflojando la prueba.
 
+## REGLA CON CANDADO: nada de texto pegado ni datos internos en pantalla (1/12/2026)
+
+Leandro: «no quiero más cosas así en todo el sistema de ODB a nivel gráfico», por un cobro
+que se aprobó mal porque la pantalla no se entendía («súper desprolijo todo el texto, escrito
+todo junto»). Vale para pantallas, ventanas, campanita, avisos al celular, WhatsApp al equipo
+y papeles.
+
+- Primero qué es y qué hay que hacer; después los datos, cada uno con su rótulo; la nota
+  larga al final, una oración por renglón.
+- Nunca a la vista: enlaces crudos (el archivo va en un botón), números internos de
+  WhatsApp (14 cifras o `@lid`), códigos del sistema, errores técnicos, estados en inglés.
+  En un mensaje al equipo, el número interno va SOLO si no hay ni teléfono ni nombre.
+- Todo texto libre (lo que escribe el bot, la IA, el sistema o alguien) se muestra con
+  `<TextoClaro>` (kit). Un código, con `enPalabras()`; una cantidad, con `cuantos()` («3
+  ventas», nunca «venta(s)»). La regla es una sola: `apps/api/src/comun/texto-claro.ts` y su
+  copia `apps/admin/app/lib/texto-claro.ts`. Lo que escribió un cliente en una charla se ve
+  tal cual.
+- Al guardar, cada dato en su campo: nunca pegar varios en un solo texto. Un aviso nuevo va en
+  renglones (`\n`) y nombra a la persona con `nombreDeContacto()`.
+- El candado: `apps/api/src/comun/texto-claro-candado.spec.ts` y `texto-claro.spec.ts`;
+  `infra/servidor/publicar.sh` los corre antes de mandar nada. No se agrega una excepción
+  para que pase: la decide Leandro.
+
 ## Producción es el SERVIDOR PROPIO, no Railway (24/10/2026)
 
 ODB se mudó a un servidor propio. Lo que usa la gente es:

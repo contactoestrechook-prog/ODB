@@ -43,11 +43,11 @@ export async function avisarCargador(
     resultado === 'aprobada'
       ? {
           titulo: `Cobro aprobado: ${nombre} · ${pesos(c.monto)}`,
-          detalle: `El pago de ${pesos(c.monto)} ya se aplicó a la cuenta${extra.saldoNuevo != null ? `; saldo nuevo ${pesos(extra.saldoNuevo)}` : ''}.${respuesta ? ` Nota: ${respuesta}` : ''}`,
+          detalle: `El pago de ${pesos(c.monto)} ya se aplicó a la cuenta${extra.saldoNuevo != null ? `; saldo nuevo ${pesos(extra.saldoNuevo)}` : ''}.${respuesta ? `\nNota: ${respuesta}` : ''}`,
         }
       : {
           titulo: `Cobro rechazado: ${nombre}`,
-          detalle: `El pago de ${pesos(c.monto)} no se aplicó.${respuesta ? ` Motivo: ${respuesta}` : ''} Revisalo con el cliente.`,
+          detalle: `El pago de ${pesos(c.monto)} no se aplicó.${respuesta ? `\nMotivo: ${respuesta}` : ''}\nRevisalo con el cliente.`,
         };
   await db.from('alertas_internas').insert({
     para_usuario: c.cargada_por,

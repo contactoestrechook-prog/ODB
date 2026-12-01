@@ -1,8 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Boton, Chips, Entrada, Etiqueta, Tarjeta, Vacio, type TonoEtiqueta } from './kit';
+import { Boton, Chips, Entrada, Etiqueta, Tarjeta, TextoClaro, type TonoEtiqueta, Vacio } from './kit';
 import { fechaHora } from '../lib/formato';
+import { enPalabras } from '../lib/texto-claro';
 
 // La cola de "Esto está mal": lo que el equipo marcó desde las pantallas, con la
 // clasificación de la IA y el contexto adjunto. El dueño lo resuelve o descarta;
@@ -50,15 +51,15 @@ export function ReportesWorkspace({ puedeResolver }: { puedeResolver: boolean })
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-tinta/60">
               <Etiqueta tono={TONO_TIPO[it.tipo] ?? 'neutro'}>{TIPO[it.tipo] ?? it.tipo ?? '—'}</Etiqueta>
               <span className="min-w-0 break-words">{it.pantalla || 'Panel'}</span><span>·</span><span>{it.autor?.nombre ?? '?'}</span><span>·</span><span className="whitespace-nowrap">{fechaHora(it.creado_en)}</span>
-              <span className="ml-auto font-semibold uppercase tracking-wide">{it.estado}</span>
+              <span className="ml-auto font-semibold uppercase tracking-wide">{enPalabras(it.estado)}</span>
             </div>
-            <p className="mt-2 break-words text-sm text-tinta">«{it.mensaje}»</p>
-            {it.clasificacion?.resumen && <p className="mt-1 text-sm text-tinta/70"><b>IA:</b> {it.clasificacion.resumen}</p>}
+            <TextoClaro texto={`«${it.mensaje}»`} className="mt-2 text-sm text-tinta" />
+            <TextoClaro rotulo="Qué entendió la IA" texto={it.clasificacion?.resumen} className="mt-1 text-sm text-tinta/70" />
             {Array.isArray(it.clasificacion?.pasos) && it.clasificacion.pasos.length > 0 && (
               <ul className="mt-1 list-disc pl-5 text-xs text-tinta/70">{it.clasificacion.pasos.map((p: string, i: number) => <li key={i}>{p}</li>)}</ul>
             )}
-            {it.respuesta_ia && <p className="mt-1 text-xs text-tinta/60">Le respondió: {it.respuesta_ia}</p>}
-            {it.respuesta && <p className="mt-1 text-xs text-ok">Cierre: {it.respuesta}{it.resolvio?.nombre ? ` · ${it.resolvio.nombre}` : ''}</p>}
+            <TextoClaro rotulo="Le respondió" texto={it.respuesta_ia} className="mt-1 text-xs text-tinta/60" />
+            <TextoClaro rotulo={it.resolvio?.nombre ? `Lo cerró ${it.resolvio.nombre}` : 'Cierre'} texto={it.respuesta} className="mt-1 text-xs text-ok" />
             <details className="mt-2 text-xs text-tinta/60">
               <summary className="flex min-h-11 cursor-pointer items-center rounded-xl font-medium hover:text-tinta">Contexto adjunto</summary>
               <p className="mt-1 break-all">{it.url}</p>

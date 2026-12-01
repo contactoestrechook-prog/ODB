@@ -128,7 +128,7 @@ Respondé SOLO un JSON: {"tipo":"dato|sistema|duda","resumen":"una línea técni
   // Los de sistema son tarea del programador: campanita a los dueños + WhatsApp a Leandro.
   private async avisarSistema(id: string, mensaje: string, pantalla: string, quien: string, clasif: any) {
     const titulo = `"Esto está mal" en ${pantalla || 'el panel'}: ${clasif.resumen || mensaje.slice(0, 80)}`;
-    const detalle = `${quien} reportó: «${mensaje.slice(0, 300)}». ${clasif.pasos?.length ? 'Pasos: ' + clasif.pasos.join(' · ') : ''}`;
+    const detalle = [`${quien} reportó: «${mensaje.slice(0, 300)}»`, ...(clasif.pasos?.length ? ['Pasos:', ...clasif.pasos.map((x: string) => `• ${x}`)] : [])].join('\n');
     const { data: duenos } = await this.db.from('usuarios').select('id, nombre, telefono').eq('rol', 'dueno').eq('activo', true);
     for (const u of (duenos ?? []) as any[]) {
       await this.db.from('alertas_internas').insert({ para_usuario: u.id, tipo: 'reporte', titulo, detalle, referencia: { reporte_id: id, link: '/reportes' } });
@@ -163,7 +163,7 @@ Respondé SOLO un JSON: {"tipo":"dato|sistema|duda","resumen":"una línea técni
       await this.db.from('alertas_internas').insert({
         para_usuario: r.usuario_id, tipo: 'reporte',
         titulo: estado === 'resuelto' ? `Lo que reportaste en ${r.pantalla || 'el panel'} quedó arreglado` : `Tu reporte en ${r.pantalla || 'el panel'} no se va a cambiar`,
-        detalle: `«${String(r.mensaje).slice(0, 160)}» — ${respuesta?.trim() || (estado === 'resuelto' ? 'Ya está en el sistema.' : 'Sin cambios.')}`,
+        detalle: `Lo que contaste: «${String(r.mensaje).slice(0, 160)}»\n${respuesta?.trim() || (estado === 'resuelto' ? 'Ya está en el sistema.' : 'Sin cambios.')}`,
         referencia: { reporte_id: id },
       });
     }

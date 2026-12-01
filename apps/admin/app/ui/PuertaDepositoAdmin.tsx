@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Aviso, Boton, Campo, Entrada, Pestanas, Tarjeta, Vacio, useConfirmar } from './kit';
+import { Aviso, Boton, Campo, Entrada, Pestanas, Tarjeta, TextoClaro, useConfirmar, Vacio } from './kit';
 import { numero } from '../lib/formato';
 import { EstadoIngreso } from './SalonWorkspace';
 
@@ -109,7 +109,7 @@ function Confirmable({ i, onListo }: { i: Ingreso; onListo: () => void }) {
     <Tarjeta className="space-y-3">
       {dialogo}
       <Cabecera i={i} />
-      {i.notas && <p className="rounded-lg bg-crema-claro px-3 py-2 text-sm text-tinta"><b>Nota del salón:</b> {i.notas}</p>}
+      <TextoClaro rotulo="Nota del salón" texto={i.notas} className="rounded-xl bg-crema-claro px-3 py-2 text-sm text-tinta" />
       <ul className="divide-y divide-black/5">
         {i.items.map((it) => {
           const sku = it.producto?.sku ?? '';

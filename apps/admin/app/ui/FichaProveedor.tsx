@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AreaTexto, Aviso, BarraInferior, Boton, BotonLink, Campo, Cargando, Entrada, Etiqueta, Kpi, Selector, Tarjeta, TarjetaCabecera, TarjetaCuerpo, useConfirmar,
+  TextoClaro,
 } from './kit';
 import { cuit as cuitLegible, fecha, pesos } from '../lib/formato';
 import { ProductosDelProveedor } from './ProductosDelProveedor';
@@ -439,7 +440,8 @@ function Contactos({ id, contactos, onCambio, confirmar }: { id: string; contact
           <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 sm:px-5">
             <div className="min-w-0 text-sm">
               <p className="font-semibold text-tinta">{c.nombre} <span className="font-normal text-tinta/60">· {nombreDe(ROLES, c.rol)}</span></p>
-              <p className="text-tinta/70 [overflow-wrap:anywhere]">{[c.telefono, c.email].filter(Boolean).join(' · ')}{c.notas ? ` · ${c.notas}` : ''}</p>
+              <p className="text-tinta/70 [overflow-wrap:anywhere]">{[c.telefono, c.email].filter(Boolean).join(' · ')}</p>
+              <TextoClaro texto={c.notas} className="text-xs text-tinta/60" />
             </div>
             <div className="flex gap-1">
               <Boton variante="fantasma" tamano="chico" onClick={() => setEditando({ contactoId: c.id, nombre: c.nombre, rol: c.rol, telefono: c.telefono ?? '', email: c.email ?? '', notas: c.notas ?? '' })}>Editar</Boton>

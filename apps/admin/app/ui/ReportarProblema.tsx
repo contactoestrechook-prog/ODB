@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { Dictado } from './Dictado';
 import { llevaFlotantes } from '../lib/rutas';
-import { AreaTexto, Aviso, Boton, FOCO, Modal } from './kit';
+import { AreaTexto, Aviso, Boton, FOCO, Modal, TextoClaro } from './kit';
 
 // "Esto está mal": desde cualquier pantalla, la persona cuenta (escrito o
 // dictado) qué esperaba. El sistema adjunta solo la pantalla, la dirección y
@@ -88,7 +88,7 @@ export function ReportarProblema() {
         }
       >
         {resultado ? (
-          <p className="text-sm leading-relaxed text-tinta">{resultado.respuesta}</p>
+          <TextoClaro texto={resultado.respuesta} className="text-sm leading-relaxed text-tinta" />
         ) : (
           <div className="space-y-3">
             <p className="text-sm text-tinta/70">

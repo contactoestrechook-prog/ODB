@@ -4,8 +4,9 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CrearPromocion } from './CrearPromocion';
 import { TogglePromo } from './TogglePromo';
-import { Aviso, Boton, Cargando, Entrada, Etiqueta, Kpi, Pestanas, TablaResponsiva, Tarjeta, Vacio, type TonoEtiqueta } from './kit';
+import { Aviso, Boton, Cargando, Entrada, Etiqueta, Kpi, Pestanas, TablaResponsiva, Tarjeta, TextoClaro, type TonoEtiqueta, Vacio } from './kit';
 import { fecha, pesos } from '../lib/formato';
+import { enPalabras } from '../lib/texto-claro';
 
 type Opcion = { id: string; nombre: string };
 type Segmento = { segmento: string; etiqueta: string; clientes: number; ticketPromedio: number | null; ventasIdentificadas: number };
@@ -268,7 +269,7 @@ export function PromosWorkspace({
               clave: 'estado',
               titulo: 'Estado',
               alinear: 'derecha',
-              celda: (d) => <Etiqueta tono={ESTADO_TONO[d.estado] ?? 'neutro'}>{d.estado}</Etiqueta>,
+              celda: (d) => <Etiqueta tono={ESTADO_TONO[d.estado] ?? 'neutro'}>{enPalabras(d.estado)}</Etiqueta>,
             },
             {
               clave: 'acciones',
@@ -316,7 +317,7 @@ function PropuestaCard({ p, valorTxt, creada, onCrear }: { p: Propuesta; valorTx
           <Etiqueta>{SEG_LABEL[p.segmento] ?? p.segmento}</Etiqueta>
           {p.soloComunidad && <Etiqueta tono="info">Comunidad</Etiqueta>}
         </div>
-        <p className="mt-1 text-sm text-tinta/70">{p.motivo}</p>
+        <TextoClaro texto={p.motivo} className="mt-1 text-sm text-tinta/70" />
         <p className="mt-1 text-xs text-tinta/60">{valorTxt(p.tipo, p.valor)} · {objetivo} · {p.diasVigencia} días</p>
       </div>
       {creada ? (

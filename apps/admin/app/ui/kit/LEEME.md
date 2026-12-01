@@ -38,6 +38,9 @@ import { pesos, fecha } from '../lib/formato';
 | `<table>` suelta | `<TablaResponsiva>` |
 | `const pesos = …` propio | `pesos()` de `formato.ts` o `<Monto>` |
 | Emojis o glifos como ícono de botón (✕ ✓ ⚠ 🖨) | Un SVG de línea (ver `kit/iconos.tsx`) o solo texto |
+| `<p>{x.nota}</p>` (una nota, un motivo, un detalle, una respuesta de la IA) | `<TextoClaro texto={x.nota} />`: en renglones, sin enlaces, números internos ni errores (regla con candado, 1/12/2026) |
+| `{x.estado}` (`en_curso`) y `venta(s)` | `enPalabras(x.estado)` y `cuantos(n, 'venta')`, de `lib/texto-claro.ts` |
+| Cortar un texto que hay que leer (`line-clamp`) | `<TextoClaro max={3} />`, que trae «Ver todo» |
 
 La única excepción a la letra: la etiqueta térmica de `VerificadorPrecios.tsx` sigue en Arial (estilo en línea), y el ticket de Caja en monoespaciada.
 

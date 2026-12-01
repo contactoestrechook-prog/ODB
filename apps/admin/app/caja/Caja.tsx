@@ -9,6 +9,7 @@ import { coincideAproximado, terminosDeBusqueda } from '../lib/busqueda';
 import MiTurno from './MiTurno';
 import { NotasTicket, type NotaTicket } from './NotasTicket';
 import { cuentaDePedidos, EVENTO_CUENTA, type CuentaPedidos } from '../ui/AvisoPedidoNuevo';
+import { cuantos } from '../lib/texto-claro';
 
 type Producto = {
   imagenUrl: string | null;
@@ -2580,7 +2581,7 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
             />
             {cola.length > 0 && (
               <Aviso tono="atencion" className="mt-2">
-                Hay {cola.length} venta(s) sin enviar. El arqueo del sistema no las incluye hasta que se envíen.
+                {cuantos(cola.length, 'venta')} sin enviar. El arqueo del sistema no {cola.length === 1 ? 'la incluye hasta que se envíe' : 'las incluye hasta que se envíen'}.
               </Aviso>
             )}
           </>

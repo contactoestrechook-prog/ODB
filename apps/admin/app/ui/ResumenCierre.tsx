@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Aviso, Boton, Cargando, IconoOk, ROTULO, unir } from './kit';
+import { Aviso, Boton, Cargando, IconoOk, ROTULO, TextoClaro, unir } from './kit';
 import { fechaHora, pesos } from '../lib/formato';
+import { cuantos } from '../lib/texto-claro';
 
 // Planilla de cierre de una sesión de caja. Con la caja ABIERTA dice cómo va
 // (qué tendría que haber en el cajón); CERRADA, cómo terminó: ventas, cada
@@ -45,7 +46,7 @@ function imprimirPlanilla(d: ResumenCierreDatos) {
 <h2>${esc(d.sesion.caja ?? 'Caja')}${d.sesion.sucursal ? ' · ' + esc(d.sesion.sucursal) : ''}</h2>
 <p class="sub">${esc(d.sesion.cajero ?? '—')} · abierta ${fechaHora(d.sesion.abiertaEn)}${d.sesion.cerrada ? ' · cerrada ' + fechaHora(d.sesion.cerradaEn) : ''}</p>
 <table><tr><th>Ventas</th><th class="n">Total</th></tr>
-<tr><td>${d.ventas.cantidad} venta(s)${d.ventas.anuladas ? ' · ' + d.ventas.anuladas + ' anulada(s)' : ''}</td><td class="n">${pesos(d.ventas.total)}</td></tr></table>
+<tr><td>${cuantos(d.ventas.cantidad, 'venta')}${d.ventas.anuladas ? ' · ' + cuantos(d.ventas.anuladas, 'anulada') : ''}</td><td class="n">${pesos(d.ventas.total)}</td></tr></table>
 <table><tr><th>Cobrado por medio</th><th class="n">Cobros</th><th class="n">Monto</th></tr>
 ${d.medios.map((m) => `<tr><td>${esc(m.etiqueta)}</td><td class="n">${m.pagos}</td><td class="n">${pesos(m.monto)}</td></tr>`).join('')}
 <tr class="tot"><td>Total cobrado</td><td></td><td class="n">${pesos(d.cobrado)}</td></tr></table>
@@ -105,7 +106,7 @@ export function ResumenCierre({ sesionId, recargar = 0, imprimible = true }: { s
         <div className="text-right">
           <p className={ROTULO}>Ventas</p>
           <p className="importe text-2xl font-bold leading-tight">{pesos(d.ventas.total)}</p>
-          <p className="text-xs text-tinta/70">{d.ventas.cantidad} venta{d.ventas.cantidad === 1 ? '' : 's'}{d.ventas.anuladas ? ` · ${d.ventas.anuladas} anulada(s)` : ''}</p>
+          <p className="text-xs text-tinta/70">{d.ventas.cantidad} venta{d.ventas.cantidad === 1 ? '' : 's'}{d.ventas.anuladas ? ` · ${cuantos(d.ventas.anuladas, 'anulada')}` : ''}</p>
         </div>
       </div>
 
@@ -161,8 +162,8 @@ export function ResumenCierre({ sesionId, recargar = 0, imprimible = true }: { s
             {d.movimientos.map((m, i) => (
               <li key={i} className="flex items-baseline gap-3 border-t border-black/[0.06] px-3 py-2">
                 <div className="min-w-0 flex-1">
-                  <p className="break-words">{m.motivo}{m.usuario ? <span className="text-tinta/60"> · {m.usuario}</span> : null}</p>
-                  <p className="importe text-xs text-tinta/60">{fechaHora(m.creadoEn)}</p>
+                  <TextoClaro texto={m.motivo} />
+                  <p className="importe text-xs text-tinta/60">{m.usuario ? `${m.usuario}, ` : ''}{fechaHora(m.creadoEn)}</p>
                 </div>
                 <span className={'importe shrink-0 font-medium ' + (m.tipo === 'egreso' ? 'text-marca-hondo' : 'text-ok')}>{m.tipo === 'egreso' ? '−' : '+'}{pesos(m.monto)}</span>
               </li>

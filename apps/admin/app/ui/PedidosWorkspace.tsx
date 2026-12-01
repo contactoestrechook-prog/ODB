@@ -13,6 +13,7 @@ import { ModalDespachar } from './EnvioPartes';
 import {
   AreaTexto, Aviso, Boton, Cargando, Chips, Entrada, Etiqueta, FOCO, IconoCerrar, Modal, Pestanas, PlacaRoja, TablaResponsiva, Tarjeta, unir,
   useConfirmar, Vacio,
+  TextoClaro,
 } from './kit';
 import { conCodigo } from '../lib/codigo-producto';
 import { imprimirComanda } from '../lib/comanda';
@@ -843,13 +844,13 @@ function ModalWhatsApp({ cerrar, post }: { cerrar: () => void; post: (b: any) =>
                   };
                 })}
                 total={totalConPrecios != null ? { etiqueta: 'Total', valor: pesos(totalConPrecios) } : undefined}
-                recuadro={analisis.notas ? <p className="break-words text-tinta/70"><b className="font-semibold text-tinta">Nota:</b> {analisis.notas}</p> : undefined}
+                recuadro={analisis.notas ? <TextoClaro rotulo="Nota" texto={analisis.notas} className="text-tinta/70" /> : undefined}
               />
             ) : (
               <div className="space-y-2 rounded-xl border border-black/[0.06] bg-crema-claro p-3">
                 {analisis.nombre && <p className="text-sm text-tinta"><b className="font-semibold">Cliente:</b> {analisis.nombre}</p>}
                 <p className="text-xs text-tinta/60">0 productos reconocidos.</p>
-                {analisis.notas && <p className="text-sm text-tinta/70"><b className="font-semibold">Nota:</b> {analisis.notas}</p>}
+                <TextoClaro rotulo="Nota" texto={analisis.notas} className="text-sm text-tinta/70" />
               </div>
             )}
             {analisis.sinMatch?.length > 0 && <Aviso tono="atencion">No encontré en el catálogo: {analisis.sinMatch.join(', ')}</Aviso>}

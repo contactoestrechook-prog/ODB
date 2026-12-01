@@ -45,6 +45,7 @@ export { Vacio } from './Vacio';
 export { Cargando, Girador } from './Cargando';
 export { BarraInferior } from './BarraInferior';
 export { Monto } from './Monto';
+export { TextoClaro } from './TextoClaro';
 export { PlacaRoja } from './PlacaRoja';
 export type { RenglonPlaca, DetallePlaca } from './PlacaRoja';
 

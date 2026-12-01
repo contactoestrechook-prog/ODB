@@ -4,13 +4,18 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AreaTexto, Aviso, Boton, BotonLink, Campo, Cargando, Chip, Chips, Entrada, Etiqueta, FOCO, FOCO_ADENTRO, IconoAtencion, IconoFlechaAbajo, IconoOk,
   Kpi, Modal, Monto, ROTULO, Selector, Tarjeta, unir, type TonoEtiqueta,
+  TextoClaro,
 } from './kit';
 import { fecha, pesos } from '../lib/formato';
 import { conPuntos, montoEscrito, montoParaCampo, tieneCentavos } from '../lib/montos';
 import { CambiarProveedor, type ProveedorCorto } from './CambiarProveedor';
 import { VencimientoPlazo } from './VencimientoPlazo';
+import { cuantos, enPalabras } from '../lib/texto-claro';
 
 // clip de "tiene comprobante adjunto" (en lugar del 📎)
+// cómo se llama cada dato de la factura (igual que NOMBRE_DEL_CAMPO en compras.service.ts)
+const ETIQ: Record<string, string> = { numero: 'Número', letra: 'Letra', fechaEmision: 'Emisión', vencimiento: 'Vencimiento', empresa: 'Empresa', categoriaGasto: 'Categoría', neto: 'Neto', iva: 'IVA', percepcionIva: 'Perc. IVA', percepcionIibb: 'Perc. IIBB', impuestosInternos: 'Imp. internos', otros: 'Otros', monto: 'Total', notas: 'Notas', condicionVenta: 'Condición' };
+
 function IconoClip({ className = 'size-4' }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
@@ -409,7 +414,7 @@ function Conciliacion({ refrescar }: { refrescar: () => void }) {
             <span className="min-w-0">
               {cruce.coincide
                 ? 'Todo coincide: lo facturado es exactamente lo que entró'
-                : `${cruce.resumen.conDiferencia} renglón(es) con diferencia${cruce.sinMatch.length ? ` · ${cruce.sinMatch.length} renglón(es) de factura sin producto identificado` : ''}`}
+                : `${cuantos(cruce.resumen.conDiferencia, 'renglón', 'renglones')} con diferencia${cruce.sinMatch.length ? ` · ${cuantos(cruce.sinMatch.length, 'renglón', 'renglones')} de factura sin producto identificado` : ''}`}
             </span>
           </div>
           <div className="max-h-64 overflow-auto">
@@ -627,7 +632,10 @@ function DetalleFactura({ id, cerrar, refrescar, rol, pagaYAnula, proveedorFactu
             <Aviso tono="atencion" titulo={`Esta factura tiene ${misPendientes.length === 1 ? 'un pedido de cambio pendiente' : `${misPendientes.length} pedidos de cambio pendientes`} de aprobación`}>
               <div className="space-y-1">
                 {misPendientes.map((c: any) => (
-                  <p key={c.id} className="break-words">· {c.tipo === 'anular' ? 'Anulación' : c.tipo === 'renglones' ? `Corrección de ${(c.cambios?.renglones ?? []).length} renglón(es)` : `Cambio de ${Object.keys(c.cambios ?? {}).join(', ')}`} — {c.solicitante?.nombre ?? 'usuario'}: {c.motivo}</p>
+                  <div key={c.id}>
+                    <p className="break-words font-semibold">{c.tipo === 'anular' ? 'Anularla' : c.tipo === 'renglones' ? `Corregir ${cuantos((c.cambios?.renglones ?? []).length, 'renglón', 'renglones')}` : `Cambiar: ${Object.keys(c.cambios ?? {}).map((k) => (ETIQ[k] ?? 'otro dato').toLowerCase()).join(', ')}`}</p>
+                    <TextoClaro rotulo={`Lo pidió ${c.solicitante?.nombre ?? 'un usuario'}`} texto={c.motivo} />
+                  </div>
                 ))}
               </div>
             </Aviso>
@@ -675,7 +683,7 @@ function DetalleFactura({ id, cerrar, refrescar, rol, pagaYAnula, proveedorFactu
             {(d.pagos ?? []).length === 0 && <p className="text-sm text-tinta/60">Sin pagos todavía.</p>}
             {(d.pagos ?? []).map((p: any, i: number) => (
               <div key={i} className="flex justify-between gap-3 text-sm text-tinta/70">
-                <span className="min-w-0 break-words">{fecha(p.creado_en)} · {p.medio}{p.nota ? ` · ${p.nota}` : ''}</span>
+                <span className="min-w-0 break-words">{fecha(p.creado_en)}, {enPalabras(p.medio)}<TextoClaro texto={p.nota} className="text-xs text-tinta/60" /></span>
                 <span className="importe shrink-0 font-medium text-tinta">{pesos(p.monto ?? 0, { decimales: tieneCentavos(p.monto ?? 0) })}</span>
               </div>
             ))}
@@ -1050,7 +1058,6 @@ function CambiosPendientes({ items, puedeResolver, cerrar, refrescar, abrirFactu
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [err, setErr] = useState('');
   const [respuesta, setRespuesta] = useState<Record<string, string>>({});
-  const ETIQ: Record<string, string> = { numero: 'Número', letra: 'Letra', fechaEmision: 'Emisión', vencimiento: 'Vencimiento', empresa: 'Empresa', categoriaGasto: 'Categoría', neto: 'Neto', iva: 'IVA', percepcionIva: 'Perc. IVA', percepcionIibb: 'Perc. IIBB', impuestosInternos: 'Imp. internos', otros: 'Otros', monto: 'Total', notas: 'Notas', condicionVenta: 'Condición' };
   const resolver = async (id: string, decision: 'aprobar' | 'rechazar') => {
     setOcupado(id); setErr('');
     try {
@@ -1083,11 +1090,11 @@ function CambiosPendientes({ items, puedeResolver, cerrar, refrescar, abrirFactu
               </div>
               <Etiqueta tono="atencion" className="shrink-0">Pendiente</Etiqueta>
             </div>
-            <p className="break-words text-sm text-tinta"><span className="text-tinta/60">Motivo:</span> {c.motivo}</p>
+            <TextoClaro rotulo="Motivo" texto={c.motivo} className="text-sm text-tinta" />
             {c.tipo === 'editar' && (
               <div className="flex flex-wrap gap-1.5">
                 {Object.entries(c.cambios ?? {}).map(([k, v]) => (
-                  <span key={k} className="max-w-full break-words rounded-full bg-crema-hondo/70 px-2.5 py-1 text-xs text-tinta">{ETIQ[k] ?? k}: <strong>{String(v ?? '—')}</strong></span>
+                  <span key={k} className="max-w-full break-words rounded-full bg-crema-hondo/70 px-2.5 py-1 text-xs text-tinta">{ETIQ[k] ?? enPalabras(k)}: <strong>{String(v ?? '—')}</strong></span>
                 ))}
               </div>
             )}

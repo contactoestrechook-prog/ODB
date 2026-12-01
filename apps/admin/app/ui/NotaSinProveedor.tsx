@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Aviso, BarraInferior, Boton, Cargando, Entrada, FOCO, FOCO_ADENTRO, IconoFlechaAbajo, Modal, PlacaRoja, Selector, Tarjeta, unir } from './kit';
+import { Aviso, BarraInferior, Boton, Cargando, Entrada, FOCO, FOCO_ADENTRO, IconoFlechaAbajo, Modal, PlacaRoja, Selector, Tarjeta, unir, useConfirmar } from './kit';
 import { filtrarPorBusqueda } from '../lib/busqueda';
 import { CamaraCodigo } from './CamaraCodigo';
 
@@ -243,11 +243,12 @@ export function NotaSinProveedor({ sucursales, proveedores, sucursalInicial, onV
     }
   };
 
+  const { confirmar: preguntar, dialogo } = useConfirmar();
   const borrar = async () => {
     if (!nota) return;
     if (!nota.id) { setNota(null); return; }
-    const quedan = yaAsignados.length ? ` Las ${yaAsignados.length > 1 ? 'órdenes ya creadas siguen' : 'orden ya creada sigue'} su camino.` : '';
-    if (!window.confirm(`¿Borrar la ${nombreNota(nota)}?${quedan}`)) return;
+    const quedan = yaAsignados.length > 1 ? 'Las órdenes ya creadas siguen su camino.' : yaAsignados.length ? 'La orden ya creada sigue su camino.' : undefined;
+    if (!(await preguntar({ titulo: `¿Borrar la ${nombreNota(nota)}?`, texto: quedan, variante: 'peligro', textoConfirmar: 'Borrar' }))) return;
     const r = await fetch('/api/compras', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accion: 'anularNotaPedido', id: nota.id }) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { setError(d?.message ?? 'No se pudo borrar la nota'); return; }
@@ -353,6 +354,7 @@ ${nota.renglones.map((r) => `<tr><td class="c">${r.cantidad}</td><td>${escHtml(r
   const provFiltrados = filtrarPorBusqueda(proveedores, buscaProv, (p) => p.razon_social);
   return (
     <div className="space-y-3 pb-28">
+      {dialogo}
       <div className="flex flex-wrap items-center gap-2">
         <Boton variante="secundario" tamano="chico" icono={<IconoFlechaAbajo className="size-4 rotate-90" />} onClick={volverALista}>
           Notas de pedido
@@ -416,7 +418,7 @@ ${nota.renglones.map((r) => `<tr><td class="c">${r.cantidad}</td><td>${escHtml(r
                   <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                     <div className={unir('flex size-16 shrink-0 flex-col items-center justify-center rounded-xl text-center', t.caja)}>
                       <span className="importe text-2xl font-bold leading-none">{fmt(p.stock)}</span>
-                      <span className="mt-0.5 text-[10px] font-medium uppercase tracking-wide">stock</span>
+                      <span className="mt-0.5 text-xs font-medium">stock</span>
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="break-words text-sm font-semibold leading-snug text-tinta">{p.nombre}</p>

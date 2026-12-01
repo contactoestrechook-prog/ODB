@@ -67,7 +67,12 @@ export class CobranzasController {
       para_usuario: null, // dueños
       tipo: 'cobranza',
       titulo: `Cobro a ingresar: ${nombre} · $${Math.round(monto).toLocaleString('es-AR')}`,
-      detalle: `${dto.medio ?? 'efectivo'}${dto.nota ? ` · ${dto.nota}` : ''} · saldo actual $${Math.round(Number(cliente.saldo_cta_cte ?? 0)).toLocaleString('es-AR')}. Aprobalo en Clientes → Cobros a ingresar.`,
+      detalle: [
+        `Pagó con ${dto.medio ?? 'efectivo'}.`,
+        dto.nota ? `Nota: ${dto.nota}` : null,
+        `Hoy ${Number(cliente.saldo_cta_cte ?? 0) < 0 ? 'tiene a favor' : 'debe'} $${Math.abs(Math.round(Number(cliente.saldo_cta_cte ?? 0))).toLocaleString('es-AR')}.`,
+        'Aprobalo en Clientes → Cobros a ingresar.',
+      ].filter(Boolean).join('\n'),
       referencia: { cobranzaId: data.id, clienteId: dto.clienteId },
     }).then(() => null, () => null);
 

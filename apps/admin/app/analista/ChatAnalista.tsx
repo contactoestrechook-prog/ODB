@@ -5,7 +5,7 @@ import { BotonMicrofono } from '../ui/BotonMicrofono';
 import type { Armada } from '../ui/NotaDePedido';
 import { NotasDelAnalista, SUCURSALES_NOTAS, type NotasAnalista } from '../ui/NotasDelAnalista';
 import { PlacaCompras, PlacaParado, type ComentarioProveedor, type ProveedorCompra, type TableroAnalista } from '../ui/PlacaProveedores';
-import { Boton, Chip, Entrada, PlacaRoja, Tarjeta, unir, type DetallePlaca } from '../ui/kit';
+import { Boton, Chip, type DetallePlaca, Entrada, PlacaRoja, Tarjeta, TextoClaro, unir } from '../ui/kit';
 import { pesos } from '../lib/formato';
 
 type Armado = {
@@ -328,7 +328,7 @@ export function ChatAnalista() {
                   m.rol === 'usuario' ? 'rounded-br-md bg-tinta text-white' : 'rounded-bl-md bg-crema text-tinta',
                 )}
               >
-                {m.texto}
+                {m.rol === 'usuario' ? m.texto : <TextoClaro texto={m.texto} />}
               </div>
             )}
             {m.rol === 'analista' && !!m.preguntas?.length && (
