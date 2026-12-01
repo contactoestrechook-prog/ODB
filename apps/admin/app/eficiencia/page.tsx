@@ -1,6 +1,8 @@
 import { apiFetch } from '../../lib/api';
 import { Aviso, Etiqueta, TablaResponsiva, Tarjeta, TarjetaCabecera, Vacio, unir } from '../ui/kit';
 import { Pantalla } from '../ui/kit/Pantalla';
+import { QuienEstaConectado } from '../ui/QuienEstaConectado';
+import { conPantallas } from '../lib/conexiones-servidor';
 import { pesos } from '../lib/formato';
 import { cuantos, enPalabras } from '../lib/texto-claro';
 
@@ -30,12 +32,15 @@ function Empleado({ nombre, primero, detalle }: { nombre: string; primero: boole
 }
 
 export default async function Eficiencia() {
-  const [rc, rp, rs] = await Promise.all([
+  const [rx, rc, rp, rs] = await Promise.all([
+    // quién está conectado y cuándo fue la última vez (1/12/2026)
+    apiFetch('/conexiones').catch(() => null),
     apiFetch('/eficiencia/cajeros'),
     apiFetch('/eficiencia/preparadores'),
     // el armado en el salón, carga por carga (op salón, 5/11/2026)
     apiFetch('/salon/tiempos?dias=7'),
   ]);
+  const conexiones = rx?.ok ? await rx.json().then(conPantallas).catch(() => null) : null;
   const cajeros: any[] = rc.ok ? await rc.json() : [];
   const preparadores: any[] = rp.ok ? await rp.json() : [];
   const salon: any[] = rs.ok ? await rs.json() : [];
@@ -46,6 +51,8 @@ export default async function Eficiencia() {
 
   return (
     <Pantalla activo="/eficiencia">
+      <QuienEstaConectado inicial={conexiones} />
+
       <Aviso tono="neutro" titulo="Ley ODB: todo medido, cada empleado cuantificado">
         El sistema cronometra cada operación y la atribuye a quien la hizo: el cajero por cada cliente, el repositor por cada pedido. Las métricas se llenan a medida que se opera.
       </Aviso>

@@ -247,7 +247,7 @@ export const TITULOS: Record<string, { titulo: string; bajada: string }> = {
   '/cheques': { titulo: 'Cheques', bajada: 'Cartera de valores: cheques de terceros y propios, depósitos, vencimientos y rechazos' },
   '/libro-iva': { titulo: 'Libro IVA', bajada: 'IVA ventas y compras del mes, débito vs crédito y saldo de la posición' },
   '/informes': { titulo: 'Informe diario', bajada: 'El parte matutino del Analista, todos los días a las 7:00' },
-  '/eficiencia': { titulo: 'Eficiencia', bajada: 'Productividad por empleado: tiempos por cliente y de preparación' },
+  '/eficiencia': { titulo: 'Eficiencia', bajada: 'Quién está conectado, cuándo fue la última vez de cada uno y sus tiempos de trabajo' },
   '/usuarios': { titulo: 'Usuarios', bajada: 'Equipo, roles y permisos de firma' },
   '/actividad': { titulo: 'Actividad del equipo', bajada: 'Quién hizo cada cosa: pedidos, compras, caja, stock, cobros y avisos' },
   '/mantenimiento': { titulo: 'Mantenimiento del sistema', bajada: 'Contale a MetoGroup un problema o pedile algo nuevo, y mirá lo que hizo cada mes' },

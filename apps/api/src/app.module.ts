@@ -32,6 +32,7 @@ import { FacturacionModule } from './facturacion/facturacion.module';
 import { PromosModule } from './promos/promos.module';
 import { DifusionesModule } from './difusiones/difusiones.module';
 import { EficienciaModule } from './eficiencia/eficiencia.module';
+import { ConexionesModule } from './conexiones/conexiones.module';
 import { BuscarModule } from './buscar/buscar.module';
 import { InventarioModule } from './inventario/inventario.module';
 import { MensajesModule } from './mensajes/mensajes.module';
@@ -106,6 +107,7 @@ import { ScheduleModule } from '@nestjs/schedule';
     PromosModule,
     DifusionesModule,
     EficienciaModule,
+    ConexionesModule,
     BuscarModule,
     InventarioModule,
     MensajesModule,

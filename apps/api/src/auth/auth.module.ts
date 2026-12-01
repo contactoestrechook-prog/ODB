@@ -5,9 +5,11 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { AuthGuard } from './auth.guard';
 import { supabaseProvider } from '../supabase.provider';
+import { ConexionesModule } from '../conexiones/conexiones.module';
 
 @Module({
   imports: [
+    ConexionesModule,
     JwtModule.registerAsync({
       global: true,
       // diferido: el .env ya está cargado cuando corre la factory

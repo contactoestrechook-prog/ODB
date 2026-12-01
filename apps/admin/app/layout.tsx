@@ -14,6 +14,7 @@ import { AvisoPedidoSinCargar } from "./ui/AvisoPedidoSinCargar";
 import { AvisoSonidoApagado } from "./ui/AvisoSonidoApagado";
 import { PilaAvisos } from "./ui/PilaAvisos";
 import { AvisoFacturaAMedias } from "./ui/AvisoFacturaAMedias";
+import { RegistroDeUso } from "./ui/RegistroDeUso";
 import { cookies } from "next/headers";
 import { datosDesdeToken, esEncerrado, rolesDesdeToken, sucursalDesdeToken } from "./lib/permisos";
 
@@ -105,6 +106,8 @@ export default async function RootLayout({
         </PilaAvisos>
         {/* fiambrería: la ventana de lo que tiene que preparar de cada pedido (19/11/2026) */}
         {roles.includes("fiambreria") && <AvisoFiambreria />}
+        {/* anota cuándo lo usa cada uno: lo ve el dueño en Eficiencia (1/12/2026) */}
+        {token && <RegistroDeUso />}
         <AvisoActualizacion />
         <BannerInstalarApp />
         {!encerrado && <ReportarProblema />}

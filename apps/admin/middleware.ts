@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { landingDe, puedeVer, rolesDesdeToken } from './app/lib/permisos';
 import { abiertoDesdeAfuera } from './app/lib/rutas';
+import { aparatoDe, ENCABEZADO_APARATO } from './app/lib/conexiones';
 import { COOKIE_SESION_AL_DIA, COOKIES_DE_SESION, REVISAR_SESION_MS, RUTAS_QUE_ESCRIBEN_LA_SESION, SESION_MAX_AGE } from './lib/sesion';
 
 const API = process.env.API_URL ?? 'http://localhost:3001';
@@ -15,7 +16,9 @@ async function sesionAlDia(req: NextRequest): Promise<{ revisada: boolean; token
   if (Date.now() - ultima < REVISAR_SESION_MS) return { revisada: false, token: null };
   try {
     const r = await fetch(`${API}/auth/sesion-al-dia`, {
-      headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal: AbortSignal.timeout(2_500),
+      // de paso la API anota que esta persona tiene el sistema abierto, y en qué aparato (1/12/2026)
+      headers: { Authorization: `Bearer ${token}`, [ENCABEZADO_APARATO]: aparatoDe(req.headers.get('user-agent')) },
+      cache: 'no-store', signal: AbortSignal.timeout(2_500),
     });
     if (!r.ok) return { revisada: true, token: null };
     const datos = await r.json().catch(() => null);

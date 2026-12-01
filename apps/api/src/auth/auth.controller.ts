@@ -2,10 +2,14 @@ import { Body, Controller, Get, Post, Query, Req } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
 import { ParaCualquierRol, Publico } from './decorators';
+import { ConexionesService } from '../conexiones/conexiones.service';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly conexiones: ConexionesService,
+  ) {}
 
   // El login del staff es la puerta a roles dueño/gerente: límite propio, mucho
   // más chico que el global de 300/min, para frenar fuerza bruta de claves.
@@ -43,10 +47,15 @@ export class AuthController {
 
   // La sesión con los permisos de hoy (27/11/2026): el middleware del panel la pide
   // una vez por minuto. Cualquier rol, también los encerrados (salón, fiambrería).
+  // De paso avisa que esa persona tiene el sistema abierto (1/12/2026, conexiones/):
+  // es un aviso por minuto y por navegador que ya existía, también en las pestañas viejas.
   @ParaCualquierRol()
   @Get('sesion-al-dia')
-  sesionAlDia(@Req() req: any) {
-    return this.auth.sesionAlDia(String(req.usuario?.sub ?? ''));
+  async sesionAlDia(@Req() req: any) {
+    const id = String(req.usuario?.sub ?? '');
+    const sesion = await this.auth.sesionAlDia(id);
+    void this.conexiones.senal(id, req.headers?.['x-odb-aparato']);
+    return sesion;
   }
 
   // Cambiar la propia clave (cualquier usuario logueado). El AuthGuard global

@@ -1087,14 +1087,37 @@ export const SECCIONES_PANTALLAS: Seccion[] = [
   },
   {
     id: 'eficiencia',
-    titulo: 'Eficiencia: los tiempos de cada uno',
+    titulo: 'Eficiencia: quién está conectado y los tiempos de cada uno',
     area: 'Dirección',
     roles: ['dueno', 'gerente'],
     pantallas: ['/eficiencia'],
-    bajada: 'Cuánto tarda cada cajero por cliente y cada uno en armar un pedido.',
+    bajada: 'Quién está usando el sistema, cuándo fue la última vez de cada uno, y cuánto tarda en atender o armar un pedido.',
     bloques: [
       {
+        tipo: 'pasos',
+        titulo: 'Quién está conectado',
+        pasos: [
+          'Entrá a Equipo y sistema › Equipo › Eficiencia: «Quién está conectado» es lo primero. Se actualiza solo cada 30 segundos.',
+          'Arriba, tocá «En línea», «Abierto, sin usar» o «Desconectados» para ver solo a esas personas; el número dice cuántas son.',
+          'Salen 10 personas, primero las que están conectadas. Para ver el resto, tocá «Ver a los…» abajo de la lista.',
+          'Tocá «Ver sus días» para ver los últimos 14 días de una persona: en qué horarios usó el sistema, cuánto tiempo y en qué aparato.',
+        ],
+      },
+      {
         tipo: 'campos',
+        titulo: 'Qué quiere decir cada cosa',
+        filas: [
+          ['En línea', 'Tocó la pantalla o escribió en los últimos 5 minutos.'],
+          ['Abierto, sin usar', 'Tiene el sistema abierto, pero hace más de 5 minutos que nadie lo toca (por ejemplo, una compu que quedó prendida).'],
+          ['Desconectado', 'No tiene el sistema abierto. Con el celular bloqueado o con otra aplicación, a los pocos minutos figura así.'],
+          ['Última vez que lo usó', 'La última vez que tocó algo. Si todavía no se le midió ningún uso, va la fecha de lo último que hizo y quedó guardado (un pedido, una venta, un cambio de clave), con la aclaración «Según lo último que hizo».'],
+          ['Dónde', 'La última pantalla que usó y el aparato: computadora, celular o tablet.'],
+          ['Hoy', 'Desde qué hora y hasta qué hora lo usó hoy, y cuánto tiempo en total. Más de 10 minutos sin tocar nada no suma. «Sin datos» quiere decir que ese día todavía no se medía entero, no que no lo haya usado.'],
+        ],
+      },
+      {
+        tipo: 'campos',
+        titulo: 'Los tiempos de trabajo',
         filas: [
           ['Cajeros: velocidad de atención', 'Tickets, minutos por cliente, clientes por hora y facturado, por persona.'],
           ['Armado en el salón (últimos 7 días)', 'Pedidos, cuánto tardó en arrancar y de asignado a terminado, por persona.'],
@@ -1105,6 +1128,8 @@ export const SECCIONES_PANTALLAS: Seccion[] = [
         tipo: 'ojo',
         puntos: [
           'Se llena a medida que se opera en el sistema: lo que se vende con el sistema anterior o se arma sin el celular no se mide.',
+          'Las conexiones miden el uso del sistema, no el trabajo: quien está lejos de la pantalla puede figurar sin uso.',
+          'Cuenta el usuario con el que está abierto el sistema. Si dos personas usan el mismo usuario, se ven como una sola.',
         ],
       },
     ],
