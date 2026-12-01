@@ -155,7 +155,7 @@ let DATOS_LOCAL = '';
 function datosDelLocal(est) {
   if (!est) return '';
   const suc = (est.sucursales || []).map((x) => `${x.nombre} (${x.direccion}) de ${x.horario}`).join('; ');
-  const rep = est.reparto ? `reparto de ${est.reparto.desde} a ${est.reparto.hasta}, de lunes a sábado (los domingos no hay reparto)` : '';
+  const rep = est.reparto ? `los envíos salen desde las ${est.reparto.salen_desde}, de lunes a sábado (los domingos no hay reparto); los pedidos con envío para el mismo día se toman hasta las ${est.reparto.pedidos_para_hoy_hasta}; lo que se pide ahora sale ${est.reparto.si_pide_ahora_sale}` : '';
   return ` Datos reales del sistema (salen de la herramienta estado_local; si el bot los dice, NO los está inventando): ${suc}; el horario de cada sucursal es el mismo todos los días, domingo incluido; ${rep}.`;
 }
 
