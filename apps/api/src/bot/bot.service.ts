@@ -2551,7 +2551,9 @@ export class BotService {
           break;
         case 'estado_local': {
           const est: any = await this.estadoAtencion();
-          out = { ...est, aclaracion: 'La franja de reparto es cuándo SALEN los envíos; NO es una hora límite para hacer pedidos: se puede pedir en cualquier momento (lo que entra después de la franja sale al día siguiente hábil de reparto). Nunca digas "puede pedir hasta las X".' };
+          // hasta las 19:45 se toman pedidos con envío para el mismo día (Leandro, 1/12/2026);
+          // la hora y el día en que sale los calcula la base, acá no se escribe ninguna
+          out = { ...est, aclaracion: 'Los pedidos con envío para el MISMO DÍA se toman hasta la hora de reparto.pedidos_para_hoy_hasta: si preguntan hasta qué hora pueden pedir para hoy, decí esa hora. Lo que se pide después sale el día que dice reparto.si_pide_ahora_sale: decilo con ese día. Se puede pedir a cualquier hora; la hora de corte es solo para que salga el mismo día. No es la hora en que termina el reparto ni la hora de entrega: no prometas una hora exacta.' };
           break;
         }
         case 'cotizar_pedido': {

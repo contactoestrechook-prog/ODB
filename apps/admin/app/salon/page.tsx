@@ -7,7 +7,9 @@ import { datosDesdeToken, esEncerrado, pestanasDelSalon, rolesDesdeToken, sucurs
 export const dynamic = 'force-dynamic';
 
 // Op salón (5/11/2026): armar lo asignado, stock con su lugar y puerta de depósito.
-// Para el op salón es la ÚNICA pantalla y es de celular: sin el menú del sistema
+// Para el op salón y fiambrería es la ÚNICA pantalla: sin el menú del sistema. En el celular
+// va como siempre; en la compu usa el ancho que hay (1/12/2026, la compu de fiambrería:
+// quedaba en una franja de celular con las palabras cortadas letra por letra)
 // (Leandro: «100 mobile… que no accedan ni a cajas ni a administración ni a nada»).
 export default async function Salon() {
   const token = (await cookies()).get('odb_token')?.value;
@@ -18,7 +20,7 @@ export default async function Salon() {
   // la sala de control (los pedidos de todos) solo para dueños, gerentes y la
   // caja que no arma; el que arma ve lo suyo (19/11/2026)
   const verTodos = veTodoElArmado(roles);
-  // huevos para fiambrería; sin Stock ni Puerta si es lo único que hace (1/12/2026)
+  // huevos para fiambrería; sin Puerta de depósito si es lo único que hace (1/12/2026)
   const pestanas = pestanasDelSalon(roles);
   let proveedores: any[] = [];
   let sucursales: any[] = [];
@@ -50,15 +52,17 @@ export default async function Salon() {
   const sucursal = (sucursales ?? []).find((s: any) => s.id === propia)?.nombre ?? null;
   return (
     <main className="min-h-dvh bg-crema">
-      <header className="sticky top-0 z-30 flex items-center gap-3 bg-tinta px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white">
+      <header className="sticky top-0 z-30 bg-tinta px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white">
+        <div className="mx-auto flex w-full max-w-lg items-center gap-3 lg:max-w-6xl">
         <div className="min-w-0 flex-1">
           <p className="text-base font-bold leading-tight">Salón{sucursal ? ` · ${sucursal}` : ''}</p>
           <p className="truncate text-xs text-white/70">{nombre ?? ''}</p>
         </div>
         <a href="/cambiar-clave" className="rounded-full px-3 py-1.5 text-xs text-white/80 hover:bg-white/10">Mi clave</a>
         <a href="/api/salir" className="rounded-full border border-white/25 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/10">Salir</a>
+        </div>
       </header>
-      <div className="mx-auto w-full max-w-lg px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3">{trabajo}</div>
+      <div className="mx-auto w-full max-w-lg px-4 lg:max-w-[74rem] pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3">{trabajo}</div>
     </main>
   );
 }

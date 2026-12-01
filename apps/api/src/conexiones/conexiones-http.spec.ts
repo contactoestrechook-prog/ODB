@@ -33,7 +33,8 @@ describe('conexiones, de punta a punta en la API', () => {
     };
     const modulo = await Test.createTestingModule({ imports: [AuthModule, ConexionesModule] }).overrideProvider(SUPABASE).useValue(db).compile();
     app = modulo.createNestApplication();
-    await app.init();
+    // un solo puerto y en 127.0.0.1: si no, puede contestar otro programa (ver salon/huevos.spec.ts)
+    await app.listen(0, '127.0.0.1');
   });
   afterAll(async () => {
     await app?.close();

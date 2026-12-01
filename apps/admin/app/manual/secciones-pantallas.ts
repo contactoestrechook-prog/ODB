@@ -186,7 +186,7 @@ export const SECCIONES_PANTALLAS: Seccion[] = [
       {
         tipo: 'texto',
         texto:
-          'Tiene hasta cuatro pestañas, según lo que hace cada uno: «Armar pedidos», «Huevos» (fiambrería, el gerente y los dueños), «Stock y ubicación» y «Puerta de depósito». Quien es solo fiambrería ve «Armar pedidos» y «Huevos». Quien arma (op salón, fiambrería, depósito) ve solo sus pedidos. Dueños, gerentes y la caja que no arma ven la sala de control: «Esperan quién lo arme», «Se están armando» (cada punto es un producto, en el orden en que se camina el salón), «En la mesa de retiro» y «La gente del salón».',
+          'Tiene hasta cuatro pestañas, según lo que hace cada uno: «Armar pedidos», «Huevos» (fiambrería), «Stock y ubicación» y «Puerta de depósito». Quien es solo fiambrería ve las tres primeras. Quien arma (op salón, fiambrería, depósito) ve solo sus pedidos. Dueños, gerentes y la caja que no arma ven la sala de control: «Esperan quién lo arme», «Se están armando» (cada punto es un producto, en el orden en que se camina el salón), «En la mesa de retiro» y «La gente del salón».',
       },
       {
         tipo: 'pasos',
@@ -199,14 +199,14 @@ export const SECCIONES_PANTALLAS: Seccion[] = [
       },
       {
         tipo: 'pasos',
-        titulo: 'Los huevos: de cajón a maple, y de maple a docena (fiambrería)',
+        titulo: 'Los huevos: recibir y dividir (fiambrería)',
         pasos: [
-          'Entrá a Salón y tocá «Huevos». Si no tenés una sucursal fija, primero elegí en cuál estás.',
-          'Cuando abrís un cajón: en «1. Abrir un cajón» poné cuántos con + y − (de a medio cajón) y tocá «Anotar». Cada cajón son 12 maples.',
-          'Cuando armás docenas: en «2. Pasar maples a docenas» poné los maples que abriste, las docenas, las medias docenas y los huevos rotos.',
-          'Abajo dice cuántos huevos usás y cuántos quedan sueltos; si faltan huevos, no deja anotar. Los sueltos quedan para la próxima.',
-          'Tocá «Anotar lo que armé»: queda con tu nombre y la hora en «Lo último», y se suma en «Hoy».',
-          'Si te equivocaste, tocá «Deshacer» en «Lo último»: cada uno deshace lo suyo del mismo día; el dueño y el gerente, cualquiera. Si esos huevos ya se usaron, primero se deshace lo que se anotó después.',
+          'Cuando administración te pasa huevos, en Salón aparece «Te pasaron huevos». Tocá «Ver» o la pestaña «Huevos».',
+          'Contá los maples. Si llegaron menos, bajá el número con −, y tocá «Recibí…». Si faltan, se le avisa a quien te los pasó.',
+          'En «Dividir los huevos» poné los maples enteros para vender, las docenas, las medias docenas y los huevos rotos: con + y −, o escribiendo la cantidad.',
+          'Abajo dice cuántos huevos usás y qué te queda sin dividir. Primero se usan los sueltos y después se abren los maples justos. Si faltan huevos, no deja anotar.',
+          'Tocá «Anotar lo que dividí» (o Enter): queda con tu nombre y la hora en «Lo que se dividió».',
+          'Si te equivocaste, tocá «Deshacer»: cada uno deshace lo suyo del mismo día (lo que dividió o lo que recibió). Si esos huevos ya se usaron, primero se deshace lo que se anotó después.',
         ],
       },
       {
@@ -230,11 +230,49 @@ export const SECCIONES_PANTALLAS: Seccion[] = [
       {
         tipo: 'ojo',
         puntos: [
-          'Los huevos y el stock: abrir un cajón nunca cambia el stock, porque la factura ya lo suma como 12 maples. Pasar maples a docenas lo cambia solo si la sucursal vende con ODB. Mientras venda con el sistema anterior queda anotado, la pantalla lo avisa, y se sigue cargando en ese sistema como siempre.',
+          'Cómo le pasa administración los huevos a fiambrería, y qué pasa con el stock, está en «Huevos: de administración a fiambrería».',
           'Con los lugares cargados, la lista de armado sale en el orden en que se camina el salón; sin lugar, sale por orden alfabético y el que arma camina de más.',
           'Si a alguien le sacan un pedido que estaba armando, le aparece «Se lo pasaron a otra persona o se canceló: no lo armes».',
           'Si un producto no está en el sistema, la puerta de depósito avisa: «Ese producto no está en el sistema: avisale a administración».',
           'Cómo se arma un pedido paso a paso (lo que falta, los parecidos, la consulta al cliente) está en «Preparar pedidos».',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'huevos',
+    titulo: 'Huevos: de administración a fiambrería',
+    area: 'Depósito',
+    roles: ['administrativo', 'gerente', 'dueno'],
+    pantallas: ['/huevos'],
+    bajada: 'Los cajones entran a administración, administración se los pasa a fiambrería y fiambrería los divide.',
+    bloques: [
+      {
+        tipo: 'pasos',
+        titulo: 'Para pasarle cajones a fiambrería (administración)',
+        pasos: [
+          'Cargá la factura como siempre: cada cajón entra como 12 maples.',
+          'Andá a Depósito y reparto › Armado de pedidos › Huevos. Si hay fiambrería en las dos sucursales, elegí en cuál; si no, ya viene puesta.',
+          'En «Pasar cajones a fiambrería» poné cuántos con + y − (de a medio cajón) y tocá «Pasar… maples».',
+          'En «Cajones pasados» queda «Falta recibir» hasta que fiambrería los cuente y los reciba. Mientras tanto se puede «Anular».',
+        ],
+      },
+      {
+        tipo: 'campos',
+        titulo: 'Qué se ve',
+        filas: [
+          ['Recibido', 'Llegaron todos los maples. Dice quién los pasó, quién los recibió y a qué hora.'],
+          ['Faltó o Faltaron', 'Fiambrería contó menos maples de los que se pasaron. A quien los pasó le llega un aviso en la campanita.'],
+          ['Tiene sin dividir', 'Los maples y los huevos sueltos que fiambrería recibió y todavía no dividió.'],
+          ['Hoy y Lo que se dividió', 'Los maples recibidos y en qué se dividieron: maples enteros, docenas, medias docenas y rotos, con el nombre y la hora.'],
+        ],
+      },
+      {
+        tipo: 'ojo',
+        puntos: [
+          'Recibir y dividir lo hace solo fiambrería, en Salón › Huevos. El gerente y los dueños también pueden pasar cajones, ven todo y pueden deshacer una recepción o una división.',
+          'Fiambrería divide solo lo que recibió: si no le pasaron huevos, no puede anotar nada.',
+          'Pasar y recibir nunca cambia el stock, porque la factura ya sumó los maples. Dividir lo cambia solo si la sucursal vende con ODB. Mientras venda con el sistema anterior queda anotado, la pantalla lo avisa, y se sigue cargando en ese sistema como siempre.',
         ],
       },
     ],
@@ -1069,7 +1107,7 @@ export const SECCIONES_PANTALLAS: Seccion[] = [
       {
         tipo: 'ojo',
         puntos: [
-          'A quien solo hace fiambrería marcale únicamente «Fiambrería»: entra por Salón, con «Armar pedidos» y «Huevos», y no ve la Caja. Si también le marcás «Caja», entra por la Caja.',
+          'A quien solo hace fiambrería marcale únicamente «Fiambrería»: entra por Salón, con «Armar pedidos», «Huevos» y «Stock y ubicación», y no ve la Caja. Si también le marcás «Caja», entra por la Caja.',
           'Administración puede completar las altas que quedaron «Para completar» (email, WhatsApp y clave). Los roles y las bajas son del dueño.',
           '«Eliminar»: si la persona tiene ventas o cajas registradas, se desactiva en vez de borrarse, para no romper el historial. El sistema la saca al minuto.',
         ],
