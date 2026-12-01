@@ -90,6 +90,8 @@ export const GRUPOS: Grupo[] = [
     items: [
       { href: '/deposito', label: 'Depósito', icono: 'deposito', familia: 'Armado de pedidos' },
       { href: '/salon', label: 'Salón', icono: 'pedidos', familia: 'Armado de pedidos' },
+      // administración le pasa los cajones a fiambrería (1/12/2026)
+      { href: '/huevos', label: 'Huevos', icono: 'productos', familia: 'Armado de pedidos' },
       { href: '/recepcion', label: 'Recepción', icono: 'compras' },
       { href: '/traspasos', label: 'Traspasos entre locales', icono: 'reparto' },
       // Reparto tiene adentro Envíos, la hoja de ruta, repartidores y Mis entregas
@@ -202,6 +204,7 @@ export const TITULOS: Record<string, { titulo: string; bajada: string }> = {
   '/deposito': { titulo: 'Depósito', bajada: 'Pedidos web y PedidosYa: armado, retiro y entrega' },
   '/frio': { titulo: 'Frío', bajada: 'La temperatura de cada cámara y heladera, minuto a minuto, con los sensores QBIT' },
   '/salon': { titulo: 'Salón', bajada: 'Los pedidos que tenés que armar, los huevos, el stock con su lugar y lo que entra por puerta de depósito' },
+  '/huevos': { titulo: 'Huevos', bajada: 'Pasale los cajones a fiambrería y mirá qué recibieron y en qué los dividieron' },
   '/puerta-deposito': { titulo: 'Puerta de depósito', bajada: 'Lo que entró con remito espera la factura: confirmala y recién ahí suma al stock' },
   '/recepcion': { titulo: 'Recepción', bajada: 'Escaneá lo que baja del camión: el remito se arma con lo que realmente entró' },
   '/repartidor': { titulo: 'Mis entregas', bajada: 'Tus entregas asignadas y compartir tu ubicación en vivo' },

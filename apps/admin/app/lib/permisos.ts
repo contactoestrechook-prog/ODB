@@ -30,14 +30,15 @@ export function veTodoElArmado(roles: string[]): boolean {
 
 export type PestanaSalon = 'armar' | 'huevos' | 'stock' | 'puerta';
 /**
- * Las pestañas de Salón (Leandro, 1/12/2026). Los huevos son de fiambrería (el dueño y el
- * gerente los miran). Quien es SOLO fiambrería no tiene Stock y ubicación ni Puerta de
- * depósito: los heredaba de op salón. La API lo frena igual (salon.controller).
+ * Las pestañas de Salón (Leandro, 1/12/2026). En «Huevos», fiambrería recibe y divide los
+ * que le pasa administración (que los pasa desde /huevos). Quien es SOLO fiambrería no tiene
+ * Puerta de depósito, que heredaba de op salón; Stock y ubicación sí («que tengan acceso a
+ * stock también»). La API lo frena igual (salon.controller).
  */
 export function pestanasDelSalon(roles: string[]): PestanaSalon[] {
-  const huevos = roles.some((r) => r === 'fiambreria' || r === 'dueno' || r === 'gerente');
+  const huevos = roles.includes('fiambreria');
   const soloFiambreria = roles.length > 0 && roles.every((r) => r === 'fiambreria');
-  return ['armar', ...(huevos ? (['huevos'] as const) : []), ...(soloFiambreria ? [] : (['stock', 'puerta'] as const))];
+  return ['armar', ...(huevos ? (['huevos'] as const) : []), 'stock', ...(soloFiambreria ? [] : (['puerta'] as const))];
 }
 
 export function esEncerrado(roles: Roles): boolean {
@@ -65,6 +66,7 @@ const RUTAS_POR_ROL: Record<string, string[]> = {
     '/fraccionar', // cargar el pozo y armar (el API ya se lo permite: hereda depósito), 21/10/2026
     '/trazabilidad', // cadena orden → recepción → factura → pago y sus documentos
     '/puerta-deposito', // lo que entró con remito y espera la factura para sumar al stock (5/11/2026)
+    '/huevos', // pasarle a fiambrería los cajones de huevos que entran (1/12/2026)
     // Todo el sector de pedidos (Leandro, 6/11/2026: «de cuando llega un pedido,
     // cómo se prepara, ellas también lo pueden recibir»). El API ya se lo permitía
     // por heredar depósito; faltaba ofrecérselo.

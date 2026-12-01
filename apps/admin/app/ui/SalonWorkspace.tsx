@@ -1,11 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import { Etiqueta, Pestanas } from './kit';
+import { Aviso, Boton, Etiqueta, Pestanas } from './kit';
 import { Armar } from './salon/Armar';
 import { Stock } from './salon/Stock';
 import { Puerta } from './salon/Puerta';
-import { Huevos } from './salon/Huevos';
+import { HuevosFiambreria, useHuevosPorRecibir } from './salon/Huevos';
 import type { PestanaSalon } from '../lib/permisos';
 import type { Sucursal } from './salon/comun';
 
@@ -13,7 +13,7 @@ import type { Sucursal } from './salon/comun';
 //  · Armar pedidos: para el op salón, los suyos (con la comanda en la mano, va
 //    sumando al carro y se mide). Para los que mandan, la sala de control: qué
 //    espera armador, quién arma qué y por dónde va, la mesa de retiro y la gente.
-//  · Huevos (1/12/2026): de fiambrería; cajón a maples, y maples a docenas y medias.
+//  · Huevos (1/12/2026): fiambrería recibe los que le pasa administración y los divide.
 //  · Stock y ubicación: dónde está cada producto; se carga por categoría.
 //  · Puerta de depósito: lo que baja con remito espera la factura; no suma al
 //    stock hasta que administración lo confirma.
@@ -32,6 +32,9 @@ export function SalonWorkspace({ pestanas, proveedores, sucursales, sucursalProp
 }) {
   const [vista, setVista] = useState<PestanaSalon>('armar');
   const [pendientes, setPendientes] = useState<number | undefined>(undefined);
+  // con la pestaña abierta, la cuenta sale de ahí y no se pide dos veces
+  const conHuevos = pestanas.includes('huevos');
+  const [porRecibir, setPorRecibir] = useHuevosPorRecibir(conHuevos && vista !== 'huevos');
   return (
     <div className="space-y-5">
       <Pestanas<PestanaSalon>
@@ -41,13 +44,18 @@ export function SalonWorkspace({ pestanas, proveedores, sucursales, sucursalProp
         aLoAncho={!verTodos}
         opciones={[
           { valor: 'armar' as const, etiqueta: verTodos ? 'Armado de pedidos' : 'Armar pedidos', cuenta: pendientes },
-          { valor: 'huevos' as const, etiqueta: 'Huevos' },
+          { valor: 'huevos' as const, etiqueta: 'Huevos', cuenta: porRecibir || undefined },
           { valor: 'stock' as const, etiqueta: 'Stock y ubicación' },
           { valor: 'puerta' as const, etiqueta: 'Puerta de depósito' },
         ].filter((o) => pestanas.includes(o.valor))}
       />
+      {conHuevos && porRecibir > 0 && vista !== 'huevos' && (
+        <Aviso tono="atencion" titulo="Te pasaron huevos" accion={<Boton tamano="chico" variante="secundario" onClick={() => setVista('huevos')}>Ver</Boton>}>
+          Contalos y tocá «Recibí».
+        </Aviso>
+      )}
       {vista === 'armar' && <Armar verTodos={verTodos} miId={miId} sucursales={sucursales} onCuenta={setPendientes} irAStock={pestanas.includes('stock') ? () => setVista('stock') : undefined} />}
-      {vista === 'huevos' && <Huevos />}
+      {vista === 'huevos' && <HuevosFiambreria onPorRecibir={setPorRecibir} />}
       {vista === 'stock' && <Stock sucursalPropia={sucursalPropia} />}
       {vista === 'puerta' && <Puerta proveedores={proveedores} sucursales={sucursales} sucursalPropia={sucursalPropia} />}
     </div>

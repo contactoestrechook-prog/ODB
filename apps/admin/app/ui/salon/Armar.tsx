@@ -174,7 +174,7 @@ export function Armar({ verTodos, miId = null, sucursales, onCuenta, irAStock }:
         {error && <Aviso tono="error">{error}</Aviso>}
         {pedidos === null && !error && <p className="text-sm text-tinta/60">Buscando tus pedidos…</p>}
         {pedidos?.length === 0 && (
-          <Tarjeta className="space-y-4">
+          <Tarjeta className="space-y-4 lg:max-w-xl">
             <div>
               <p className="text-base font-bold text-tinta">No tenés pedidos para armar</p>
               <p className="mt-1 text-sm text-tinta/70">Cuando la caja te asigne uno, se abre solo y el celular vibra.</p>
@@ -188,9 +188,11 @@ export function Armar({ verTodos, miId = null, sucursales, onCuenta, irAStock }:
             )}
           </Tarjeta>
         )}
-        {pedidos?.map((p) => (
-          <PedidoEnArmado key={p.id} p={p} ahora={ahora} propio onVer={() => { cerrados.current.delete(p.id); setAbierto(p.id); }} />
-        ))}
+        <div className="grid items-start gap-3 lg:grid-cols-2">
+          {pedidos?.map((p) => (
+            <PedidoEnArmado key={p.id} p={p} ahora={ahora} propio onVer={() => { cerrados.current.delete(p.id); setAbierto(p.id); }} />
+          ))}
+        </div>
       </div>
     );
   }

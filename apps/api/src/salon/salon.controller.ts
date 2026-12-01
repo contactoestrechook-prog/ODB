@@ -15,31 +15,26 @@ export class SalonController {
     return this.salon.buscarStock(q, req.usuario ?? {});
   }
 
-  // sin herencia (1/12/2026): quien es solo fiambrería no entra; administrativo, que entraba por herencia, va nombrado
-  @SinHerencia()
-  @Roles('op_salon', 'deposito', 'administrativo', 'gerente', 'dueno')
+  @Roles('op_salon', 'deposito', 'gerente', 'dueno')
   @Patch('ubicacion')
   ubicacion(@Body() dto: any, @Req() req: any) {
     return this.salon.guardarUbicacion(dto ?? {}, req.usuario ?? {});
   }
 
   // cuánto tiene lugar y qué falta (17/11/2026)
-  @SinHerencia()
-  @Roles('op_salon', 'deposito', 'administrativo', 'cajero', 'gerente', 'dueno')
+  @Roles('op_salon', 'deposito', 'cajero', 'gerente', 'dueno')
   @Get('lugares')
   lugares(@Query('sucursalId') sucursalId: string, @Req() req: any) {
     return this.salon.lugares(sucursalId || undefined, req.usuario ?? {});
   }
 
-  @SinHerencia()
-  @Roles('op_salon', 'deposito', 'administrativo', 'cajero', 'gerente', 'dueno')
+  @Roles('op_salon', 'deposito', 'cajero', 'gerente', 'dueno')
   @Get('sin-lugar')
   sinLugar(@Query('sucursalId') sucursalId: string, @Query('categoriaId') categoriaId: string, @Req() req: any) {
     return this.salon.sinLugar(sucursalId, categoriaId || undefined, req.usuario ?? {});
   }
 
-  @SinHerencia()
-  @Roles('op_salon', 'deposito', 'administrativo', 'gerente', 'dueno')
+  @Roles('op_salon', 'deposito', 'gerente', 'dueno')
   @Patch('ubicacion/categoria')
   lugarDeCategoria(@Body() dto: any, @Req() req: any) {
     return this.salon.lugarDeCategoria(dto ?? {}, req.usuario ?? {});
@@ -52,6 +47,7 @@ export class SalonController {
   }
 
   // --- puerta de depósito: el salón lo carga, administración confirma con la factura ---
+  // sin herencia (1/12/2026): quien es solo fiambrería no entra; administrativo, que entraba por herencia, va nombrado
   @SinHerencia()
   @Roles('op_salon', 'deposito', 'administrativo', 'gerente', 'dueno')
   @Post('ingresos')
