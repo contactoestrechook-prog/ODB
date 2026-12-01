@@ -2,7 +2,7 @@ import { cookies } from 'next/headers';
 import { apiFetch } from '../../lib/api';
 import { Pantalla } from '../ui/kit/Pantalla';
 import { SalonWorkspace } from '../ui/SalonWorkspace';
-import { datosDesdeToken, esEncerrado, rolesDesdeToken, sucursalDesdeToken, veTodoElArmado } from '../lib/permisos';
+import { datosDesdeToken, esEncerrado, pestanasDelSalon, rolesDesdeToken, sucursalDesdeToken, veTodoElArmado } from '../lib/permisos';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,11 +18,14 @@ export default async function Salon() {
   // la sala de control (los pedidos de todos) solo para dueños, gerentes y la
   // caja que no arma; el que arma ve lo suyo (19/11/2026)
   const verTodos = veTodoElArmado(roles);
+  // huevos para fiambrería; sin Stock ni Puerta si es lo único que hace (1/12/2026)
+  const pestanas = pestanasDelSalon(roles);
   let proveedores: any[] = [];
   let sucursales: any[] = [];
   try {
-    const [rp, rs] = await Promise.all([apiFetch('/proveedores'), apiFetch('/sucursales')]);
-    if (rp.ok) proveedores = await rp.json();
+    // los proveedores son solo para cargar la Puerta de depósito
+    const [rp, rs] = await Promise.all([pestanas.includes('puerta') ? apiFetch('/proveedores') : null, apiFetch('/sucursales')]);
+    if (rp?.ok) proveedores = await rp.json();
     if (rs.ok) sucursales = await rs.json();
   } catch {
     // las pestañas avisan solas si la API no responde
@@ -30,6 +33,7 @@ export default async function Salon() {
   const propia = sucursalDesdeToken(token);
   const trabajo = (
     <SalonWorkspace
+      pestanas={pestanas}
       proveedores={(proveedores ?? []).filter((p: any) => p.activo !== false).map((p: any) => ({ id: p.id, nombre: p.nombre }))}
       // el op salón trabaja en SU sucursal; sin sucursal fija, en todas (27/11/2026)
       sucursales={(sucursales ?? []).filter((s: any) => !esOp || !propia || s.id === propia).map((s: any) => ({ id: s.id, nombre: s.nombre }))}

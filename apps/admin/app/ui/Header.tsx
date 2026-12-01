@@ -201,7 +201,7 @@ export const TITULOS: Record<string, { titulo: string; bajada: string }> = {
   '/contable': { titulo: 'Contable', bajada: 'El cierre del mes: IVA ventas y compras, percepciones, Ingresos Brutos y los libros en CSV' },
   '/deposito': { titulo: 'Depósito', bajada: 'Pedidos web y PedidosYa: armado, retiro y entrega' },
   '/frio': { titulo: 'Frío', bajada: 'La temperatura de cada cámara y heladera, minuto a minuto, con los sensores QBIT' },
-  '/salon': { titulo: 'Salón', bajada: 'Los pedidos que tenés que armar, el stock con su lugar y lo que entra por puerta de depósito' },
+  '/salon': { titulo: 'Salón', bajada: 'Los pedidos que tenés que armar, los huevos, el stock con su lugar y lo que entra por puerta de depósito' },
   '/puerta-deposito': { titulo: 'Puerta de depósito', bajada: 'Lo que entró con remito espera la factura: confirmala y recién ahí suma al stock' },
   '/recepcion': { titulo: 'Recepción', bajada: 'Escaneá lo que baja del camión: el remito se arma con lo que realmente entró' },
   '/repartidor': { titulo: 'Mis entregas', bajada: 'Tus entregas asignadas y compartir tu ubicación en vivo' },

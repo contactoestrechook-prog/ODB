@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
-import { Roles } from '../auth/decorators';
+import { Roles, SinHerencia } from '../auth/decorators';
 import { SalonService } from './salon.service';
 
 // Op salón (5/11/2026): stock con ubicación, ingreso por puerta de depósito y armado
@@ -15,26 +15,31 @@ export class SalonController {
     return this.salon.buscarStock(q, req.usuario ?? {});
   }
 
-  @Roles('op_salon', 'deposito', 'gerente', 'dueno')
+  // sin herencia (1/12/2026): quien es solo fiambrería no entra; administrativo, que entraba por herencia, va nombrado
+  @SinHerencia()
+  @Roles('op_salon', 'deposito', 'administrativo', 'gerente', 'dueno')
   @Patch('ubicacion')
   ubicacion(@Body() dto: any, @Req() req: any) {
     return this.salon.guardarUbicacion(dto ?? {}, req.usuario ?? {});
   }
 
   // cuánto tiene lugar y qué falta (17/11/2026)
-  @Roles('op_salon', 'deposito', 'cajero', 'gerente', 'dueno')
+  @SinHerencia()
+  @Roles('op_salon', 'deposito', 'administrativo', 'cajero', 'gerente', 'dueno')
   @Get('lugares')
   lugares(@Query('sucursalId') sucursalId: string, @Req() req: any) {
     return this.salon.lugares(sucursalId || undefined, req.usuario ?? {});
   }
 
-  @Roles('op_salon', 'deposito', 'cajero', 'gerente', 'dueno')
+  @SinHerencia()
+  @Roles('op_salon', 'deposito', 'administrativo', 'cajero', 'gerente', 'dueno')
   @Get('sin-lugar')
   sinLugar(@Query('sucursalId') sucursalId: string, @Query('categoriaId') categoriaId: string, @Req() req: any) {
     return this.salon.sinLugar(sucursalId, categoriaId || undefined, req.usuario ?? {});
   }
 
-  @Roles('op_salon', 'deposito', 'gerente', 'dueno')
+  @SinHerencia()
+  @Roles('op_salon', 'deposito', 'administrativo', 'gerente', 'dueno')
   @Patch('ubicacion/categoria')
   lugarDeCategoria(@Body() dto: any, @Req() req: any) {
     return this.salon.lugarDeCategoria(dto ?? {}, req.usuario ?? {});
@@ -47,13 +52,15 @@ export class SalonController {
   }
 
   // --- puerta de depósito: el salón lo carga, administración confirma con la factura ---
-  @Roles('op_salon', 'deposito', 'gerente', 'dueno')
+  @SinHerencia()
+  @Roles('op_salon', 'deposito', 'administrativo', 'gerente', 'dueno')
   @Post('ingresos')
   crearIngreso(@Body() dto: any, @Req() req: any) {
     return this.salon.crearIngreso(dto ?? {}, req.usuario ?? {});
   }
 
-  @Roles('op_salon', 'deposito', 'comprador', 'gerente', 'dueno')
+  @SinHerencia()
+  @Roles('op_salon', 'deposito', 'comprador', 'administrativo', 'gerente', 'dueno')
   @Get('ingresos')
   ingresos(@Query('estado') estado?: string) {
     return this.salon.ingresos(estado || 'espera_factura');

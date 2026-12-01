@@ -30,6 +30,8 @@ export async function GET(req: Request) {
     case 'pedidos': return reenviar(`/salon/pedidos${q.get('todos') === '1' ? '?todos=1' : ''}`);
     // fiambrería (19/11/2026): los pedidos con algo para preparar
     case 'fiambreria': return reenviar('/salon/fiambreria');
+    // los huevos (1/12/2026): lo de hoy, los sueltos y lo último
+    case 'huevos': return reenviar(`/salon/huevos${q.get('sucursalId') ? `?sucursalId=${id(q.get('sucursalId'))}` : ''}`);
     // «Tengo parecido» (20/11/2026): lo que se parece al que falta, con stock y precio
     case 'parecidos': return reenviar(`/salon/${q.get('fiambreria') === '1' ? 'fiambreria' : 'pedidos'}/${id(q.get('pedidoId'))}/parecidos?productoId=${id(q.get('productoId'))}${q.get('faltan') ? `&faltan=${id(q.get('faltan'))}` : ''}`);
     // devolver y consultar (21/11/2026): lo que espera a la caja y la charla de un pedido
@@ -71,6 +73,9 @@ export async function POST(req: Request) {
     case 'fiambreria-preparo': return reenviar(`/salon/fiambreria/${id(b.pedidoId)}/preparo`, cuerpo({}));
     // «No hay» desde la ventana de fiambrería (19/11/2026)
     case 'fiambreria-falta': return reenviar(`/salon/fiambreria/${id(b.pedidoId)}/falta`, cuerpo({ productoId: b.productoId, hay: b.hay, reemplazoId: b.reemplazoId, cantidad: b.cantidad }));
+    // los huevos (1/12/2026): cajón a maples, maples a docenas y medias, y deshacer
+    case 'huevos': return reenviar('/salon/huevos', cuerpo({ sucursalId: b.sucursalId, paso: b.paso, cajones: b.cajones, maples: b.maples, docenas: b.docenas, medias: b.medias, rotos: b.rotos }));
+    case 'huevos-deshacer': return reenviar(`/salon/huevos/${id(b.id)}/deshacer`, cuerpo({}));
     default: return NextResponse.json({ message: 'Acción desconocida' }, { status: 400 });
   }
 }

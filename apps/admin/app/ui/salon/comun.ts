@@ -57,7 +57,8 @@ export function useAhora(cada = 1000) {
 
 /** «yesica Romina Cordova» → «Yesica Romina Cordova» (los nombres se cargaron como vinieron). */
 export function nombrePropio(n: string | null | undefined): string {
-  return String(n ?? '').trim().toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase());
+  return String(n ?? '').trim().toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase())
+    .replace(/\bOdb\b/g, 'ODB'); // «Fiambre ODB» (1/12/2026)
 }
 
 /** «Yesica Romina Cordova» → «YC» */

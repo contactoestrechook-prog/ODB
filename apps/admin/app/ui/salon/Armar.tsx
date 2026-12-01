@@ -38,7 +38,8 @@ export function Armar({ verTodos, miId = null, sucursales, onCuenta, irAStock }:
   miId?: string | null;
   sucursales: Sucursal[];
   onCuenta: (n: number) => void;
-  irAStock: () => void;
+  /** sin esta pestaña (solo fiambrería, 1/12/2026) no se ofrece */
+  irAStock?: () => void;
 }) {
   const [pedidos, setPedidos] = useState<PedidoArmar[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -179,10 +180,12 @@ export function Armar({ verTodos, miId = null, sucursales, onCuenta, irAStock }:
               <p className="mt-1 text-sm text-tinta/70">Cuando la caja te asigne uno, se abre solo y el celular vibra.</p>
               {vinoDeCaja && !finalizado && !devuelto && <div className="mt-3">{volverACaja}</div>}
             </div>
-            <div className="border-t border-black/[0.06] pt-4">
-              <p className="text-sm text-tinta">Mientras tanto, cargá dónde está cada producto: así la lista de armado sale en el orden en que caminás el salón.</p>
-              <Boton tamano="chico" variante="secundario" onClick={irAStock} className="mt-3">Cargar lugares</Boton>
-            </div>
+            {irAStock && (
+              <div className="border-t border-black/[0.06] pt-4">
+                <p className="text-sm text-tinta">Mientras tanto, cargá dónde está cada producto: así la lista de armado sale en el orden en que caminás el salón.</p>
+                <Boton tamano="chico" variante="secundario" onClick={irAStock} className="mt-3">Cargar lugares</Boton>
+              </div>
+            )}
           </Tarjeta>
         )}
         {pedidos?.map((p) => (
@@ -217,7 +220,7 @@ export function Armar({ verTodos, miId = null, sucursales, onCuenta, irAStock }:
 
 function SalaDeControl({ pedidos, error, ahora, sucursales, onCuenta, recargar, onVer, irAStock }: {
   pedidos: PedidoArmar[] | null; error: string | null; ahora: number; sucursales: Sucursal[];
-  onCuenta: (n: number) => void; recargar: () => void; onVer: (id: string) => void; irAStock: () => void;
+  onCuenta: (n: number) => void; recargar: () => void; onVer: (id: string) => void; irAStock?: () => void;
 }) {
   const [cola, setCola] = useState<PedidoCola[] | null>(null);
   const [gente, setGente] = useState<Preparador[] | null>(null);
@@ -338,7 +341,7 @@ function SalaDeControl({ pedidos, error, ahora, sucursales, onCuenta, recargar, 
                 ))}
           </Seccion>
 
-          {!(pedidos ?? []).some((p) => p.items.some((i) => i.ubicacion)) && <button type="button" onClick={irAStock} className={unir('block w-full rounded-2xl border border-dashed border-black/15 px-4 py-3 text-left text-sm text-tinta/70 transition-colors hover:border-black/25 hover:bg-white', FOCO)}>
+          {irAStock && !(pedidos ?? []).some((p) => p.items.some((i) => i.ubicacion)) && <button type="button" onClick={irAStock} className={unir('block w-full rounded-2xl border border-dashed border-black/15 px-4 py-3 text-left text-sm text-tinta/70 transition-colors hover:border-black/25 hover:bg-white', FOCO)}>
             <span className="font-semibold text-tinta">¿Dónde está cada producto?</span> Con el lugar cargado, el que arma camina el salón en orden. Cargalo en Stock y ubicación →
           </button>}
         </aside>

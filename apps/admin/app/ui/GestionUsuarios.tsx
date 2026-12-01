@@ -14,7 +14,7 @@ const ROLES: Record<string, { etiqueta: string; descripcion: string }> = {
   deposito: { etiqueta: 'Depósito', descripcion: 'Stock, recepción y pedidos' },
   repartidor: { etiqueta: 'Reparto', descripcion: 'Sus entregas del día' },
   op_salon: { etiqueta: 'Op salón', descripcion: 'Arma los pedidos que le asigna la caja, ve el stock y dónde está cada producto, y carga lo que entra por puerta de depósito (administración lo confirma con la factura)' },
-  fiambreria: { etiqueta: 'Fiambrería', descripcion: 'Arma en el celular los pedidos que le asigna la caja, en su sucursal' },
+  fiambreria: { etiqueta: 'Fiambrería', descripcion: 'Prepara los fiambres, quesos y picadas de los pedidos, fracciona los huevos y arma lo que le asigna la caja. Sin Caja, Stock ni Puerta de depósito' },
 };
 // el principal es el de más alcance: adónde entra al loguearse (igual que la API)
 const ORDEN = ['dueno', 'gerente', 'administrativo', 'comprador', 'cajero', 'deposito', 'repartidor', 'op_salon', 'fiambreria'];
@@ -39,7 +39,9 @@ type Sucursal = { id: string; nombre: string };
 const FORM_VACIO = {
   nombre: '',
   email: '',
-  roles: ['cajero'] as string[],
+  // sin ninguno marcado (1/12/2026): arrancaba con «Caja» y, como se pueden elegir varios,
+  // tocar otro rol lo sumaba. A dos altas de salón y fiambrería se les abrió la Caja.
+  roles: [] as string[],
   clave: '',
   sucursalId: '',
   pin: '',
@@ -61,6 +63,12 @@ function mensajeAccesos(nombre: string, email: string, clave: string) {
 const soloDigitos = (t: string) => (t || '').replace(/\D/g, '');
 const rolesDe = (u: any): string[] => ordenar(Array.isArray(u.roles) && u.roles.length ? u.roles : [u.rol]);
 const etiquetas = (roles: string[]) => roles.map((r) => ROLES[r]?.etiqueta ?? r);
+/** Qué va a ver con los roles marcados: se lee antes de guardar. */
+function ayudaDeRoles(roles: string[]): string {
+  if (!roles.length) return 'Elegí al menos uno: decide por dónde entra y qué ve. Podés marcar más de uno';
+  const [principal, ...otros] = etiquetas(roles);
+  return otros.length ? `Entra por ${principal}; también ve ${otros.join(', ').replace(/, ([^,]*)$/, ' y $1')}` : `Entra por ${principal}. Podés marcar más de uno`;
+}
 
 /**
  * soloCompletar (administración, 19/11/2026): completa nombre, email, WhatsApp y
@@ -415,7 +423,7 @@ export function GestionUsuarios({ usuarios, sucursales, soloCompletar = false }:
             </div>
           ) : (
             <>
-              <Campo etiqueta="Roles" ayuda={form.roles.length > 1 ? `Entra por ${ROLES[form.roles[0]]?.etiqueta}; también ve ${etiquetas(form.roles.slice(1)).join(', ').replace(/, ([^,]*)$/, ' y $1')}` : 'Podés marcar más de uno'}>
+              <Campo etiqueta="Roles" ayuda={ayudaDeRoles(form.roles)}>
                 <div className="flex flex-wrap gap-2" role="group" aria-label="Roles">
                   {ORDEN.map((r) => {
                     const marcado = form.roles.includes(r);

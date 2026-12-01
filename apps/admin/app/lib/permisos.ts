@@ -28,6 +28,18 @@ export function veTodoElArmado(roles: string[]): boolean {
   return roles.includes('cajero') && !roles.some((r) => ROLES_ARMAN.includes(r));
 }
 
+export type PestanaSalon = 'armar' | 'huevos' | 'stock' | 'puerta';
+/**
+ * Las pestañas de Salón (Leandro, 1/12/2026). Los huevos son de fiambrería (el dueño y el
+ * gerente los miran). Quien es SOLO fiambrería no tiene Stock y ubicación ni Puerta de
+ * depósito: los heredaba de op salón. La API lo frena igual (salon.controller).
+ */
+export function pestanasDelSalon(roles: string[]): PestanaSalon[] {
+  const huevos = roles.some((r) => r === 'fiambreria' || r === 'dueno' || r === 'gerente');
+  const soloFiambreria = roles.length > 0 && roles.every((r) => r === 'fiambreria');
+  return ['armar', ...(huevos ? (['huevos'] as const) : []), ...(soloFiambreria ? [] : (['stock', 'puerta'] as const))];
+}
+
 export function esEncerrado(roles: Roles): boolean {
   const l = lista(roles);
   return l.length > 0 && l.every((r) => ROLES_ENCERRADOS.includes(r));

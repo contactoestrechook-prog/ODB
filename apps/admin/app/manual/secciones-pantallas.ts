@@ -177,7 +177,7 @@ export const SECCIONES_PANTALLAS: Seccion[] = [
   // -------------------------------------------------------------- depósito
   {
     id: 'salon-armado',
-    titulo: 'Salón: armar pedidos, lugares y puerta de depósito',
+    titulo: 'Salón: armar pedidos, huevos, lugares y puerta de depósito',
     area: 'Depósito',
     roles: ['op_salon', 'fiambreria', 'deposito', 'cajero', 'gerente', 'dueno'],
     pantallas: ['/salon'],
@@ -186,7 +186,7 @@ export const SECCIONES_PANTALLAS: Seccion[] = [
       {
         tipo: 'texto',
         texto:
-          'Tiene tres pestañas: «Armar pedidos», «Stock y ubicación» y «Puerta de depósito». Quien arma (op salón, fiambrería, depósito) ve solo sus pedidos. Dueños, gerentes y la caja que no arma ven la sala de control: «Esperan quién lo arme», «Se están armando» (cada punto es un producto, en el orden en que se camina el salón), «En la mesa de retiro» y «La gente del salón».',
+          'Tiene hasta cuatro pestañas, según lo que hace cada uno: «Armar pedidos», «Huevos» (fiambrería, el gerente y los dueños), «Stock y ubicación» y «Puerta de depósito». Quien es solo fiambrería ve «Armar pedidos» y «Huevos». Quien arma (op salón, fiambrería, depósito) ve solo sus pedidos. Dueños, gerentes y la caja que no arma ven la sala de control: «Esperan quién lo arme», «Se están armando» (cada punto es un producto, en el orden en que se camina el salón), «En la mesa de retiro» y «La gente del salón».',
       },
       {
         tipo: 'pasos',
@@ -195,6 +195,18 @@ export const SECCIONES_PANTALLAS: Seccion[] = [
           'En «Esperan quién lo arme», tocá «Asignar» en el pedido.',
           'Elegí a la persona: le llega al celular y por WhatsApp, y empieza a correr el reloj.',
           'Para cambiarlo después, «Cambiar quién arma». Para seguirlo, «Ver el armado».',
+        ],
+      },
+      {
+        tipo: 'pasos',
+        titulo: 'Los huevos: de cajón a maple, y de maple a docena (fiambrería)',
+        pasos: [
+          'Entrá a Salón y tocá «Huevos». Si no tenés una sucursal fija, primero elegí en cuál estás.',
+          'Cuando abrís un cajón: en «1. Abrir un cajón» poné cuántos con + y − (de a medio cajón) y tocá «Anotar». Cada cajón son 12 maples.',
+          'Cuando armás docenas: en «2. Pasar maples a docenas» poné los maples que abriste, las docenas, las medias docenas y los huevos rotos.',
+          'Abajo dice cuántos huevos usás y cuántos quedan sueltos; si faltan huevos, no deja anotar. Los sueltos quedan para la próxima.',
+          'Tocá «Anotar lo que armé»: queda con tu nombre y la hora en «Lo último», y se suma en «Hoy».',
+          'Si te equivocaste, tocá «Deshacer» en «Lo último»: cada uno deshace lo suyo del mismo día; el dueño y el gerente, cualquiera. Si esos huevos ya se usaron, primero se deshace lo que se anotó después.',
         ],
       },
       {
@@ -218,6 +230,7 @@ export const SECCIONES_PANTALLAS: Seccion[] = [
       {
         tipo: 'ojo',
         puntos: [
+          'Los huevos y el stock: abrir un cajón nunca cambia el stock, porque la factura ya lo suma como 12 maples. Pasar maples a docenas lo cambia solo si la sucursal vende con ODB. Mientras venda con el sistema anterior queda anotado, la pantalla lo avisa, y se sigue cargando en ese sistema como siempre.',
           'Con los lugares cargados, la lista de armado sale en el orden en que se camina el salón; sin lugar, sale por orden alfabético y el que arma camina de más.',
           'Si a alguien le sacan un pedido que estaba armando, le aparece «Se lo pasaron a otra persona o se canceló: no lo armes».',
           'Si un producto no está en el sistema, la puerta de depósito avisa: «Ese producto no está en el sistema: avisale a administración».',
@@ -1040,7 +1053,7 @@ export const SECCIONES_PANTALLAS: Seccion[] = [
         titulo: 'Para sumar a alguien',
         pasos: [
           'Tocá «Sumar al equipo».',
-          'Poné «Nombre y apellido», email, WhatsApp y los roles (podés marcar más de uno). A caja, salón y fiambrería elegile la sucursal: solo ve y arma los pedidos de esa.',
+          'Poné «Nombre y apellido», email, WhatsApp y los roles: no viene ninguno marcado y podés elegir más de uno. Debajo dice por cuál entra y qué más ve: leelo antes de guardar. A caja, salón y fiambrería elegile la sucursal: solo ve y arma los pedidos de esa.',
           'Poné una clave temporal (mínimo 6 caracteres): la primera vez que entre elige la suya.',
           'Tocá «Guardar y activar» y mandale los accesos con «Enviar por WhatsApp» o «Copiar mensaje».',
         ],
@@ -1056,6 +1069,7 @@ export const SECCIONES_PANTALLAS: Seccion[] = [
       {
         tipo: 'ojo',
         puntos: [
+          'A quien solo hace fiambrería marcale únicamente «Fiambrería»: entra por Salón, con «Armar pedidos» y «Huevos», y no ve la Caja. Si también le marcás «Caja», entra por la Caja.',
           'Administración puede completar las altas que quedaron «Para completar» (email, WhatsApp y clave). Los roles y las bajas son del dueño.',
           '«Eliminar»: si la persona tiene ventas o cajas registradas, se desactiva en vez de borrarse, para no romper el historial. El sistema la saca al minuto.',
         ],
