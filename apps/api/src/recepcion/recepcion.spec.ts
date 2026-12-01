@@ -411,6 +411,38 @@ describe('recibir nunca suma al stock', () => {
   });
 });
 
+describe('la lista de conciliaciones, con lo que ya había sumado', () => {
+  const remito = (id: string, numero: string, orden: number, x: any = {}) => ({
+    id, numero, estado: 'pendiente_conciliar', creado_en: '2026-11-26T21:27:45Z', oc_id: `oc-${id}`, proveedor_id: 'prov', sucursal_id: 'st', confirmado_por: null,
+    proveedor: { id: 'prov', nombre: 'Proveedor' }, sucursal: { id: 'st', nombre: 'Sant Thomas' }, oc: { numero: orden, total: 100 }, ...x,
+  });
+  const linea = (oc: string, sku: string) => ({ oc_id: oc, producto_id: `p-${sku}`, cantidad_recibida: 12, costo_unitario: 50, producto: { sku, nombre: sku } });
+  const tablero = (remitos: any[], factura: any = null) => {
+    const elegido = (m: [string, any[]][]) => String(m.find(([que]) => que === 'select')?.[1][0] ?? '');
+    const { db, ops } = base({ tablas: {
+      remitos: (m) => ({ data: elegido(m).startsWith('id, numero') ? remitos : [], error: null }),
+      ordenes_compra_items: () => ({ data: remitos.flatMap((r) => [linea(r.oc_id, 'A'), ...(r.extra ? [linea(r.oc_id, r.extra)] : [])]), error: null }),
+      facturas_proveedor: (m) => ({ data: !factura || elegido(m).includes('categoria_gasto') ? [] : elegido(m) === 'id' ? [{ id: factura.id }] : [factura], error: null }),
+    } });
+    return new RecepcionService(db, {} as any).tablero().then((t: any) => ({ t, ops }));
+  };
+  const suFactura = { id: 'f1', numero: '0056-00600274', estado: 'pendiente', creado_en: '2026-11-26T21:34:58Z', proveedor_id: 'prov', monto: 100, items: [], remito_id: 'r290', remito: { numero: '0071-00011466', sucursal_id: 'st' } };
+
+  // visto con los datos reales antes de publicar: decía «Falta cargar la factura»
+  it('LA ORDEN 290: un remito que ya tiene su factura no la pide otra vez; el que no la tiene, sí', async () => {
+    const { t } = await tablero([remito('r290', '0071-00011466', 290), remito('r291', '0071-00011999', 291)], suFactura);
+    expect(t.tarjetas.map((x: any) => [x.remito.orden, x.estado])).toEqual([[291, 'espera']]);
+  });
+
+  it('el mismo número dos veces avisa qué se repite, sin darlo por hecho y sin tocar nada', async () => {
+    const { t, ops } = await tablero([remito('a', 'uM382', 128), remito('b', 'uM382', 129, { extra: 'B' }), remito('c', 'uM999', 130)], { ...suFactura, remito_id: null, remito: null });
+    const avisos = t.tarjetas.map((x: any) => [x.remito.orden, x.estado, x.alertas.map((a: any) => [a.tipo, a.repetidos.map((p: any) => p.nombre), a.con.map((c: any) => c.orden)])]);
+    expect(avisos).toEqual([[128, 'revisar', [['repetido', ['A'], [129]]]], [129, 'revisar', [['repetido', ['A'], [128]]]], [130, 'espera', []]]);
+    expect(t.tarjetas[0].alertas[0].texto).toMatch(/^El número uM382 de este proveedor está cargado 2 veces\. Si es la misma entrega, .* también puede ser otra parte que llegó después\.$/);
+    expect(ops.some((x) => x.rpc || x.metodos?.some(([m]) => ['insert', 'update', 'upsert', 'delete'].includes(m)))).toBe(false);
+  });
+});
+
 describe('quién entra a cada cosa', () => {
   let app: INestApplication;
   let rolesHoy: string[] = [];

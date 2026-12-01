@@ -394,8 +394,10 @@ export class RecepcionService {
     }
 
     // 3. Remitos que ya sumaron al stock sin pasar por una recepción
-    const deRecepcion = new Set(cerradas.map((r) => r.remito_id).filter(Boolean));
-    for (const r of remitos.filter((x) => !deRecepcion.has(x.id))) {
+    // Uno que YA tiene su factura no la espera, aunque haya quedado sin cruzar (la orden 290, vista
+    // el 1/12/2026 con los datos reales): pedirla otra vez llevaría a sumar dos veces.
+    const resueltos = new Set([...cerradas.map((r) => r.remito_id), ...comprobantes.map((c) => c.remitoId)].filter(Boolean));
+    for (const r of remitos.filter((x) => !resueltos.has(x.id))) {
       const lineas = remitosDeCerradas.get(r.oc_id) ?? [];
       const sinPrecio = lineas.length > 0 && lineas.every((l) => !(Number(l.precio) > 0));
       const gemelos = remitos.filter((o) => o.id !== r.id && o.proveedor_id === r.proveedor_id && mismoNumero(o.numero, r.numero));
@@ -418,7 +420,7 @@ export class RecepcionService {
           repetidos: lineas.map((l) => ({ nombre: l.nombre ?? 'Producto', cantidad: l.cantidad })), con: [],
         })), ...(gemelos.length ? [{
           tipo: 'repetido',
-          texto: `El número ${r.numero} de este proveedor está cargado ${gemelos.length + 1} veces: lo que se repite sumó de más al stock.`,
+          texto: `El número ${r.numero} de este proveedor está cargado ${gemelos.length + 1} veces. Si es la misma entrega, lo que se repite sumó de más al stock. Fijate antes de corregirlo: también puede ser otra parte que llegó después.`,
           // los productos que están en los dos: son los que sumaron de más
           repetidos: lineas.filter((l) => gemelos.some((g) => (remitosDeCerradas.get(g.oc_id) ?? []).some((x) => x.productoId === l.productoId)))
             .map((l) => ({ nombre: l.nombre ?? 'Producto', cantidad: l.cantidad })),
@@ -691,7 +693,7 @@ export class RecepcionService {
       const remito = f.remito ?? cruzados.find((c) => c.factura_id === f.id) ?? null;
       if (!remito) continue; // con esta factura no entró mercadería
       salida.push({
-        id: f.id, proveedorId: f.proveedor_id, sucursalId: remito.sucursal_id ?? null,
+        id: f.id, proveedorId: f.proveedor_id, sucursalId: remito.sucursal_id ?? null, remitoId: f.remito_id ?? null,
         numeros: [...new Set([f.numero, remito.numero].filter(Boolean))], archivoUrl: f.archivo_url ?? null, creadoEn: f.creado_en,
         contenido: ((f.items ?? []) as any[]).filter((i) => i.producto_id).map((i): LadoComprobante => ({
           productoId: i.producto_id, cantidad: Number(i.cantidad) || 0, precio: i.precio == null ? null : Number(i.precio), sku: i.producto?.sku ?? null, nombre: i.producto?.nombre ?? null,

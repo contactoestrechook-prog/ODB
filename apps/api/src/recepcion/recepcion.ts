@@ -180,6 +180,8 @@ export type Comprobante = {
   numeros: string[];
   archivoUrl: string | null;
   creadoEn: string;
+  /** el remito con el que entró al stock */
+  remitoId?: string | null;
   contenido: LadoComprobante[];
 };
 export type RecepcionParaCruzar = {
