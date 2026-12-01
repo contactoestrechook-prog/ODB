@@ -15,6 +15,7 @@
 import { readFileSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
 import { claveArticulo, fichaTrasRegistro, presentacionDeRenglon, type Presentacion } from '../src/compras/ficha-articulo';
+import { registradoDelRenglon } from '../src/compras/renglones-juntos';
 import { cambiosDeFicha, type FichaArticulo } from '../../admin/app/lib/ficha-articulo';
 import { aplicarCambiosIA, frenarReglasAbsurdas, papelDeLectura } from '../../admin/app/lib/tabla-factura';
 import { fichaDeForma, fichaPorCuenta, firmaDe, formaDe, type Antecedente } from '../../admin/app/lib/forma-proveedor';
@@ -61,7 +62,7 @@ async function todo<T>(tabla: string, columnas: string, orden: string[]): Promis
 
 (async () => {
   const historial = await todo<any>('compras_historial',
-    'proveedor_id, lectura_id, numero, fecha, renglon, producto_id, descripcion, bultos, unidades_por_bulto, sueltas, entra_como, cantidad_stock, importe, incluido, es_descuento, creado_en',
+    'proveedor_id, lectura_id, numero, fecha, renglon, producto_id, descripcion, bultos, unidades_por_bulto, sueltas, unidades, entra_como, cantidad_stock, importe, incluido, es_descuento, creado_en',
     ['fecha', 'creado_en', 'renglon']);
   const idsLectura = [...new Set(historial.map((h) => h.lectura_id).filter(Boolean))] as string[];
   const lecturas = new Map<string, any>();
@@ -126,7 +127,8 @@ async function todo<T>(tabla: string, columnas: string, orden: string[]): Promis
         const i = items[Number(h.renglon) - 1];
         if (!i || String(i.descripcion ?? '') !== String(h.descripcion ?? '')) continue;
         if (h.es_descuento || !h.incluido || !['unidades', 'cajas', 'abiertas', 'peso'].includes(String(h.entra_como ?? ''))) continue;
-        const registrado = num(h.cantidad_stock);
+        // sin lo de otros renglones que se juntaron en este (renglones-juntos.ts)
+        const registrado = registradoDelRenglon(h, grupo, items);
         if (registrado == null || !(registrado > 0)) continue;
         t.renglones++;
         const fila = filaDeLectura(i);
