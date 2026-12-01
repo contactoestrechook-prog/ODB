@@ -209,6 +209,19 @@ export function puedeCargarRepartidores(rol: string | null | undefined): boolean
 }
 
 /**
+ * Quién crea productos (Leandro, 1/12/2026). 'completa': dueño, gerente, compras y
+ * administración. 'ficha': caja y depósito, sin precio, costo ni stock, que completa
+ * administración. Si tiene de los dos, manda la completa. La API decide igual
+ * (catalogo/alta-ficha.ts) y alta-ficha.spec.ts controla que las dos coincidan.
+ */
+export const ROLES_ALTA_PRODUCTO = ['dueno', 'gerente', 'administrativo', 'comprador', 'cajero', 'deposito'];
+export function altaDeProducto(rol: Roles): 'completa' | 'ficha' | null {
+  const l = lista(rol);
+  if (l.some((r) => ['dueno', 'gerente', 'administrativo', 'comprador'].includes(r))) return 'completa';
+  return l.some((r) => r === 'cajero' || r === 'deposito') ? 'ficha' : null;
+}
+
+/**
  * Avisos al celular (6/11/2026): solo los roles a los que la campanita les deja
  * algo que suena (dueños y gerentes: pedidos, pagos y caídas; administrativo: el
  * proveedor para completar). Al resto no se le ofrece: activaría algo que no le

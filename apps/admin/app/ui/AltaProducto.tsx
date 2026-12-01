@@ -18,6 +18,10 @@ import { pesos } from '../lib/formato';
 // Acá: se revisa el código y el nombre CONTRA el catálogo mientras escriben, el
 // precio se propone con el margen del rubro, y se puede encadenar un alta atrás
 // de otra sin volver al listado.
+//
+// soloFicha (caja y depósito, Leandro, 1/12/2026): sin precio, costo, stock,
+// proveedores, foto, SKU ni PLU. Administración recibe el aviso y lo completa. La
+// API descarta esos datos igual (catalogo/alta-ficha.ts).
 
 type Opcion = { id: string; nombre: string; margenSugerido?: number | null };
 type Sucursal = { id: string; nombre: string };
@@ -42,7 +46,7 @@ const redondearPrecio = (p: number) => {
   return Math.round(n / 100) * 100;
 };
 
-export function AltaProducto({ rubros, marcas, sucursales, proveedores = [] }: { rubros: Opcion[]; marcas: Opcion[]; sucursales: Sucursal[]; proveedores?: Proveedor[] }) {
+export function AltaProducto({ rubros, marcas, sucursales, proveedores = [], soloFicha = false }: { rubros: Opcion[]; marcas: Opcion[]; sucursales: Sucursal[]; proveedores?: Proveedor[]; soloFicha?: boolean }) {
   const router = useRouter();
   const params = useSearchParams();
   const volverA = params.get('volver');
@@ -114,7 +118,9 @@ export function AltaProducto({ rubros, marcas, sucursales, proveedores = [] }: {
     return () => clearTimeout(t);
   }, [form.nombre]);
 
-  const listo = form.nombre.trim().length > 1 && !codigoDe && !guardando;
+  // con solo la ficha, los parecidos se contestan antes de guardar (la API lo exige)
+  const faltaContestar = soloFicha && parecidos.length > 0 && !ignorarParecidos;
+  const listo = form.nombre.trim().length > 1 && !codigoDe && !faltaContestar && !guardando;
 
   const guardar = async (seguirCargando: boolean) => {
     setGuardando(true);
@@ -154,6 +160,7 @@ export function AltaProducto({ rubros, marcas, sucursales, proveedores = [] }: {
           precioCaja: num(form.precioCaja),
           precioMayorista: num(form.precioMayorista),
           stockInicial,
+          ...(soloFicha ? { esOtroProducto: ignorarParecidos } : {}),
         }),
       });
       const d = await res.json();
@@ -174,7 +181,8 @@ export function AltaProducto({ rubros, marcas, sucursales, proveedores = [] }: {
       }
 
       if (volverA) { router.push(volverA); return; }
-      if (!seguirCargando) { router.push(`/productos/${d.sku}`); return; }
+      // con solo la ficha se queda acá: no la puede editar, la completa administración
+      if (!seguirCargando && !soloFicha) { router.push(`/productos/${d.sku}`); return; }
 
       // encadenar altas: se conservan rubro y marca, que suelen repetirse
       setHecho({ sku: d.sku, nombre: form.nombre.trim() });
@@ -206,14 +214,18 @@ export function AltaProducto({ rubros, marcas, sucursales, proveedores = [] }: {
       <div className="space-y-2">
         <BotonVolver href={volverA ?? '/productos'} />
         <p className="text-sm text-tinta/70">
-          El SKU se asigna solo. El rubro y la marca que no existan se crean al guardar.
+          {soloFicha
+            ? 'Cargá qué producto es. Administración recibe un aviso para ponerle el precio y el costo; hasta entonces la caja no lo puede vender. El stock entra con la factura.'
+            : 'El SKU se asigna solo. El rubro y la marca que no existan se crean al guardar.'}
         </p>
       </div>
 
       {hecho && (
         <Aviso tono="ok">
           Cargado: <b>{hecho.nombre}</b> · SKU {hecho.sku}.{' '}
-          <Link href={`/productos/${hecho.sku}`} className={ENLACE}>Ver la ficha</Link> · seguí con el próximo.
+          {soloFicha
+            ? 'Queda para que administración le ponga el precio y el costo. Podés cargar otro.'
+            : <><Link href={`/productos/${hecho.sku}`} className={ENLACE}>Ver la ficha</Link> · seguí con el próximo.</>}
         </Aviso>
       )}
 
@@ -228,8 +240,14 @@ export function AltaProducto({ rubros, marcas, sucursales, proveedores = [] }: {
               codigoDe ? (
                 <>
                   Ese código ya es de <b>{codigoDe.nombre}</b> (SKU {codigoDe.sku}).{' '}
-                  <Link href={`/productos/${codigoDe.sku}`} className={ENLACE}>Abrí esa ficha</Link> y cargale el stock ahí:
-                  si lo creás de nuevo, las existencias quedan partidas entre dos productos.
+                  {soloFicha ? (
+                    'Ya está en el sistema: no hace falta crearlo de nuevo.'
+                  ) : (
+                    <>
+                      <Link href={`/productos/${codigoDe.sku}`} className={ENLACE}>Abrí esa ficha</Link> y cargale el stock ahí:
+                      si lo creás de nuevo, las existencias quedan partidas entre dos productos.
+                    </>
+                  )}
                 </>
               ) : undefined
             }
@@ -305,16 +323,25 @@ export function AltaProducto({ rubros, marcas, sucursales, proveedores = [] }: {
 
         <div className="grid gap-3 sm:grid-cols-3">
           <Campo etiqueta="Rubro">
-            <Entrada value={form.rubro} onChange={(e) => campo('rubro', e.target.value)} list="rubros" placeholder="Ej: Aguas" />
+            {soloFicha ? (
+              // de la lista: uno mal escrito crearía otro rubro
+              <Selector value={form.rubro} onChange={(e) => campo('rubro', e.target.value)} vacio="Elegí…">
+                {rubros.map((r) => <option key={r.id} value={r.nombre}>{r.nombre}</option>)}
+              </Selector>
+            ) : (
+              <Entrada value={form.rubro} onChange={(e) => campo('rubro', e.target.value)} list="rubros" placeholder="Ej: Aguas" />
+            )}
           </Campo>
-          <datalist id="rubros">{rubros.map((r) => <option key={r.id} value={r.nombre} />)}</datalist>
+          {!soloFicha && <datalist id="rubros">{rubros.map((r) => <option key={r.id} value={r.nombre} />)}</datalist>}
           <Campo etiqueta="Marca">
             <Entrada value={form.marca} onChange={(e) => campo('marca', e.target.value)} list="marcas" placeholder="Ej: Quilmes" />
           </Campo>
           <datalist id="marcas">{marcas.map((m) => <option key={m.id} value={m.nombre} />)}</datalist>
-          <Campo etiqueta="SKU">
-            <Entrada value={form.sku} onChange={(e) => campo('sku', e.target.value)} placeholder="se asigna solo" className="font-mono" />
-          </Campo>
+          {!soloFicha && (
+            <Campo etiqueta="SKU">
+              <Entrada value={form.sku} onChange={(e) => campo('sku', e.target.value)} placeholder="se asigna solo" className="font-mono" />
+            </Campo>
+          )}
         </div>
       </Tarjeta>
 
@@ -338,11 +365,13 @@ export function AltaProducto({ rubros, marcas, sucursales, proveedores = [] }: {
               type="number" placeholder="—"
             />
           </Campo>
-          <Campo etiqueta="IVA">
-            <Selector value={form.alicuotaIva} onChange={(e) => campo('alicuotaIva', e.target.value)}>
-              {IVA.map((v) => <option key={v} value={v}>{v} %</option>)}
-            </Selector>
-          </Campo>
+          {!soloFicha && (
+            <Campo etiqueta="IVA">
+              <Selector value={form.alicuotaIva} onChange={(e) => campo('alicuotaIva', e.target.value)}>
+                {IVA.map((v) => <option key={v} value={v}>{v} %</option>)}
+              </Selector>
+            </Campo>
+          )}
         </div>
 
         <div className="flex flex-wrap gap-x-5 gap-y-1">
@@ -354,18 +383,21 @@ export function AltaProducto({ rubros, marcas, sucursales, proveedores = [] }: {
             <input type="checkbox" checked={form.vendidoPorPeso} onChange={(e) => campo('vendidoPorPeso', e.target.checked)} className={CHECK} />
             Se vende por peso (balanza)
           </label>
-          <label className={CASILLA}>
-            PLU balanza
-            <span className="w-28">
-              <Entrada value={form.plu} onChange={(e) => campo('plu', e.target.value.replace(/\D/g, ''))} placeholder="ej: 3931" inputMode="numeric" />
-            </span>
-          </label>
+          {!soloFicha && (
+            <label className={CASILLA}>
+              PLU balanza
+              <span className="w-28">
+                <Entrada value={form.plu} onChange={(e) => campo('plu', e.target.value.replace(/\D/g, ''))} placeholder="ej: 3931" inputMode="numeric" />
+              </span>
+            </label>
+          )}
           <label className={CASILLA}>
             <input type="checkbox" checked={form.controlaVencimiento} onChange={(e) => campo('controlaVencimiento', e.target.checked)} className={CHECK} />
             Controla vencimiento
           </label>
         </div>
 
+        {!soloFicha && <>
         <Campo
           etiqueta="Cómo lo pide el cliente"
           ayuda="Lo usan el buscador y el bot de WhatsApp. Si el cliente lo nombra de una manera y la etiqueta dice otra, va acá."
@@ -380,8 +412,10 @@ export function AltaProducto({ rubros, marcas, sucursales, proveedores = [] }: {
         <Campo etiqueta="Descripción (opcional)">
           <AreaTexto value={form.descripcion} onChange={(e) => campo('descripcion', e.target.value)} rows={2} />
         </Campo>
+        </>}
       </Tarjeta>
 
+      {!soloFicha && <>
       {/* FOTO */}
       <Tarjeta className="space-y-3">
         <h2 className={TITULO}>Foto</h2>
@@ -534,15 +568,20 @@ export function AltaProducto({ rubros, marcas, sucursales, proveedores = [] }: {
           </div>
         ))}
       </Tarjeta>
+      </>}
 
+      {faltaContestar && <Aviso tono="atencion">Antes de guardar, fijate arriba si es alguno de los parecidos. Si no es ninguno, tocá «Ninguno es este, sigo».</Aviso>}
       {error && <Aviso tono="error">{error}</Aviso>}
 
       {/* barra fija: cargar de a muchos sin perder el botón de vista */}
       <BarraInferior etiqueta="Guardar el producto">
         <BotonLink href={volverA ?? '/productos'} variante="fantasma" className="max-sm:hidden">Cancelar</BotonLink>
-        <Boton variante="secundario" onClick={() => guardar(true)} disabled={!listo}>
-          Guardar y cargar otro
-        </Boton>
+        {/* con solo la ficha, «Guardar producto» ya deja la pantalla lista para otro */}
+        {!soloFicha && (
+          <Boton variante="secundario" onClick={() => guardar(true)} disabled={!listo}>
+            Guardar y cargar otro
+          </Boton>
+        )}
         <Boton onClick={() => guardar(false)} disabled={!listo}>
           {guardando ? 'Guardando…' : 'Guardar producto'}
         </Boton>

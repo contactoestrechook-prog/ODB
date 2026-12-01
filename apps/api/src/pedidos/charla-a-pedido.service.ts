@@ -6,6 +6,7 @@ import { SUPABASE } from '../supabase.provider';
 import { esfuerzo, jsonDe, MODELO_PRINCIPAL, RAZONAMIENTO } from '../comun/modelos';
 import { conRelevo, relevoMs } from '../comun/relevo-ia';
 import { PedidosService } from './pedidos.service';
+import { exigirPrecio } from './sin-precio';
 import { faltasEnSistema, lineaDeFalta, stockDe } from './sin-stock';
 import {
   autorDe, codigoDePedido, fechaValida, normalizarArmado, notasDelPedido, precioDistinto, resumenDeCharla, textoDelMensaje, transcripcion,
@@ -214,6 +215,7 @@ export class CharlaAPedidoService {
     const tipo: 'retiro' | 'envio' = b.tipo === 'envio' ? 'envio' : 'retiro';
     const direccion = String(b.direccion ?? '').replace(/\s+/g, ' ').trim().slice(0, 300) || null;
     if (tipo === 'envio' && !direccion) throw new BadRequestException('Falta la dirección de entrega');
+    await exigirPrecio(this.db, items.map((i) => i.producto_id)); // si no alcanza el stock, entra sin reservar
 
     // dos toques seguidos (o dos personas a la vez) no crean dos pedidos
     const { data: reciente } = await this.db.from('bot_cotizaciones').select('pedido_id, pedidos(qr_retiro)')

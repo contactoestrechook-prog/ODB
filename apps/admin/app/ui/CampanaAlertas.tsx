@@ -40,7 +40,7 @@ const FAMILIA: Record<string, string> = {
   proveedor_ofrece: 'proveedor', proveedor_incompleto: 'proveedor', proveedor_completo: 'proveedor', oc_enviada: 'proveedor', oc_no_salio: 'atencion', cambio_factura: 'proveedor',
   bot_caido: 'atencion', whatsapp_caido: 'atencion',
   reporte: 'arreglo', arreglo: 'arreglo',
-  abastecimiento: 'stock', transferencia: 'stock',
+  abastecimiento: 'stock', transferencia: 'stock', producto_nuevo: 'stock',
 };
 const URGENTES = new Set(['bot_caido', 'whatsapp_caido', 'oc_no_salio', 'pedido_sin_tomar', 'pedido_sin_aviso']);
 
@@ -65,6 +65,7 @@ const destino = (link: string) =>
         : link.startsWith('/pedidos') ? 'Ver el pedido'
           : link.startsWith('/reportes') ? 'Ver el reporte'
             : link.startsWith('/cierres') ? 'Ver el cierre'
+              : link.startsWith('/productos/') ? 'Completar el producto'
               : link.startsWith('/stock') ? 'Ver en Stock'
                 : link.startsWith('/usuarios') ? 'Completar los usuarios'
                   : 'Abrir';
