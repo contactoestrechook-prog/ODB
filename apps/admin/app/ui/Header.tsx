@@ -80,6 +80,8 @@ export const GRUPOS: Grupo[] = [
       { href: '/presupuestos', label: 'Presupuestos', icono: 'listas' },
       { href: '/caja', label: 'Caja', icono: 'caja', familia: 'Caja y cierres' },
       { href: '/cierres', label: 'Cierres de caja', icono: 'cierres', familia: 'Caja y cierres' },
+      // informe diario para administración (Juan Pablo, 1/12/2026)
+      { href: '/controles-caja', label: 'Controles de caja', icono: 'cierres', familia: 'Caja y cierres' },
       { href: '/salida', label: 'Control de salida', icono: 'salida', familia: 'Caja y cierres' },
       { href: '/facturacion', label: 'Facturación', icono: 'facturacion' },
     ],
@@ -206,6 +208,7 @@ export const TITULOS: Record<string, { titulo: string; bajada: string }> = {
   '/recepcion': { titulo: 'Recepción', bajada: 'Escaneá lo que baja del camión: el remito se arma con lo que realmente entró' },
   '/repartidor': { titulo: 'Mis entregas', bajada: 'Tus entregas asignadas y compartir tu ubicación en vivo' },
   '/salida': { titulo: 'Control de salida', bajada: 'Validación de códigos de Comprá Fácil' },
+  '/controles-caja': { titulo: 'Controles de caja', bajada: 'Lo que hay que mirar de cada día: vendido sin stock, precios de góndola, tickets anulados y ventas demoradas' },
   '/cierres': { titulo: 'Cierres', bajada: 'Cierres de caja por sucursal y diferencias' },
   '/productos': { titulo: 'Productos', bajada: 'Catálogo completo: precios, stock y fotos' },
   '/precios': { titulo: 'Precios', bajada: 'Escaneá y mirá el precio de góndola · imprimí la etiqueta' },

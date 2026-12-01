@@ -23,7 +23,8 @@ export class VentasController {
     if ((dto.descuentoExtra ?? 0) > 0) {
       if (rol !== 'cajero') {
         autorizadoPor = req.usuario?.sub;
-      } else if (!dto.autorizacionToken) {
+      } else if (!dto.autorizacionToken && !dto.demorada) {
+        // una venta demorada ya se cobró: no se rechaza, entra con un control
         throw new ForbiddenException('El descuento manual requiere autorización de un supervisor (PIN)');
       }
     }
@@ -117,11 +118,25 @@ export class VentasController {
     return this.ventas.sumarContactoWhatsapp(dni, dto, req.usuario?.sub);
   }
 
-  // Anular es sensible: solo gerencia, queda auditado y emite nota de crédito
-  @Roles('gerente', 'dueno')
+  // Anular es sensible. Gerente y dueño, con su usuario. La cajera, solo los tickets de
+  // su caja abierta y con el PIN de un encargado (Juan Pablo, 1/12/2026).
+  @Roles('cajero', 'gerente', 'dueno')
   @Post(':id/anular')
-  anular(@Param('id') id: string, @Req() req: any) {
-    return this.ventas.anular(id, req.usuario?.sub);
+  anular(@Param('id') id: string, @Body() dto: { autorizacionToken?: string; motivo?: string } | undefined, @Req() req: any) {
+    return this.ventas.anular(id, {
+      usuarioId: req.usuario?.sub,
+      esJefe: ['gerente', 'dueno'].includes(req.usuario?.rol),
+      esDueno: req.usuario?.rol === 'dueno',
+      autorizacionToken: dto?.autorizacionToken,
+      motivo: dto?.motivo,
+    });
+  }
+
+  // Una devolución por Mercado Pago que quedó sin confirmar: la misma, sin repetirla
+  @Roles('dueno')
+  @Post('reembolsos/:id/reintentar')
+  reintentarReembolso(@Param('id') id: string) {
+    return this.ventas.reintentarReembolso(id);
   }
 
   // Sin supervisor en el local: la cajera pide la autorización a distancia y la sigue.

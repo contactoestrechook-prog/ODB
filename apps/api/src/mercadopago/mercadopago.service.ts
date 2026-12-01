@@ -652,7 +652,9 @@ export class MercadoPagoService {
 
   // Devuelve la plata de un pago de QR. Con `monto` hace un reembolso parcial.
   // MP es idempotente por X-Idempotency-Key: reintentar no devuelve dos veces.
-  async reembolsar(paymentId: string, monto?: number, cuentaSlug?: string) {
+  // `clave`: la de cada devolución (ventas/reembolsos-mp.ts). Sin ella, dos iguales del
+  // mismo pago eran una sola para MP y la segunda no devolvía nada (1/12/2026).
+  async reembolsar(paymentId: string, monto?: number, cuentaSlug?: string, clave?: string) {
     const cuentas = await cuentasMP(this.db);
     const cuenta = cuentaSlug ? cuentas.find((c) => c.slug === cuentaSlug) : cuentas[0];
     if (!cuenta) throw new BadRequestException('No hay credenciales de Mercado Pago para devolver el pago');
@@ -662,15 +664,17 @@ export class MercadoPagoService {
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${cuenta.token}`,
-        'X-Idempotency-Key': `odb-refund-${paymentId}-${monto ?? 'total'}`,
+        'X-Idempotency-Key': clave ?? `odb-refund-${paymentId}-${monto ?? 'total'}`,
       },
       body: cuerpo,
     });
     const texto = await r.text().catch(() => '');
     if (!r.ok) {
       this.log.warn(`MP rechazó el reembolso del pago ${paymentId}: ${r.status} ${texto.slice(0, 200)}`);
-      throw new BadRequestException(
-        `Mercado Pago no pudo devolver el pago (${r.status}). ${texto.slice(0, 200)}`,
+      // mpStatus: quien llama tiene que saber si fue un rechazo o si no contestó
+      throw Object.assign(
+        new BadRequestException(`Mercado Pago no pudo devolver el pago (${r.status}). ${texto.slice(0, 200)}`),
+        { mpStatus: r.status },
       );
     }
     let d: any = null;

@@ -3,10 +3,15 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { ResumenCierre } from '../ui/ResumenCierre';
-import { Aviso, BarraInferior, Boton, BotonLink, Entrada, IconoCerrar, IconoOk, Modal, Selector, unir, useConfirmar, FOCO, ROTULO } from '../ui/kit';
+import { Aviso, BarraInferior, Boton, BotonLink, Entrada, IconoCerrar, IconoOk, Modal, Selector, TextoClaro, unir, useConfirmar, FOCO, ROTULO } from '../ui/kit';
 import { hora, pesos } from '../lib/formato';
 import { coincideAproximado, terminosDeBusqueda } from '../lib/busqueda';
 import MiTurno from './MiTurno';
+import { AnularTicket } from './AnularTicket';
+import {
+  ESPERA_MS, borrarVenta, discosDelNavegador, guardarVenta, mandarGuardadas, quePaso, traerColaVieja, ventasSinMandar,
+  type Disco, type Respuesta, type Resultado, type VentaGuardada,
+} from './ventas-sin-mandar';
 import { NotasTicket, type NotaTicket } from './NotasTicket';
 import { cuentaDePedidos, EVENTO_CUENTA, type CuentaPedidos } from '../ui/AvisoPedidoNuevo';
 import { cuantos } from '../lib/texto-claro';
@@ -35,7 +40,9 @@ type Producto = {
   cantidadBalanza?: number; // kilos o unidades que dice la etiqueta
 };
 
-type Renglon = Producto & { cantidad: number };
+// gondola: el precio que decía la góndola, con la autorización de un encargado atada a
+// ese producto y a ese precio
+type Renglon = Producto & { cantidad: number; gondola?: { precio: number; token: string; nombre: string } };
 
 type Cliente = {
   existe: boolean;
@@ -93,8 +100,6 @@ type Estacionado = {
   ts: number;
 };
 
-type VentaPendiente = { ventaId: string; body: any; ticket: TicketData; ts: number };
-
 const norm = (s: string) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 const MEDIOS = [
@@ -133,7 +138,6 @@ const LS = {
   sesion: 'odb_caja_sesion',
   carrito: 'odb_caja_carrito',
   estacionados: 'odb_caja_estacionados',
-  cola: 'odb_caja_cola',
   autoprint: 'odb_caja_autoprint',
 };
 const leerLS = <T,>(k: string, def: T): T => {
@@ -323,12 +327,23 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
   // devolución pedida a distancia (sin supervisor en el local): se sigue hasta que la aprueban o rechazan
   type DevPedido = { id: string; monto: number; estado: 'pendiente' | 'aprobada' | 'rechazada' | 'error'; respuesta?: string | null; resueltaPor?: string | null; resultado?: any; error?: string | null; avisados?: string[] };
   const [devPedido, setDevPedido] = useState<DevPedido | null>(null);
-  const [devEfectivo, setDevEfectivo] = useState(true);
+  const [devMedio, setDevMedio] = useState<'efectivo' | 'mercadopago' | 'otro'>('efectivo');
   const [procesando, setProcesando] = useState(false);
 
   // tickets estacionados + cola offline + impresión
   const [estacionados, setEstacionados] = useState<Estacionado[]>([]);
-  const [cola, setCola] = useState<VentaPendiente[]>([]);
+  // lo que el servidor todavía no confirmó: ver ventas-sin-mandar.ts
+  const [cola, setCola] = useState<VentaGuardada[]>([]);
+  const [verCola, setVerCola] = useState(false);
+  const [anulando, setAnulando] = useState<{ id: string; total: number } | null>(null);
+  const [turnoClave, setTurnoClave] = useState(0); // Mi turno se relee después de anular
+  const [gondola, setGondola] = useState<{ sku: string; nombre: string; precio: string; pin: string; error: string } | null>(null);
+  const [mandandoCola, setMandandoCola] = useState(false);
+  const discosRef = useRef<Disco[]>([]);
+  // el número del último intento que quedó en duda sin poder guardarse: si el ticket no
+  // cambió, se repite el mismo y el servidor no la registra dos veces
+  const enDudaRef = useRef<{ ventaId: string; firma: string } | null>(null);
+  const mandandoRef = useRef<Promise<{ registradas: number; cortada: boolean }> | null>(null);
   const [ticket, setTicket] = useState<TicketData | null>(null); // lo que se imprime
   const [autoPrint, setAutoPrint] = useState(true);
   const [ultima, setUltima] = useState<{ ventaId: string; ticket: TicketData } | null>(null);
@@ -360,14 +375,16 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
   useEffect(() => {
     setCarrito(leerLS<Renglon[]>(LS.carrito, []));
     setEstacionados(leerLS<Estacionado[]>(LS.estacionados, []));
-    setCola(leerLS<VentaPendiente[]>(LS.cola, []));
+    discosRef.current = discosDelNavegador();
+    // que el navegador no borre estas ventas si le falta lugar
+    void navigator.storage?.persist?.().catch(() => false);
+    void traerColaVieja(discosRef.current, window.localStorage).catch(() => {}).then(() => releerCola());
     setAutoPrint(leerLS<boolean>(LS.autoprint, true));
     setSesion(leerLS<SesionCaja | null>(LS.sesion, null));
     setHidratado(true);
   }, []);
   useEffect(() => { if (hidratado) escribirLS(LS.carrito, carrito); }, [carrito, hidratado]);
   useEffect(() => { if (hidratado) escribirLS(LS.estacionados, estacionados); }, [estacionados, hidratado]);
-  useEffect(() => { if (hidratado) escribirLS(LS.cola, cola); }, [cola, hidratado]);
   useEffect(() => { if (hidratado) escribirLS(LS.autoprint, autoPrint); }, [autoPrint, hidratado]);
   useEffect(() => { if (hidratado) escribirLS(LS.sesion, sesion); }, [sesion, hidratado]);
 
@@ -430,6 +447,13 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
     if (!(contado >= 0)) return;
     setCerrando(true);
     try {
+      // Primero se manda lo que falte: el arqueo tiene que contar todas las ventas.
+      // Las que el servidor ya guardó y no pudo registrar no traban el cierre.
+      await vaciarCola(true);
+      const faltan = (await ventasSinMandar(discosRef.current)).filter((v) => !v.recibida && v.body?.sesionCajaId === sesion.sesionId);
+      if (faltan.length) {
+        throw new Error(`Todavía no se puede cerrar: ${faltan.length === 1 ? 'hay 1 venta sin mandar' : `hay ${faltan.length} ventas sin mandar`}. Están guardadas en esta computadora y se mandan solas cuando vuelva la conexión.`);
+      }
       const r = await fetch('/api/caja', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -511,11 +535,16 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
     ? pagos.reduce((a, b) => (Number(b.monto) > Number(a.monto) ? b : a)).medio
     : medio;
   const esContado = medioDelPrecio === 'efectivo' || medioDelPrecio === 'transferencia';
-  const precioDe = (r: Renglon | Producto) => {
+  const precioNormal = (r: Renglon | Producto) => {
     const conMayorista = mayorista && r.precioMayorista != null;
     const contado = conMayorista ? r.precioContadoMayorista : r.precioContado;
     if (esContado && contado != null) return Number(contado) || 0;
     return Number(conMayorista ? r.precioMayorista : r.precio) || 0;
+  };
+  // el más bajo de los dos, igual que la base
+  const precioDe = (r: Renglon | Producto) => {
+    const g = 'gondola' in r ? r.gondola : undefined;
+    return g ? Math.min(precioNormal(r), g.precio) : precioNormal(r);
   };
   const conDescuentoContado = (r: Renglon | Producto) =>
     esContado && ((mayorista && r.precioMayorista != null) ? r.precioContadoMayorista : r.precioContado) != null;
@@ -606,7 +635,7 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
       return [...c, { ...p, cantidad: cant }];
     });
     const sinStock = p.stock != null && p.stock <= 0;
-    if (sinStock) setEstado({ tipo: 'error', texto: `⚠ ${p.nombre}: ${textoSinStock(p)}. Si lo tenés en la mano, el stock está mal: avisá a depósito.` });
+    if (sinStock) setEstado({ tipo: 'ok', texto: `${p.nombre}: ${textoSinStock(p)}. Si lo tenés en la mano, cobralo: queda en el informe de administración.` });
     else if (cantidadFija != null && p.porPeso) setEstado({ tipo: 'ok', texto: `⚖ ${p.nombre}: ${cantidadFija.toFixed(3).replace('.', ',')} kg a ${pesos(p.precio)} el kilo = ${pesos((p.precio ?? 0) * cantidadFija)}` });
     else if (cantidadFija != null && cantidadFija !== 1) setEstado({ tipo: 'ok', texto: `${cantidadFija} × ${p.nombre} (etiqueta de balanza)` });
     else if (multiplicador) setEstado({ tipo: 'ok', texto: `×${multiplicador} · ${p.nombre}` });
@@ -1055,6 +1084,33 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
     return d;
   }
 
+  // PRECIO DE LA GÓNDOLA (Juan Pablo, 1/12/2026): se cobra ése, con el PIN de un encargado
+  async function aplicarGondola() {
+    if (!gondola) return;
+    const r = carrito.find((x) => x.sku === gondola.sku);
+    if (!r) { setGondola(null); return; }
+    const precio = Number(gondola.precio.replace(/\./g, '').replace(',', '.'));
+    if (!(precio > 0)) { setGondola({ ...gondola, error: 'Poné el precio que dice la góndola' }); return; }
+    if (precio >= precioNormal(r)) { setGondola({ ...gondola, error: `Ya se cobra ${pesos(precioNormal(r))}, que no es más caro` }); return; }
+    if (!gondola.pin.trim()) { setGondola({ ...gondola, error: 'Falta el PIN del encargado' }); return; }
+    setProcesando(true);
+    try {
+      const res = await fetch('/api/caja', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accion: 'autorizar-encargado', pin: gondola.pin.trim(), para: 'precio_gondola', datos: { sku: r.sku, precio } }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(typeof d?.message === 'string' ? d.message : 'No se pudo autorizar');
+      const final = Math.round(precio * 100) / 100;
+      setCarrito((c) => c.map((x) => (x.sku === r.sku ? { ...x, gondola: { precio: final, token: d.token, nombre: d.nombre } } : x)));
+      setGondola(null);
+      setEstado({ tipo: 'ok', texto: `${r.nombre}: se cobra ${pesos(final)}, el precio de la góndola. Autorizó ${d.nombre}.` });
+    } catch (e) {
+      setGondola((g) => (g ? { ...g, pin: '', error: e instanceof Error ? e.message : 'No se pudo autorizar' } : g));
+    }
+    setProcesando(false);
+  }
+
   async function aplicarDescuento() {
     const monto = Number(descBuf);
     if (!(monto > 0)) { setEstado({ tipo: 'error', texto: 'Ingresá el monto del descuento' }); return; }
@@ -1139,7 +1195,7 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
         body: JSON.stringify({
           ventaId: devVenta.id,
           items,
-          reintegro: devEfectivo ? 'efectivo' : 'otro',
+          reintegro: devMedio,
           sesionCajaId: sesion?.sesionId,
           autorizacionToken: aut.token,
         }),
@@ -1149,7 +1205,7 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
       setModalExtra(null);
       setPinBuf('');
       const ncTxt = d.nc ? ` · ${fmtNumero(d.nc)}` : '';
-      setEstado({ tipo: 'ok', texto: `✓ Devolución de ${pesos(d.monto)}${ncTxt} — stock repuesto${devEfectivo ? ' y egreso de caja registrado' : ''}` });
+      setEstado({ tipo: 'ok', texto: `✓ Devolución de ${pesos(d.monto)}${ncTxt} — stock repuesto${devMedio === 'efectivo' ? ' y egreso de caja registrado' : ''}.${d.mp ? (d.mp.estado === 'devuelto' ? ' La plata ya volvió por Mercado Pago.' : ' La plata todavía NO volvió por Mercado Pago: ya se avisó a los dueños. No la devuelvas en efectivo.') : ''}` });
     } catch (e) {
       setEstado({ tipo: 'error', texto: e instanceof Error ? e.message : 'No se pudo devolver' });
     }
@@ -1170,7 +1226,7 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
     try {
       const r = await fetch('/api/devolucion-pedir', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ventaId: devVenta.id, items, reintegro: devEfectivo ? 'efectivo' : 'otro', sesionCajaId: sesion?.sesionId }),
+        body: JSON.stringify({ ventaId: devVenta.id, items, reintegro: devMedio, sesionCajaId: sesion?.sesionId }),
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.message ?? 'No se pudo pedir la autorización');
@@ -1387,6 +1443,67 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cobroMP?.estado]);
 
+  // ---- NINGUNA VENTA SE PIERDE (Leandro, 1/12/2026) ----
+  async function releerCola() {
+    try { setCola(await ventasSinMandar(discosRef.current)); } catch { /* no se pudo leer: queda lo que había */ }
+  }
+  // Nunca tira error: sin respuesta a tiempo, o con una que no se entiende, se reintenta
+  async function pedirVenta(cuerpo: any): Promise<Respuesta> {
+    const corte = new AbortController();
+    const reloj = setTimeout(() => corte.abort(), ESPERA_MS);
+    try {
+      const r = await fetch('/api/venta', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo), signal: corte.signal,
+      });
+      return { status: r.status, datos: await r.json().catch(() => null) };
+    } catch {
+      return { status: null, datos: null };
+    } finally {
+      clearTimeout(reloj);
+    }
+  }
+  // Se guarda en el disco ANTES de mandarla y se borra solo si el servidor la registró
+  // (o la rechazó con la cajera adelante: ahí la venta no se hizo y el ticket sigue en
+  // pantalla). `guardada: false` = quedó sin mandar y sin guardar: el ticket no se borra.
+  async function mandarVenta(v: VentaGuardada): Promise<{ paso: Resultado; datos: any; status: number | null; guardada: boolean }> {
+    const discos = discosRef.current;
+    const antes = await guardarVenta(discos, { ...v, enCurso: Date.now(), ultimo: Date.now() });
+    const r = await pedirVenta(v.body);
+    const paso = quePaso(r);
+    let guardada = antes;
+    if (paso === 'reintentar') guardada = (await guardarVenta(discos, { ...v, enCurso: null, ultimo: Date.now() })) || antes;
+    else await borrarVenta(discos, v.ventaId);
+    await releerCola();
+    return { paso, datos: r.datos ?? {}, status: r.status, guardada };
+  }
+  // Una ronda a la vez; con dos pestañas abiertas, una sola manda
+  function vaciarCola(todas = false): Promise<{ registradas: number; cortada: boolean }> {
+    if (mandandoRef.current) return todas ? mandandoRef.current.then(() => vaciarCola(true)) : mandandoRef.current;
+    const ronda = () => mandarGuardadas({
+      discos: discosRef.current,
+      mandar: pedirVenta,
+      todas,
+      alRegistrar: (v) => { if (v.mpCobroId) void pedirMP({ accion: 'venta', id: v.mpCobroId, ventaId: v.ventaId }).catch(() => {}); },
+    });
+    const conTurno = async () => (navigator.locks ? await navigator.locks.request('odb-caja-ventas', ronda) : await ronda());
+    const p = conTurno()
+      .then((r) => {
+        if (r.registradas) {
+          setSinRed(false);
+          setEstado({ tipo: 'ok', texto: r.registradas === 1 ? '✓ Se mandó 1 venta que estaba guardada' : `✓ Se mandaron ${r.registradas} ventas que estaban guardadas` });
+        } else if (r.cortada) setSinRed(true);
+        return r;
+      })
+      .finally(() => { mandandoRef.current = null; void releerCola(); });
+    mandandoRef.current = p;
+    return p;
+  }
+  async function mandarAhora() {
+    setMandandoCola(true);
+    try { await vaciarCola(true); } catch (e) { setEstado({ tipo: 'error', texto: e instanceof Error ? e.message : 'No se pudieron mandar' }); }
+    setMandandoCola(false);
+  }
+
   async function cobrar() {
     if (carrito.length === 0 || cobrando) return;
     // La restricción del candado también acá: el botón puede haber quedado
@@ -1433,13 +1550,15 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
     setCobrando(true);
     setEstado(null);
 
-    const ventaId = crypto.randomUUID(); // idempotencia: si se corta la red, el reintento no duplica
+    // idempotencia: si se corta la red, el reintento no duplica
+    const firma = JSON.stringify([carrito.map((r) => [r.sku, r.cantidad, r.gondola?.precio]), pagosVenta, descuento?.monto ?? 0, sesion?.sesionId]);
+    const ventaId = enDudaRef.current?.firma === firma ? enDudaRef.current.ventaId : crypto.randomUUID();
     const body = {
       ventaId,
       sucursalId,
       canal: 'mostrador',
       comprobante,
-      items: carrito.map((r) => ({ sku: r.sku, cantidad: r.cantidad })),
+      items: carrito.map((r) => ({ sku: r.sku, cantidad: r.cantidad, ...(r.gondola ? { precioGondola: r.gondola.precio, gondolaToken: r.gondola.token } : {}) })),
       pagos: pagosVenta,
       clienteDni: cliente?.dni ?? (dni.trim() || undefined),
       sesionCajaId: sesion?.sesionId,
@@ -1458,27 +1577,38 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
       total: precioDe(r) * r.cantidad,
     }));
 
-    let res: Response;
-    try {
-      res = await fetch('/api/venta', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-    } catch {
-      // SIN RED: la venta va a la cola y se reintenta sola. El negocio no para.
-      const t = armarTicket({ items: itemsLocales, total: totalFinal, descuento: Math.max(0, subtotalLista - totalFinal) }, { offline: true });
-      setCola((c) => [...c, { ventaId, body, ticket: t, ts: Date.now() }]);
+    const ticketSinRed = armarTicket({ items: itemsLocales, total: totalFinal, descuento: Math.max(0, subtotalLista - totalFinal) }, { offline: true });
+    const venta: VentaGuardada = {
+      ventaId, body, ticket: ticketSinRed, ts: Date.now(),
+      cobrado: carrito.map((r) => ({ sku: r.sku, cantidad: r.cantidad, precioUnitario: Math.round(precioDe(r) * 100) / 100 })),
+      ...(cobroMPRef.current?.id && cobroMPRef.current.estado === 'aprobado' ? { mpCobroId: cobroMPRef.current.id } : {}),
+    };
+    // Sin internet, con el servidor caído o sin respuesta: la venta ya está en el disco
+    // y se manda sola. El negocio no para.
+    const quedaGuardada = (guardada: boolean, status: number | null) => {
       setSinRed(true);
-      setEstado({ tipo: 'ok', texto: `⚡ Sin conexión: venta guardada (${pesos(total)}). Se envía sola al volver internet.` });
-      if (autoPrint) imprimir(t);
+      if (!guardada) {
+        enDudaRef.current = { ventaId, firma };
+        setEstado({ tipo: 'error', texto: 'No hay conexión y esta computadora no pudo guardar la venta. NO cierres esta pantalla ni borres el ticket: avisá a un encargado y volvé a tocar Cobrar cuando haya conexión.' });
+        setCobrando(false);
+        return;
+      }
+      setEstado({
+        tipo: 'ok',
+        texto: status === 401
+          ? `Venta guardada (${pesos(totalFinal)}). Para mandarla hay que volver a entrar con tu usuario: no se pierde.`
+          : `⚡ Sin conexión con el sistema: venta guardada (${pesos(totalFinal)}). Se manda sola cuando vuelva.`,
+      });
+      fijarCobroMP(null);
+      if (autoPrint) imprimir(ticketSinRed);
       limpiarVenta();
       setCobrando(false);
-      return;
-    }
+    };
 
-    const datos = await res.json().catch(() => ({}));
-    if (res.ok) {
+    const { paso, datos, status, guardada } = await mandarVenta(venta);
+    if (paso === 'reintentar') { quedaGuardada(guardada, status); return; }
+    enDudaRef.current = null;
+    if (paso === 'registrada') {
       setSinRed(false);
       const numero = datos.comprobante ? fmtNumero(datos.comprobante) : undefined;
       const t = armarTicket(
@@ -1500,7 +1630,7 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
       const compTxt = datos.prueba ? 'PRUEBA (sin ARCA)' : numero ?? ETIQUETA_COMP[comprobante];
       setEstado({
         tipo: 'ok',
-        texto: `✓ ${compTxt} · ${pesos(datos.total)}${Number(datos.descuento) > 0 ? ` (ahorró ${pesos(datos.descuento)})` : ''}${datos.tipo_cliente ? ` · ${datos.tipo_cliente}` : ''}${vueltoTxt}${datos.comprobanteError ? ` · ⚠ comprobante manual: ${datos.comprobanteError}` : ''}`,
+        texto: `✓ ${compTxt} · ${pesos(Number(datos.total ?? totalFinal))}${Number(datos.descuento) > 0 ? ` (ahorró ${pesos(datos.descuento)})` : ''}${datos.tipo_cliente ? ` · ${datos.tipo_cliente}` : ''}${vueltoTxt}${datos.comprobanteError ? ` · ⚠ comprobante manual: ${datos.comprobanteError}` : ''}`,
       });
       if (autoPrint) imprimir(t);
       limpiarVenta();
@@ -1517,13 +1647,10 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
       if (pin && pin.trim()) {
         try {
           const aut = await autorizarPin(pin.trim());
-          const res2 = await fetch('/api/venta', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...body, autorizacionToken: aut.token }),
-          });
-          const d2 = await res2.json().catch(() => ({}));
-          if (res2.ok) {
+          const r2 = await mandarVenta({ ...venta, body: { ...body, autorizacionToken: aut.token } });
+          const d2 = r2.datos;
+          if (r2.paso === 'reintentar') { quedaGuardada(r2.guardada, r2.status); return; }
+          if (r2.paso === 'registrada') {
             setEstado({ tipo: 'ok', texto: `✓ Venta autorizada por ${aut.nombre} · ${pesos(d2.total)}` });
             if (autoPrint) imprimir(armarTicket({ items: itemsLocales, total: Number(d2.total ?? totalFinal), descuento: Number(d2.descuento ?? 0) }, {}));
             limpiarVenta();
@@ -1542,59 +1669,20 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
     setCobrando(false);
   }
 
-  // ---- cola offline: reintento automático cada 15s (idempotente por ventaId) ----
+  // ---- lo guardado se manda solo: al abrir, cada 15 segundos y apenas vuelve internet ----
+  // NUNCA se borra por un error: antes cualquier respuesta que no fuera «ok» (hasta un
+  // 500 con el servidor caído) sacaba la venta de la cola para siempre.
+  const vaciarRef = useRef<() => void>(() => {});
+  vaciarRef.current = () => { if (cola.length) void vaciarCola().catch(() => {}); };
+  const hayCola = cola.length > 0;
   useEffect(() => {
-    if (!cola.length) return;
-    const timer = setInterval(async () => {
-      const pendiente = cola[0];
-      try {
-        const r = await fetch('/api/venta', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(pendiente.body),
-        });
-        if (r.ok) {
-          setSinRed(false);
-          setCola((c) => c.filter((p) => p.ventaId !== pendiente.ventaId));
-          setEstado({ tipo: 'ok', texto: `✓ Venta pendiente enviada (${pesos(pendiente.ticket.total)})` });
-        } else {
-          const d = await r.json().catch(() => ({}));
-          // error de negocio (p.ej. sin stock): sacarla de la cola y avisar fuerte
-          setCola((c) => c.filter((p) => p.ventaId !== pendiente.ventaId));
-          setEstado({ tipo: 'error', texto: `⚠ Venta offline rechazada: ${d.message ?? 'error'} — revisala en Ventas` });
-        }
-      } catch {
-        setSinRed(true); // sigue sin red: se reintenta en el próximo ciclo
-      }
-    }, 15000);
-    return () => clearInterval(timer);
-  }, [cola]);
-
-  async function anularUltima() {
-    if (!ultima) return;
-    if (
-      !(await confirmar({
-        titulo: `¿Anular la última venta (${pesos(ultima.ticket.total)})?`,
-        texto: 'Devuelve stock y emite nota de crédito.',
-        variante: 'peligro',
-        textoConfirmar: 'Anular',
-      }))
-    )
-      return;
-    try {
-      const r = await fetch('/api/anular', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ventaId: ultima.ventaId }),
-      });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.message ?? 'No se pudo anular');
-      setEstado({ tipo: 'ok', texto: `✓ Venta anulada (${pesos(d.total)}) — stock devuelto y NC emitida` });
-      setUltima(null);
-    } catch (e) {
-      setEstado({ tipo: 'error', texto: e instanceof Error ? e.message : 'No se pudo anular (requiere gerente)' });
-    }
-  }
+    if (!hayCola) return;
+    const mandar = () => vaciarRef.current();
+    mandar();
+    const timer = setInterval(mandar, 15000);
+    window.addEventListener('online', mandar);
+    return () => { clearInterval(timer); window.removeEventListener('online', mandar); };
+  }, [hayCola]);
 
   // Atajos de teclado (el equipo pidió operar con mínimo mouse).
   cobrarRef.current = cobrar;
@@ -1748,8 +1836,16 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
           {(sesion || sinRed || cola.length > 0 || enPrueba) && (
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               {sesion && <span className="rounded-full bg-white/10 px-2.5 py-1 text-xs text-crema/80">{sesion.cajaNombre}</span>}
-              {sinRed && <span className="rounded-full bg-marca px-2.5 py-1 text-xs font-semibold text-white">SIN RED · {cola.length} en cola</span>}
-              {!sinRed && cola.length > 0 && <span className="rounded-full bg-atencion px-2.5 py-1 text-xs font-semibold text-white">{cola.length} por enviar</span>}
+              {sinRed && cola.length === 0 && <span className="rounded-full bg-marca px-2.5 py-1 text-xs font-semibold text-white">SIN CONEXIÓN</span>}
+              {cola.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setVerCola(true)}
+                  className={unir('min-h-9 rounded-full px-3 py-1 text-xs font-semibold text-white underline underline-offset-2', sinRed ? 'bg-marca' : 'bg-atencion', FOCO)}
+                >
+                  {sinRed ? 'SIN CONEXIÓN · ' : ''}{cuantos(cola.length, 'venta')} sin mandar
+                </button>
+              )}
               {enPrueba && <span className="rounded-full bg-atencion px-2.5 py-1 text-xs font-bold tracking-wide text-white">MODO PRUEBA · NO FACTURA</span>}
             </div>
           )}
@@ -2169,7 +2265,7 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
                       {r.nombre}
                       {r.stock != null && r.stock <= 0 && <span className="ml-2 inline-block rounded-full bg-marca/15 px-2 py-0.5 align-middle text-xs font-semibold text-marca-hondo">sin stock{r.sinStockDesde ? ` · desde el ${fechaCorta(r.sinStockDesde)}` : ''}</span>}
                     </p>
-                    <p className="text-xs text-tinta/60">{pesos(precioDe(r))} {r.porPeso ? 'el kilo' : 'c/u'}{mayorista && r.precioMayorista != null ? ' · may.' : ''}{conDescuentoContado(r) ? ' · 10% contado' : ''}{r.descuento ? ` · ${r.descuento}` : ''}{sel ? (r.porPeso ? ' · tocá los números: gramos' : ' · tocá los números para la cantidad') : ''}</p>
+                    <p className="text-xs text-tinta/60">{pesos(precioDe(r))} {r.porPeso ? 'el kilo' : 'c/u'}{mayorista && r.precioMayorista != null ? ' · may.' : ''}{r.gondola && precioDe(r) < precioNormal(r) ? ` · precio de góndola (autorizó ${r.gondola.nombre})` : conDescuentoContado(r) ? ' · 10% contado' : ''}{r.descuento ? ` · ${r.descuento}` : ''}{sel ? (r.porPeso ? ' · tocá los números: gramos' : ' · tocá los números para la cantidad') : ''}</p>
                   </button>
                   {!r.porPeso && <button type="button" onClick={() => cambiarCantidad(r.sku, -1)} className={unir('order-3 size-11 shrink-0 rounded-xl border border-black/15 bg-white text-2xl text-tinta active:scale-95 sm:order-none sm:size-12', FOCO)} aria-label="Restar">−</button>}
                   {r.porPeso ? (
@@ -2202,6 +2298,15 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
                   <button type="button" onClick={() => quitar(r.sku)} className={unir('order-2 grid h-11 w-10 shrink-0 place-items-center self-start rounded-xl text-tinta/60 hover:text-marca-hondo active:text-marca sm:order-none sm:h-12 sm:self-center', FOCO)} aria-label="Quitar">
                     <IconoCerrar className="size-6" />
                   </button>
+                  {sel && !sinRed && (
+                    <button
+                      type="button"
+                      onClick={() => setGondola({ sku: r.sku, nombre: r.nombre, precio: '', pin: '', error: '' })}
+                      className={unir('order-4 min-h-11 basis-full rounded-xl text-left text-sm font-semibold text-marca-hondo underline underline-offset-2 sm:basis-auto', FOCO)}
+                    >
+                      En la góndola dice menos
+                    </button>
+                  )}
                 </div>
               );
             })}
@@ -2460,7 +2565,7 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
               >
                 Nota
               </Boton>
-              <Boton variante="peligro" onClick={anularUltima}>
+              <Boton variante="peligro" onClick={() => setAnulando({ id: ultima.ventaId, total: ultima.ticket.total })}>
                 Anular última
               </Boton>
             </div>
@@ -2581,11 +2686,78 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
             />
             {cola.length > 0 && (
               <Aviso tono="atencion" className="mt-2">
-                {cuantos(cola.length, 'venta')} sin enviar. El arqueo del sistema no {cola.length === 1 ? 'la incluye hasta que se envíe' : 'las incluye hasta que se envíen'}.
+                {cuantos(cola.length, 'venta')} sin mandar. Al cerrar se {cola.length === 1 ? 'manda' : 'mandan'} primero. Si no hay conexión, la caja no se cierra hasta que {cola.length === 1 ? 'salga' : 'salgan'}.
               </Aviso>
             )}
           </>
         )}
+      </Modal>
+
+      <AnularTicket
+        ticket={anulando}
+        onCerrar={() => setAnulando(null)}
+        onAnulado={() => { if (anulando && ultima?.ventaId === anulando.id) setUltima(null); setTurnoClave((n) => n + 1); }}
+      />
+      <Modal
+        abierto={!!gondola}
+        onCerrar={() => setGondola(null)}
+        bloquearCierre={procesando}
+        cerrarAlTocarAfuera={false}
+        titulo="El precio de la góndola"
+        descripcion={gondola ? `${gondola.nombre}. Se cobra el de la góndola con el PIN de un encargado y administración lo ve para corregirlo.` : undefined}
+        pie={
+          <>
+            <Boton variante="secundario" onClick={() => setGondola(null)} disabled={procesando}>Cancelar</Boton>
+            <Boton onClick={() => void aplicarGondola()} cargando={procesando}>{procesando ? 'Verificando…' : 'Cobrar ese precio'}</Boton>
+          </>
+        }
+      >
+        {gondola && (
+          <div className="grid gap-2">
+            <label className="text-sm font-semibold text-tinta" htmlFor="gondola-precio">Cuánto dice la góndola</label>
+            <Entrada
+              id="gondola-precio" inputMode="decimal" autoFocus prefijo="$" value={gondola.precio}
+              onChange={(e) => {
+                // con puntos de miles, y coma para los centavos
+                const [entero, ...dec] = e.target.value.replace(/[^\d,]/g, '').split(',');
+                setGondola({ ...gondola, error: '', precio: entero.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + (dec.length ? `,${dec.join('').slice(0, 2)}` : '') });
+              }}
+            />
+            <label className="text-sm font-semibold text-tinta" htmlFor="gondola-pin">PIN del encargado</label>
+            <Entrada id="gondola-pin" type="password" inputMode="numeric" autoComplete="off" value={gondola.pin} onChange={(e) => setGondola({ ...gondola, error: '', pin: e.target.value })} />
+            {gondola.error && <Aviso tono="error">{gondola.error}</Aviso>}
+          </div>
+        )}
+      </Modal>
+
+      {/* ---- ventas sin mandar: a la vista hasta que el servidor las confirma ---- */}
+      <Modal
+        abierto={verCola}
+        onCerrar={() => setVerCola(false)}
+        titulo={cola.length ? `${cuantos(cola.length, 'venta')} sin mandar` : 'No queda ninguna venta sin mandar'}
+        descripcion="Están guardadas en esta computadora y se mandan solas cuando hay conexión. Ninguna se borra hasta que el sistema confirma que la registró."
+        pie={
+          <>
+            <Boton variante="secundario" onClick={() => setVerCola(false)}>Cerrar</Boton>
+            {cola.length > 0 && <Boton onClick={() => void mandarAhora()} cargando={mandandoCola}>{mandandoCola ? 'Mandando…' : 'Mandar ahora'}</Boton>}
+          </>
+        }
+      >
+        <ul className="grid gap-2">
+          {cola.map((v) => (
+            <li key={v.ventaId} className="rounded-xl border border-black/[0.06] p-3 text-sm">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                <span className="font-semibold text-tinta">Ticket {v.ventaId.slice(-8).toUpperCase()}</span>
+                <span className="importe font-bold text-tinta">{pesos(v.ticket?.total ?? 0)}</span>
+              </div>
+              <p className="text-tinta/60">{new Date(v.ts).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })} · {(v.body?.pagos ?? []).map((p: any) => MEDIO_LABEL[p.medio] ?? 'Otro medio').join(' + ')}</p>
+              {v.problema
+                ? <TextoClaro texto={v.problema} className="mt-1 font-medium text-marca-hondo" />
+                : <p className="mt-1 text-tinta/70">Esperando conexión</p>}
+              {v.recibida && <p className="mt-1 text-ok">El sistema ya tiene una copia: la revisa administración.</p>}
+            </li>
+          ))}
+        </ul>
       </Modal>
 
       {/* ---- modales: descuento / movimiento de efectivo / devolución ---- */}
@@ -2718,10 +2890,17 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
                   );
                 })}
               </div>
-              <label className="mt-3 flex min-h-11 items-center gap-2 text-sm text-tinta">
-                <input type="checkbox" checked={devEfectivo} onChange={(e) => setDevEfectivo(e.target.checked)} className="size-5 accent-marca" />
-                Reintegro en efectivo (registra egreso de caja)
-              </label>
+              <label className="mt-3 block text-sm font-semibold text-tinta" htmlFor="dev-medio">Cómo se devuelve la plata</label>
+              <Selector id="dev-medio" value={devMedio} onChange={(e) => setDevMedio(e.target.value as typeof devMedio)} className="mt-1">
+                <option value="efectivo">En efectivo (sale de la caja)</option>
+                <option value="mercadopago">Por Mercado Pago (vuelve sola)</option>
+                <option value="otro">Otro medio</option>
+              </Selector>
+              <p className="mt-1 text-xs text-tinta/70">
+                {devMedio === 'mercadopago' ? 'Solo si se pagó con Mercado Pago. La autoriza un dueño: con su PIN acá o a distancia desde su celular.'
+                  : devMedio === 'otro' ? 'Si se pagó con tarjeta, devolvela en el mismo posnet con el que se cobró.'
+                  : 'Queda anotada como egreso de esta caja.'}
+              </p>
               <Entrada
                 value={pinBuf}
                 onChange={(e) => setPinBuf(e.target.value)}
@@ -2835,7 +3014,9 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
       {/* ---- "Mi turno": lo vendido, las facturas y el cambio de medio de pago ---- */}
       {verTurno && sesion && (
         <MiTurno
+          key={turnoClave}
           sesionId={sesion.sesionId}
+          onAnular={setAnulando}
           cajaNombre={`${sesion.cajaNombre}${sucursalNombre ? ` · ${sucursalNombre}` : ''}`}
           abiertaEn={sesion.abiertaEn}
           onCerrar={() => { setVerTurno(false); setTimeout(() => inputRef.current?.focus(), 60); }}

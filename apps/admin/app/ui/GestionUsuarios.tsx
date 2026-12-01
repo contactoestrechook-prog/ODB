@@ -47,6 +47,7 @@ const FORM_VACIO = {
   pin: '',
   limiteAprobacion: 0,
   telefono: '',
+  encargadoCaja: false,
 };
 
 // Mensaje de bienvenida con los accesos, para mandarle por WhatsApp a la persona.
@@ -113,6 +114,7 @@ export function GestionUsuarios({ usuarios, sucursales, soloCompletar = false }:
       pin: '',
       limiteAprobacion: u.limiteAprobacion,
       telefono: u.telefono ?? '',
+      encargadoCaja: u.encargadoCaja === true,
     });
     setEditando(u);
     setError('');
@@ -136,6 +138,8 @@ export function GestionUsuarios({ usuarios, sucursales, soloCompletar = false }:
             sucursalId: form.sucursalId || null,
             limiteAprobacion: Number(form.limiteAprobacion) || 0,
             telefono: form.telefono || null,
+            // se manda solo si cambió: lo decide un dueño
+            ...(form.encargadoCaja !== (editando?.encargadoCaja === true) ? { encargadoCaja: form.encargadoCaja } : {}),
           };
       if (form.clave) cuerpo.clave = form.clave;
       if (form.pin && !soloCompletar) cuerpo.pin = form.pin;
@@ -493,6 +497,20 @@ export function GestionUsuarios({ usuarios, sucursales, soloCompletar = false }:
               <p className="text-xs text-tinta/60">
                 El PIN y el límite habilitan a firmar órdenes de compra hasta ese monto.
               </p>
+              {!form.roles.includes('dueno') && (
+                <label className="flex min-h-11 items-start gap-3 rounded-xl border border-black/[0.06] p-3">
+                  <input
+                    type="checkbox"
+                    checked={form.encargadoCaja}
+                    onChange={(e) => campo('encargadoCaja', e.target.checked)}
+                    className="mt-0.5 size-5 shrink-0 accent-marca"
+                  />
+                  <span className="text-sm">
+                    <span className="block font-semibold text-tinta">Encargado de caja</span>
+                    <span className="text-tinta/70">Con su PIN autoriza anular un ticket y cobrar el precio de la góndola. Para nada más. No puede autorizarse a sí mismo. Lo elige un dueño.</span>
+                  </span>
+                </label>
+              )}
             </>
           )}
 

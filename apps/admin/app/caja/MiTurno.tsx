@@ -91,6 +91,7 @@ export default function MiTurno({
   onCerrar,
   onReimprimir,
   onDevolver,
+  onAnular,
 }: {
   sesionId: string;
   cajaNombre: string;
@@ -98,6 +99,7 @@ export default function MiTurno({
   onCerrar: () => void;
   onReimprimir?: (d: Detalle) => Promise<void> | void;
   onDevolver?: (ventaId: string) => void;
+  onAnular?: (ticket: { id: string; total: number }) => void;
 }) {
   const [resumen, setResumen] = useState<Resumen | null>(null);
   const [ventas, setVentas] = useState<VentaFila[]>([]);
@@ -526,6 +528,11 @@ export default function MiTurno({
                   {detalle.estado === 'completada' && (
                     <Boton anchoCompleto onClick={empezarCambio}>
                       Cambiar el medio de pago
+                    </Boton>
+                  )}
+                  {onAnular && detalle.estado === 'completada' && (
+                    <Boton variante="peligro" anchoCompleto onClick={() => onAnular({ id: detalle.id, total: detalle.total })}>
+                      Anular este ticket
                     </Boton>
                   )}
                   {onDevolver && detalle.estado === 'completada' && (

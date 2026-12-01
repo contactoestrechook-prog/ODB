@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE } from '../supabase.provider';
 import { FacturacionService } from '../facturacion/facturacion.service';
@@ -7,11 +7,17 @@ import { etiquetaMedio } from '../caja/cierre';
 import { MercadoPagoService } from '../mercadopago/mercadopago.service';
 import { enviarImagenWhatsapp, enviarTextoWhatsapp } from '../comun/whatsapp';
 import { cartelPedido, nombreParaCartel } from '../comun/cartel-pedido';
+import { AVISO_CORTE, UUID, esCorte, esRechazo, frenarSiEsCorte, horaDeLaVenta, motivoClaro, yaEstaba } from './venta-segura';
+import { ReembolsosMP, type Reembolso } from './reembolsos-mp';
+
+const plata = (n: unknown) => `$${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString('es-AR')}`;
 
 export type CrearVentaDto = {
   sucursalId: string;
   canal?: 'mostrador' | 'self_checkout' | 'web' | 'whatsapp' | 'pickup';
-  items: { sku: string; cantidad: number }[];
+  // precioGondola: el que se cobra si en la góndola decía menos, con el PIN de un
+  // encargado (gondolaToken, atado a ese producto y a ese precio)
+  items: { sku: string; cantidad: number; precioGondola?: number; gondolaToken?: string }[];
   // terminal: con cuál posnet se cobró la tarjeta (getnet/clover) — Sant Thomas tiene los dos
   pagos: { medio: string; monto: number; terminal?: string }[];
   clienteDni?: string;
@@ -31,11 +37,16 @@ export type CrearVentaDto = {
   autorizacionToken?: string;
   // venta a precio mayorista (lista Mayorista). El cliente marcado mayorista lo fuerza igual.
   mayorista?: boolean;
+  // VENTA DEMORADA (1/12/2026): ya se cobró y no salió en el momento (corte de internet,
+  // de luz o del servidor). Trae cuándo fue y lo que se cobró por cada renglón.
+  // Nunca se rechaza por algo que cambió después.
+  demorada?: { vendidaEn?: string; items: { sku: string; cantidad: number; precioUnitario: number }[] };
 };
 
 export type DevolverDto = {
   items: { sku: string; cantidad: number }[];
-  reintegro?: 'efectivo' | 'otro'; // efectivo = registra egreso en la sesión de caja
+  // efectivo = registra egreso en la sesión de caja; mercadopago = vuelve por Mercado Pago
+  reintegro?: 'efectivo' | 'mercadopago' | 'otro';
   sesionCajaId?: string;
   autorizadoPor?: string;
   autorizacionToken?: string;
@@ -45,28 +56,205 @@ export type DevolverDto = {
 @Injectable()
 export class VentasService {
   private readonly log = new Logger(VentasService.name);
+  private readonly reembolsos: ReembolsosMP;
 
   constructor(
     @Inject(SUPABASE) private readonly db: SupabaseClient,
     private readonly facturacion: FacturacionService,
     private readonly caja: CajaService,
     private readonly mp: MercadoPagoService,
-  ) {}
+  ) {
+    this.reembolsos = new ReembolsosMP(db, mp);
+  }
 
   async registrar(dto: CrearVentaDto) {
+    return dto.demorada ? this.registrarDemorada(dto) : this.registrarAhora(dto);
+  }
+
+  // ============================================================
+  // NINGUNA VENTA SE PIERDE (Leandro, 1/12/2026)
+  // ANTES: si la venta guardada en la caja volvía con cualquier error (cambió un
+  // precio, se cerró la caja, venció un PIN, el servidor estaba caído), la caja la
+  // borraba. AHORA: apenas llega se guarda tal cual; se prueba como siempre y, si una
+  // regla la rechaza, entra por lo que se cobró con un control para administración.
+  // Un corte contesta 503 y la caja la vuelve a mandar.
+  // ============================================================
+  private async registrarDemorada(dto: CrearVentaDto) {
+    const id = String(dto.ventaId ?? '');
+    if (!UUID.test(id)) throw new BadRequestException('La venta demorada llegó sin su número');
+
+    // Lo primero es la copia. El PIN ya es un token de un solo uso: no se guarda.
+    const { autorizacionToken: _t, autorizadoPor: _a, ...cuerpo } = dto;
+    const copia = { ...cuerpo, items: (dto.items ?? []).map(({ gondolaToken: _g, ...i }) => i) };
+    const { error: errCopia } = await this.db.rpc('guardar_venta_entrante', {
+      p_venta: id, p_cuerpo: copia, p_sesion: UUID.test(String(dto.sesionCajaId ?? '')) ? dto.sesionCajaId : null, p_usuario: dto.usuarioId ?? null,
+    });
+    if (errCopia) {
+      this.log.error(`venta demorada ${id}: no se pudo guardar la copia: ${errCopia.message}`);
+      throw new ServiceUnavailableException(AVISO_CORTE);
+    }
+
+    let motivo: string;
+    try {
+      const venta = await this.registrarAhora(dto, true);
+      if (!venta?.duplicada) await this.anotarDemora(id, dto);
+      await this.marcarEntrante(id, 'registrada');
+      return venta;
+    } catch (e) {
+      if (!esRechazo(e)) throw e; // un corte: la caja la reintenta
+      motivo = e instanceof Error ? e.message : String(e);
+      this.log.warn(`venta demorada ${id}: la manera de siempre la rechazó (${motivo}); entra por lo cobrado`);
+    }
+
+    try {
+      const venta = await this.registrarPorLoCobrado(dto, motivo);
+      await this.marcarEntrante(id, 'registrada', motivoClaro(motivo));
+      return venta;
+    } catch (e) {
+      if (!esRechazo(e)) throw e;
+      const problema = e instanceof Error ? e.message : String(e);
+      this.log.error(`venta demorada ${id}: quedó guardada sin registrar: ${problema}`);
+      await this.marcarEntrante(id, 'con_problema', problema);
+      // la copia quedó en el servidor; la caja tampoco la borra
+      throw new BadRequestException({ statusCode: 400, recibida: true, message: 'La venta quedó guardada, pero no se pudo registrar sola. Avisale a administración.' });
+    }
+  }
+
+  private async marcarEntrante(id: string, estado: 'registrada' | 'con_problema', problema: string | null = null) {
+    const { error } = await this.db.from('caja_ventas_entrantes')
+      .update({ estado, problema, actualizada_en: new Date().toISOString() }).eq('venta_id', id);
+    if (error) this.log.warn(`venta demorada ${id}: no pude marcarla ${estado}: ${error.message}`);
+  }
+
+  // Entró como siempre: queda con la hora en que se vendió. Si su caja ya estaba
+  // cerrada, administración lo tiene que saber (el cierre no la contó).
+  private async anotarDemora(id: string, dto: CrearVentaDto) {
+    const vendidaEn = horaDeLaVenta(dto.demorada?.vendidaEn);
+    const { error } = await this.db.from('ventas')
+      .update({ vendida_en: vendidaEn, sincronizada_en: new Date().toISOString() }).eq('id', id);
+    if (error) this.log.warn(`venta demorada ${id}: no pude guardar la hora: ${error.message}`);
+    if (!dto.sesionCajaId) return;
+    const { data: sesion } = await this.db.from('sesiones_caja').select('cerrada_en, caja:cajas(sucursal_id)').eq('id', dto.sesionCajaId).maybeSingle();
+    if (!(sesion as any)?.cerrada_en) return;
+    const cobrado = (dto.pagos ?? []).reduce((a, p) => a + Number(p.monto), 0);
+    await this.control('sin_red', id, (sesion as any).caja?.sucursal_id ?? dto.sucursalId, {
+      motivo: 'Entró después de cerrar la caja.', cobrado, vendida_en: vendidaEn, caja_cerrada: true, por_lo_cobrado: false,
+    }, dto.usuarioId);
+  }
+
+  private async control(tipo: string, ventaId: string, sucursalId: string | null | undefined, datos: any, cajeroId?: string | null, autorizadoPor?: string | null) {
+    const { error } = await this.db.from('caja_controles').insert({
+      tipo, venta_id: ventaId, sucursal_id: sucursalId ?? null, datos, cajero_id: cajeroId ?? null, autorizado_por: autorizadoPor ?? null,
+    });
+    if (error) this.log.error(`no pude dejar el control «${tipo}» de la venta ${ventaId}: ${error.message}`);
+  }
+
+  private async registrarPorLoCobrado(dto: CrearVentaDto, motivo: string) {
+    const cobrados = dto.demorada?.items ?? [];
+    if (!cobrados.length) throw new BadRequestException('La venta demorada no trae lo que se cobró por cada producto');
+    const items = await Promise.all(cobrados.map(async (i) => ({
+      producto_id: await this.productoIdPorSku(i.sku),
+      cantidad: Number(i.cantidad),
+      precio_unitario: Math.round(Number(i.precioUnitario) * 100) / 100,
+    })));
+    if (items.some((i) => !Number.isFinite(i.cantidad) || !Number.isFinite(i.precio_unitario))) {
+      throw new BadRequestException('La venta demorada trae un precio o una cantidad que no se entiende');
+    }
+    let sucursalId = dto.sucursalId;
+    if (dto.sesionCajaId) {
+      const { data: sesion, error: errSesion } = await this.db.from('sesiones_caja').select('caja:cajas(sucursal_id)').eq('id', dto.sesionCajaId).maybeSingle();
+      frenarSiEsCorte(errSesion);
+      sucursalId = (sesion as any)?.caja?.sucursal_id ?? dto.sucursalId;
+    }
+    const { data, error } = await this.db.rpc('registrar_venta_ya_cobrada', {
+      p_venta_id: dto.ventaId,
+      p_sucursal: sucursalId,
+      p_items: items,
+      p_pagos: dto.pagos,
+      p_canal: dto.canal ?? 'mostrador',
+      p_cliente_dni: dto.clienteDni ?? null,
+      p_sesion_caja: dto.sesionCajaId ?? null,
+      p_usuario: dto.usuarioId ?? null,
+      p_vendida_en: horaDeLaVenta(dto.demorada?.vendidaEn),
+      p_motivo: motivoClaro(motivo),
+      p_mayorista: dto.mayorista ?? false,
+    });
+    if (yaEstaba(error)) return { venta_id: dto.ventaId, duplicada: true };
+    frenarSiEsCorte(error);
+    if (error) throw new BadRequestException(await this.enCastellano(error.message));
+    const venta = data as any;
+    if (venta?.duplicada) return venta;
+    venta.items = await this.itemsTicket(venta.venta_id);
+    if (!venta.prueba) {
+      const esCtaCte = (dto.pagos ?? []).some((p) => p.medio === 'cta_cte' && Number(p.monto) > 0);
+      await this.emitirSiCorresponde({ ...dto, sucursalId }, venta, esCtaCte);
+    }
+    return venta;
+  }
+
+  // La venta ya está registrada y el stock movido: no se revierte por un fallo de
+  // numeración. El comprobante puede emitirse desde Facturación.
+  private async emitirSiCorresponde(dto: CrearVentaDto, venta: any, esCtaCte: boolean) {
+    if (!dto.comprobante) return;
+    try {
+      venta.comprobante = await this.emitirComprobanteVenta(dto, venta.venta_id, esCtaCte);
+    } catch (e) {
+      venta.comprobanteError = e instanceof Error ? e.message : 'No se pudo emitir el comprobante';
+      this.log.error(`Venta ${venta.venta_id} sin comprobante: ${venta.comprobanteError}`);
+    }
+  }
+
+  // ---- PRECIO DE LA GÓNDOLA (Juan Pablo, 1/12/2026) ----
+  // Cada autorización vale para ese producto a ese precio. Devuelve quién firmó cada uno.
+  private async usarGondola(dto: CrearVentaDto): Promise<{ porSku: Map<string, { precio: number; por: string }>; tokens: string[] }> {
+    const porSku = new Map<string, { precio: number; por: string }>();
+    const tokens: string[] = [];
+    try {
+      for (const i of dto.items ?? []) {
+        if (i.precioGondola == null) continue;
+        const precio = Math.round(Number(i.precioGondola) * 100) / 100;
+        if (!Number.isFinite(precio) || precio <= 0) throw new BadRequestException('El precio de la góndola no es válido');
+        if (!i.gondolaToken) throw new ForbiddenException('El precio de la góndola requiere el PIN de un encargado');
+        const a = await this.caja.consumirEncargado(i.gondolaToken, 'precio_gondola');
+        tokens.push(i.gondolaToken);
+        if (a.datos?.sku !== i.sku || Math.abs(Number(a.datos?.precio) - precio) > 0.001) {
+          throw new BadRequestException('El PIN del encargado era para otro producto o para otro precio. Pedíselo de nuevo.');
+        }
+        porSku.set(i.sku, { precio, por: a.usuarioId });
+      }
+    } catch (e) {
+      await this.caja.liberarEncargado(tokens);
+      throw e;
+    }
+    return { porSku, tokens };
+  }
+
+  // demorada = ya se cobró: la caja puede estar cerrada
+  private async registrarAhora(dto: CrearVentaDto, demorada = false) {
+    // un reintento de algo que ya entró no gasta de nuevo las autorizaciones
+    if (dto.ventaId) {
+      const { data: previa, error: errPrevia } = await this.db.from('ventas').select('id').eq('id', dto.ventaId).maybeSingle();
+      frenarSiEsCorte(errPrevia);
+      if ((previa as any)?.id && (previa as any).id === dto.ventaId) return { venta_id: dto.ventaId, duplicada: true } as any;
+    }
+    if (demorada && (dto.descuentoExtra ?? 0) > 0 && !dto.autorizadoPor && !dto.autorizacionToken) {
+      throw new ForbiddenException('El descuento manual requiere autorización de un supervisor (PIN)');
+    }
     // Si la venta entra por una caja abierta, la sucursal SIEMPRE se deriva de
     // la sesión (no del sucursalId que manda el cliente): así no se puede
     // cobrar en la caja de una sucursal y descontar stock de la otra. Además
     // valida que la sesión exista y esté abierta.
     let sucursalId = dto.sucursalId;
     if (dto.sesionCajaId) {
-      const { data: sesion } = await this.db
+      const { data: sesion, error: errSesion } = await this.db
         .from('sesiones_caja')
         .select('cerrada_en, caja:cajas(sucursal_id)')
         .eq('id', dto.sesionCajaId)
         .maybeSingle();
+      // antes, con la base caída decía «No existe la sesión» y la venta se perdía
+      frenarSiEsCorte(errSesion);
       if (!sesion) throw new BadRequestException('No existe la sesión de caja');
-      if (sesion.cerrada_en) throw new BadRequestException('La sesión de caja está cerrada');
+      if (sesion.cerrada_en && !demorada) throw new BadRequestException('La sesión de caja está cerrada');
       const sucursalSesion = (sesion.caja as any)?.sucursal_id;
       if (sucursalSesion && dto.sucursalId && sucursalSesion !== dto.sucursalId) {
         throw new BadRequestException('La caja abierta pertenece a otra sucursal');
@@ -74,12 +262,21 @@ export class VentasService {
       sucursalId = sucursalSesion ?? dto.sucursalId;
     }
 
-    const items = await Promise.all(
+    // SIN STOCK SE VENDE IGUAL en el mostrador (Juan Pablo, 1/12/2026: «se deja facturar
+    // pero se arma un informe diario a administración»). Lo decide el servidor: los
+    // pedidos, la web y WhatsApp siguen frenando.
+    const enMostrador = !!dto.sesionCajaId && (dto.canal ?? 'mostrador') === 'mostrador';
+    const itemsBase = await Promise.all(
       (dto.items ?? []).map(async (i) => ({
+        sku: i.sku,
         producto_id: await this.productoIdPorSku(i.sku),
         cantidad: Number(i.cantidad),
       })),
     );
+    const armarItems = (porSku: Map<string, { precio: number; por: string }>) => itemsBase.map(({ sku, ...i }) => {
+      const g = porSku.get(sku);
+      return { ...i, ...(enMostrador ? { vender_sin_stock: true } : {}), ...(g ? { precio_gondola: g.precio, gondola_autorizado_por: g.por } : {}) };
+    });
 
     // MODO PRUEBA (22/10/2026, provisorio): la sucursal cobra de verdad con el
     // sistema viejo. La venta se registra para el arqueo y mueve stock, pero no va
@@ -91,9 +288,10 @@ export class VentasService {
         const auth = await this.caja.consumirAutorizacion(dto.autorizacionToken);
         autorizadoPrueba = auth?.usuarioId;
       }
+      const gondola = await this.usarGondola(dto);
       const { data, error } = await this.db.rpc('registrar_venta_prueba', {
         p_sucursal: sucursalId,
-        p_items: items,
+        p_items: armarItems(gondola.porSku),
         p_pagos: dto.pagos,
         p_canal: dto.canal ?? 'mostrador',
         p_sesion_caja: dto.sesionCajaId ?? null,
@@ -103,7 +301,8 @@ export class VentasService {
         p_autorizado_por: autorizadoPrueba ?? null,
         p_mayorista: dto.mayorista ?? false,
       });
-      if (error) throw new BadRequestException(this.traducirError(error.message));
+      if (yaEstaba(error)) return { venta_id: dto.ventaId, duplicada: true };
+      if (error) await this.rechazarVenta(error, gondola.tokens);
       const venta = data as any;
       if (venta?.duplicada) return venta;
       venta.items = await this.itemsTicket(venta.venta_id);
@@ -128,9 +327,10 @@ export class VentasService {
       autorizadoPor = auth?.usuarioId;
     }
 
+    const gondola = await this.usarGondola(dto);
     const { data, error } = await this.db.rpc('registrar_venta', {
       p_sucursal: sucursalId,
-      p_items: items,
+      p_items: armarItems(gondola.porSku),
       p_pagos: dto.pagos,
       p_canal: dto.canal ?? 'mostrador',
       p_cliente_dni: dto.clienteDni ?? null,
@@ -141,7 +341,8 @@ export class VentasService {
       p_autorizado_por: autorizadoPor ?? null,
       p_mayorista: dto.mayorista ?? false,
     });
-    if (error) throw new BadRequestException(this.traducirError(error.message));
+    if (yaEstaba(error)) return { venta_id: dto.ventaId, duplicada: true } as any;
+    if (error) await this.rechazarVenta(error, gondola.tokens);
 
     const venta = data as any;
     // reintento offline de una venta ya registrada: no volver a emitir comprobante
@@ -150,23 +351,24 @@ export class VentasService {
     // renglones con precio final (para el ticket impreso)
     venta.items = await this.itemsTicket(venta.venta_id);
 
-    if (dto.comprobante) {
-      try {
-        venta.comprobante = await this.emitirComprobanteVenta({ ...dto, sucursalId }, venta.venta_id, montoCtaCte > 0);
-      } catch (e) {
-        // la venta ya está registrada y el stock movido: no se revierte por un
-        // fallo de numeración. El comprobante puede emitirse desde Facturación.
-        venta.comprobanteError = e instanceof Error ? e.message : 'No se pudo emitir el comprobante';
-        this.log.error(`Venta ${venta.venta_id} sin comprobante: ${venta.comprobanteError}`);
-      }
-    }
+    await this.emitirSiCorresponde({ ...dto, sucursalId }, venta, montoCtaCte > 0);
     return venta;
+  }
+
+  // La base no registró la venta: las autorizaciones de góndola vuelven a servir. En un
+  // corte no se sabe si entró, así que no se tocan (el reintento ve que ya está).
+  private async rechazarVenta(error: any, tokens: string[]): Promise<never> {
+    if (esCorte(error)) throw new ServiceUnavailableException(AVISO_CORTE);
+    await this.caja.liberarEncargado(tokens);
+    throw new BadRequestException(await this.enCastellano(error.message));
   }
 
   // sin la migración del modo prueba la columna no existe: cuenta como apagado
   private async sucursalEnModoPrueba(sucursalId?: string): Promise<boolean> {
     if (!sucursalId) return false;
     const { data, error } = await this.db.from('sucursales').select('caja_modo_prueba').eq('id', sucursalId).maybeSingle();
+    // con la base caída no se adivina: una venta de prueba no puede ir a ARCA
+    frenarSiEsCorte(error);
     return !error && (data as any)?.caja_modo_prueba === true;
   }
 
@@ -243,6 +445,10 @@ export class VentasService {
     }
     if (!autorizadoPor) throw new BadRequestException('La devolución requiere autorización de un supervisor (PIN)');
 
+    // Por Mercado Pago (1/12/2026): antes de mover stock se mira que se pueda
+    if (dto.reintegro === 'mercadopago') await this.exigirDueno(autorizadoPor);
+    const plan = dto.reintegro === 'mercadopago' ? await this.planDevolucionMP(ventaId, items) : null;
+
     const { data, error } = await this.db.rpc('devolver_venta_parcial', {
       p_venta: ventaId,
       p_items: items,
@@ -291,7 +497,68 @@ export class VentasService {
       });
     }
 
-    return { ...resultado, nc };
+    let mp: Reembolso | null = null;
+    if (plan?.pago && monto > 0) {
+      mp = await this.devolverPorMP(ventaId, 'devolucion', Math.min(monto, plan.disponible), plan.pago, dto.usuarioId, autorizadoPor);
+    }
+
+    return { ...resultado, nc, ...(mp ? { mp } : {}) };
+  }
+
+  // Juan Pablo (1/12/2026): «Si es con mercado pago el dueño puede hacer la misma». El
+  // sistema la hace solo, pero la firma un dueño: con su usuario, su PIN o desde Aprobaciones.
+  private async exigirDueno(usuarioId: string) {
+    const { data, error } = await this.db.from('usuarios').select('rol, activo').eq('id', usuarioId).maybeSingle();
+    frenarSiEsCorte(error);
+    if (error || (data as any)?.rol !== 'dueno' || (data as any)?.activo === false) {
+      throw new ForbiddenException('La plata de Mercado Pago la devuelve un dueño. Pedísela a distancia o elegí otro medio.');
+    }
+  }
+
+  // ¿Esta devolución puede volver por Mercado Pago? Si no, se dice ANTES de tocar nada.
+  private async planDevolucionMP(ventaId: string, items: { producto_id: string; cantidad: number }[]) {
+    const plan = await this.reembolsos.plan(ventaId, 'devolucion');
+    if (plan.cobrado <= 0) throw new BadRequestException('Esa venta no se pagó con Mercado Pago');
+    if (!plan.pago) {
+      throw new BadRequestException('Esa venta no tiene identificada la operación de Mercado Pago. Devolvé la plata desde la app de Mercado Pago y elegí «Otro medio».');
+    }
+    const { data: renglones, error } = await this.db.from('ventas_items').select('producto_id, precio_unitario').eq('venta_id', ventaId);
+    frenarSiEsCorte(error);
+    if (error) throw new BadRequestException('No se pudieron leer los precios de esa venta. Probá de nuevo.');
+    const precio = new Map(((renglones ?? []) as any[]).map((r) => [r.producto_id, Number(r.precio_unitario)]));
+    const estimado = items.reduce((a, i) => a + Math.round(i.cantidad * (precio.get(i.producto_id) ?? 0) * 100) / 100, 0);
+    if (estimado > plan.disponible + 0.01) {
+      throw new BadRequestException(`Por Mercado Pago quedan ${plata(plan.disponible)} para devolver y esto suma ${plata(estimado)}. Devolvé menos o elegí otro medio.`);
+    }
+    return plan;
+  }
+
+  private async devolverPorMP(
+    ventaId: string, motivo: 'anulacion' | 'devolucion', monto: number,
+    pago: { paymentId: string; cuenta: string; monto: number }, usuarioId?: string | null, autorizadoPor?: string | null,
+  ): Promise<Reembolso> {
+    let r: Reembolso;
+    try {
+      r = await this.reembolsos.devolver({ ventaId, motivo, monto, pago, usuarioId, autorizadoPor });
+    } catch (e) {
+      this.log.error(`venta ${ventaId}: no se pidió la devolución por MP: ${e instanceof Error ? e.message : e}`);
+      r = { id: '', estado: 'error', monto, aviso: 'No se pudo pedir la devolución a Mercado Pago.' };
+    }
+    if (r.estado !== 'devuelto') {
+      const { error } = await this.db.from('alertas_internas').insert({
+        para_usuario: null, tipo: 'devolucion',
+        titulo: `Falta devolver ${plata(monto)} por Mercado Pago`,
+        detalle: [`Ticket ${ventaId.slice(-8).toUpperCase()}.`, r.aviso ?? '', 'Se puede reintentar desde Controles de caja: no se devuelve dos veces.'].filter(Boolean).join('\n'),
+        referencia: { venta_id: ventaId, reembolso_id: r.id || null, link: '/controles-caja' },
+      });
+      if (error) this.log.error(`venta ${ventaId}: no salió el aviso de la devolución por MP pendiente: ${error.message}`);
+    }
+    return r;
+  }
+
+  async reintentarReembolso(id: string) {
+    if (!UUID.test(id)) throw new BadRequestException('No existe esa devolución');
+    return this.reembolsos.reintentar(id);
   }
 
   // ============================================================
@@ -304,7 +571,7 @@ export class VentasService {
   // ============================================================
   async pedirDevolucion(
     ventaId: string,
-    dto: { items: { sku: string; cantidad: number }[]; reintegro?: 'efectivo' | 'otro'; sesionCajaId?: string; motivo?: string; usuarioId?: string },
+    dto: { items: { sku: string; cantidad: number }[]; reintegro?: 'efectivo' | 'mercadopago' | 'otro'; sesionCajaId?: string; motivo?: string; usuarioId?: string },
   ) {
     const items = (dto.items ?? [])
       .map((i) => ({ sku: String(i.sku ?? '').trim(), cantidad: Number(i.cantidad) }))
@@ -340,7 +607,11 @@ export class VentasService {
     const { data: cajero } = dto.usuarioId
       ? await this.db.from('usuarios').select('nombre').eq('id', dto.usuarioId).maybeSingle()
       : { data: null as any };
-    const reintegro = dto.reintegro === 'efectivo' ? 'efectivo' : 'otro';
+    const reintegro = dto.reintegro === 'efectivo' || dto.reintegro === 'mercadopago' ? dto.reintegro : 'otro';
+    // si no puede volver por Mercado Pago, se sabe antes de pedir la firma
+    if (reintegro === 'mercadopago') {
+      await this.planDevolucionMP(ventaId, await Promise.all(items.map(async (i) => ({ producto_id: await this.productoIdPorSku(i.sku), cantidad: i.cantidad }))));
+    }
     const { data: pedido, error: e2 } = await this.db
       .from('devoluciones_pendientes')
       .insert({
@@ -360,7 +631,7 @@ export class VentasService {
     const pesos = '$' + Math.round(monto).toLocaleString('es-AR');
     const renglones = detalle.map((d) => `${d.cantidad}× ${d.nombre}`).join(', ');
     const titulo = `Devolución en caja: ${pesos} esperando tu autorización`;
-    const texto = `${cajero?.nombre ?? 'La caja'} (${cajaNombre ?? 'caja'}${suc?.nombre ? ' · ' + suc.nombre : ''}) pide devolver ${renglones}${reintegro === 'efectivo' ? ', con reintegro en efectivo' : ''}.`;
+    const texto = `${cajero?.nombre ?? 'La caja'} (${cajaNombre ?? 'caja'}${suc?.nombre ? ' · ' + suc.nombre : ''}) pide devolver ${renglones}${reintegro === 'efectivo' ? ', con reintegro en efectivo' : reintegro === 'mercadopago' ? '. La plata vuelve por Mercado Pago' : ''}.`;
     const link = `${(process.env.ADMIN_URL ?? 'https://odb-admin-production.up.railway.app').replace(/\/$/, '')}/aprobaciones`;
     const mensaje = `ODB · ${titulo}\n${texto}\nAprobala o rechazala acá: ${link}`;
     // Por WhatsApp la devolución va como tarjeta Placa roja (2/10/2026, pedido
@@ -410,7 +681,7 @@ export class VentasService {
   // id del pedido en el nombre. Si no se puede dibujar o subir, null: sale el texto.
   private async tarjetaDevolucion(
     id: string,
-    d: { detalle: { nombre: string; cantidad: number; precio: number }[]; monto: number; reintegro: 'efectivo' | 'otro'; cajero: string | null; caja: string | null; sucursal: string | null },
+    d: { detalle: { nombre: string; cantidad: number; precio: number }[]; monto: number; reintegro: 'efectivo' | 'mercadopago' | 'otro'; cajero: string | null; caja: string | null; sucursal: string | null },
   ): Promise<string | null> {
     try {
       const png = await cartelPedido({
@@ -423,7 +694,7 @@ export class VentasService {
           subtotal: Math.round(x.cantidad * x.precio * 100) / 100,
         })),
         total: d.monto,
-        entrega: { titulo: `Pide ${d.cajero ?? 'la caja'}`, detalle: d.reintegro === 'efectivo' ? 'Reintegro en efectivo' : 'Sin reintegro en efectivo' },
+        entrega: { titulo: `Pide ${d.cajero ?? 'la caja'}`, detalle: d.reintegro === 'efectivo' ? 'Reintegro en efectivo' : d.reintegro === 'mercadopago' ? 'Vuelve por Mercado Pago' : 'Sin reintegro en efectivo' },
         confirmar: false,
         pie: '',
         nota: 'Autorizala en Aprobaciones',
@@ -481,16 +752,19 @@ export class VentasService {
       await avisarCajero(`Devolución de ${pesos} rechazada por ${quien?.nombre ?? 'un supervisor'}`, motivo ? `Motivo: ${motivo}` : 'Sin motivo indicado.');
       return { rechazada: true };
     }
+    // si no la puede firmar, el pedido sigue pendiente para un dueño
+    if (p.reintegro === 'mercadopago') await this.exigirDueno(usuarioId);
     try {
       const res: any = await this.devolver(p.venta_id, {
         items: p.items, reintegro: p.reintegro, sesionCajaId: p.sesion_caja_id ?? undefined,
         autorizadoPor: usuarioId, usuarioId: p.cajero_id ?? usuarioId,
       });
-      const resultado = { monto: res?.monto ?? p.monto, nc: res?.nc ?? null, egreso: p.reintegro === 'efectivo' && !!p.sesion_caja_id };
+      const resultado = { monto: res?.monto ?? p.monto, nc: res?.nc ?? null, egreso: p.reintegro === 'efectivo' && !!p.sesion_caja_id, ...(res?.mp ? { mp: res.mp } : {}) };
       await this.db.from('devoluciones_pendientes')
         .update({ estado: 'aprobada', resuelta_por: usuarioId, resuelta_en: ahora, respuesta: motivo ?? null, resultado })
         .eq('id', id);
-      await avisarCajero(`Devolución de ${pesos} autorizada por ${quien?.nombre ?? 'un supervisor'}`, `Stock repuesto${resultado.egreso ? ' · egreso de caja registrado: entregá el efectivo' : ''}.`);
+      await avisarCajero(`Devolución de ${pesos} autorizada por ${quien?.nombre ?? 'un supervisor'}`, [`Stock repuesto${resultado.egreso ? ' · egreso de caja registrado: entregá el efectivo' : ''}.`,
+        res?.mp ? (res.mp.estado === 'devuelto' ? 'La plata ya volvió por Mercado Pago.' : 'La plata todavía no volvió por Mercado Pago: ya se avisó a los dueños. No la devuelvas en efectivo.') : ''].filter(Boolean).join('\n'));
       this.log.log(`devolución ${id.slice(0, 8)} autorizada por ${quien?.nombre ?? usuarioId} y ejecutada`);
       return { aprobada: true, ...resultado };
     } catch (e) {
@@ -699,6 +973,12 @@ export class VentasService {
 
     let mp: { paymentId: string; refundId: string | null; estado: string } | null = null;
     if (aDevolver > 0) {
+      // si ya volvió plata por Mercado Pago (una devolución o una anulación a medias),
+      // devolver otra vez el total sería pagarle de más
+      const { data: yaPedidos, error: errPedidos } = await this.db.from('ventas_reembolsos_mp').select('id, estado').eq('venta_id', ventaId);
+      frenarSiEsCorte(errPedidos);
+      if (errPedidos) throw new BadRequestException('No se pudo revisar si ya se devolvió plata de esa venta. Probá de nuevo.');
+      if ((yaPedidos ?? []).length) throw new BadRequestException('De esa venta ya se pidió una devolución por Mercado Pago. El medio de pago no se puede cambiar.');
       const pagoMP = await this.mp.pagoMPDeVenta(ventaId);
       if (!pagoMP) {
         throw new BadRequestException(
@@ -770,15 +1050,95 @@ export class VentasService {
     };
   }
 
-  // Anulación con devolución de stock y nota de crédito en cola ARCA.
-  // RPC atómica: devolución + estado + NC salen juntos o no sale nada.
-  async anular(ventaId: string, usuarioId?: string) {
-    const { data, error } = await this.db.rpc('anular_venta', {
-      p_venta: ventaId,
-      p_usuario: usuarioId ?? null,
+  // ============================================================
+  // ANULAR UN TICKET (1/12/2026)
+  // Juan Pablo: «La cajera puede anularlo con pin supervisor no del dueño». La plata:
+  // «Según mercado pago».
+  // - La cajera anula los tickets de SU caja abierta, con motivo y el PIN de un
+  //   encargado atado a ese ticket. Gerente y dueño, con su usuario, como siempre.
+  // - Un ticket pagado con Mercado Pago lo anula un DUEÑO («si es con mercado pago el
+  //   dueño puede hacer la misma»). El PIN de un encargado no mueve esa plata.
+  // - Mercado Pago devuelve ANTES de anular: si no contesta o no acepta, no se anula.
+  //   Al reintentar se sigue con la misma devolución, así que no se repite.
+  // - El resto se dice en pantalla: el sistema no mueve plata del posnet ni del banco.
+  // ============================================================
+  async anular(
+    ventaId: string,
+    d: { usuarioId?: string; esJefe: boolean; esDueno?: boolean; autorizacionToken?: string; motivo?: string },
+  ) {
+    if (!UUID.test(String(ventaId ?? ''))) throw new BadRequestException('Elegí el ticket que se anula');
+    const motivo = String(d.motivo ?? '').trim().slice(0, 300);
+    const { data: fila, error: errVenta } = await this.db
+      .from('ventas')
+      .select('id, total, estado, es_prueba, sucursal_id, sesion:sesiones_caja(usuario_id, cerrada_en), pagos(medio, monto, terminal)')
+      .eq('id', ventaId)
+      .maybeSingle();
+    frenarSiEsCorte(errVenta);
+    if (errVenta) throw new BadRequestException('No se pudo leer ese ticket. Probá de nuevo.');
+    if (!fila) throw new BadRequestException('Ese ticket no existe');
+    const v = fila as any;
+    if (v.estado !== 'completada') throw new BadRequestException('Ese ticket ya está anulado');
+    const pagos = ((v.pagos ?? []) as any[]).map((p) => ({ medio: String(p.medio), monto: Number(p.monto), terminal: p.terminal ?? null }));
+
+    if (!d.esDueno && pagos.some((p) => p.medio === 'mercadopago')) {
+      throw new ForbiddenException('Se pagó con Mercado Pago, así que la plata la devuelve un dueño. Este ticket lo anula un dueño con su usuario.');
+    }
+    if (!d.esJefe) {
+      if (!motivo) throw new BadRequestException('Escribí por qué se anula');
+      if (!v.sesion || v.sesion.usuario_id !== d.usuarioId) throw new BadRequestException('Solo podés anular tickets de tu caja. Este lo anula un dueño.');
+      if (v.sesion.cerrada_en) throw new BadRequestException('Esa caja ya se cerró. Este ticket lo anula un dueño.');
+      if (pagos.some((p) => p.medio === 'cta_cte')) throw new BadRequestException('Se pagó con cuenta corriente: hay que corregir la deuda. Este ticket lo anula un dueño.');
+      const { data: devueltos, error: errDev } = await this.db.from('movimientos_stock').select('id')
+        .eq('referencia_tipo', 'devolucion_parcial').eq('referencia_id', ventaId).limit(1);
+      frenarSiEsCorte(errDev);
+      if (errDev) throw new BadRequestException('No se pudo revisar si ese ticket tuvo devoluciones. Probá de nuevo.');
+      if ((devueltos ?? []).length) throw new BadRequestException('Ese ticket ya tuvo una devolución. Lo anula un dueño.');
+    }
+
+    const plan = pagos.some((p) => p.medio === 'mercadopago') ? await this.reembolsos.plan(ventaId, 'anulacion') : null;
+    // en modo prueba se cobró con el Crack: si no hay operación de ODB, no hay qué devolver acá
+    const porMP = !!plan && plan.disponible > 0 && !!plan.pago;
+    let autorizadoPor: string | null = d.usuarioId ?? null;
+    if (!d.esJefe) {
+      if (!d.autorizacionToken) throw new ForbiddenException('Anular un ticket requiere el PIN de un encargado');
+      const a = await this.caja.consumirEncargado(d.autorizacionToken, 'anular');
+      if (String(a.datos?.ventaId ?? '') !== String(ventaId).toLowerCase()) {
+        throw new BadRequestException('El PIN del encargado era para otro ticket. Pedíselo de nuevo.');
+      }
+      autorizadoPor = a.usuarioId;
+    }
+
+    if (porMP) {
+      const r = await this.reembolsos.devolver({
+        ventaId, motivo: 'anulacion', monto: plan!.disponible, pago: plan!.pago!, usuarioId: d.usuarioId, autorizadoPor,
+      });
+      if (r.estado !== 'devuelto') {
+        throw new BadRequestException(`${r.aviso ?? 'Mercado Pago no devolvió la plata.'} El ticket no se anuló. Probá de nuevo: no se devuelve dos veces.`);
+      }
+    }
+
+    const { data, error } = await this.db.rpc('anular_venta', { p_venta: ventaId, p_usuario: d.usuarioId ?? null });
+    if (error) {
+      if (porMP) this.log.error(`Venta ${ventaId}: MP ya devolvió la plata pero no se anuló: ${error.message}`);
+      frenarSiEsCorte(error);
+      throw new BadRequestException(porMP
+        ? 'Mercado Pago ya devolvió la plata, pero el ticket no se anuló. Probá de nuevo: no se devuelve dos veces.'
+        : await this.enCastellano(error.message));
+    }
+
+    const queHacer = pagos.map((p) => {
+      const monto = plata(p.monto);
+      if (p.medio === 'efectivo') return `Devolvele ${monto} en efectivo.`;
+      if (p.medio === 'mercadopago') return porMP ? `Mercado Pago ya devolvió ${plata(plan!.disponible)}.` : v.es_prueba ? `Los ${monto} de Mercado Pago se cobraron con el Crack: devolvelos desde ahí.` : `Devolvé ${monto} desde la app de Mercado Pago: no vuelven solos.`;
+      if (p.medio === 'tarjeta') return `Anulá ${monto} en el posnet${p.terminal === 'getnet' ? ' Getnet' : p.terminal === 'clover' ? ' Clover' : ''}.`;
+      if (p.medio === 'cta_cte') return `La deuda de ${monto} no se saca sola: corregila en Cuentas corrientes.`;
+      if (p.medio === 'transferencia') return `Los ${monto} de la transferencia se devuelven desde el banco: avisale a administración.`;
+      return `Quedan ${monto} para devolver (${etiquetaMedio(p.medio, p.terminal)}).`;
     });
-    if (error) throw new BadRequestException(error.message);
-    return { anulada: true, total: Number((data as any).total) };
+    await this.control('anulacion', ventaId, v.sucursal_id, {
+      motivo: motivo || null, total: Number(v.total), pagos, por_mercado_pago: porMP ? plan!.disponible : 0,
+    }, d.usuarioId, autorizadoPor);
+    return { anulada: true, total: Number((data as any)?.total ?? v.total), queHacer };
   }
 
   // Lo que ve el cajero al pedir el DNI: categoría e historial resumido
@@ -897,9 +1257,22 @@ export class VentasService {
       .select('id')
       .eq('sku', sku)
       .maybeSingle();
+    frenarSiEsCorte(error);
     if (error) throw new BadRequestException(error.message);
     if (!data) throw new BadRequestException(`No existe el producto ${sku}`);
     return data.id;
+  }
+
+  // Lo que dice la base, con el nombre del producto en lugar de su código interno
+  private async enCastellano(mensaje: string): Promise<string> {
+    const id = /producto ([0-9a-f]{8}-[0-9a-f-]{27})/i.exec(mensaje)?.[1];
+    if (!id) return this.traducirError(mensaje);
+    const { data } = await this.db.from('productos').select('nombre').eq('id', id).maybeSingle();
+    const nombre = (data as any)?.nombre ? `«${(data as any).nombre}»` : 'Un producto';
+    if (/no tiene precio de lista/i.test(mensaje)) {
+      return `${nombre} no tiene precio cargado, así que no se puede vender. Avisale a administración para que lo cargue.`;
+    }
+    return this.traducirError(mensaje.replace(/(El |el )?producto [0-9a-f]{8}-[0-9a-f-]{27}/i, nombre));
   }
 
   private traducirError(mensaje: string): string {

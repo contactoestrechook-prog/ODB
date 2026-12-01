@@ -1,6 +1,8 @@
-import { Body, Controller, Get, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
 import { CajaService } from './caja.service';
+import type { ParaEncargado } from './caja.service';
 import { ArcaService } from './arca.service';
+import { ControlesCajaService, diaDe } from './controles.service';
 import { Roles } from '../auth/decorators';
 
 @Controller()
@@ -8,6 +10,7 @@ export class CajaController {
   constructor(
     private readonly caja: CajaService,
     private readonly arca: ArcaService,
+    private readonly controles: ControlesCajaService,
   ) {}
 
   @Roles('gerente', 'dueno')
@@ -129,6 +132,26 @@ export class CajaController {
   @Post('caja/autorizar')
   autorizar(@Body() body: { pin: string }, @Req() req: any) {
     return this.caja.autorizar(body?.pin, req.usuario?.sub);
+  }
+
+  // Lo que administración controla cada día (sin stock, góndola, anulados, demoradas)
+  @Roles('administrativo', 'gerente', 'dueno')
+  @Get('caja/controles')
+  controlesDelDia(@Query('dia') dia?: string) {
+    return this.controles.delDia(dia || diaDe(new Date()));
+  }
+
+  @Roles('administrativo', 'gerente', 'dueno')
+  @Post('caja/controles/:id/revisar')
+  revisarControl(@Param('id') id: string, @Body() body: { nota?: string } | undefined, @Req() req: any) {
+    return this.controles.revisar(id, req.usuario?.sub, body?.nota);
+  }
+
+  // El PIN del encargado: solo para anular un ticket o cobrar el precio de la góndola
+  @Roles('cajero', 'gerente', 'dueno')
+  @Post('caja/autorizar-encargado')
+  autorizarEncargado(@Body() body: { pin: string; para: ParaEncargado; datos?: any }, @Req() req: any) {
+    return this.caja.autorizarEncargado(body?.pin, req.usuario?.sub, body?.para, body?.datos ?? {});
   }
 
   @Roles('gerente', 'dueno')

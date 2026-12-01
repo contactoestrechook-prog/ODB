@@ -48,6 +48,7 @@ export function esEncerrado(roles: Roles): boolean {
 const RUTAS_POR_ROL: Record<string, string[]> = {
   administrativo: [
     '/facturas-compra', // carga y consulta de facturas de proveedor
+    '/controles-caja', // informe diario de la caja (Juan Pablo, 1/12/2026)
     '/recepcion', // remitos y recepción de mercadería
     '/compras', // órdenes de compra, deuda con proveedores
     '/pedido-proveedor', // armar el pedido desde el celular, con la lista de cada proveedor

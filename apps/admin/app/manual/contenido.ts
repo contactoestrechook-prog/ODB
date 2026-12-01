@@ -155,6 +155,7 @@ const ESCRITAS: Seccion[] = [
         pasos: [
           'En la caja, "Devolución": elegí la venta, marcá qué se devuelve y, si no hay nadie con el PIN, tocá "Pedir autorización a distancia".',
           'A los supervisores les llega en el acto por WhatsApp y por la campanita del panel. Aprueban o rechazan desde el celular, en Aprobaciones.',
+          'Si la plata vuelve por Mercado Pago, la tiene que aprobar un dueño. El sistema la devuelve solo. Si Mercado Pago no confirma, avisa a los dueños: no la devuelvas por otro medio.',
           'Cuando uno aprueba, el sistema hace la devolución solo: repone el stock, emite la nota de crédito y, si marcaste reintegro en efectivo, registra el egreso. La caja lo muestra en un cartel arriba; hasta entonces podés seguir vendiendo.',
           'Supervisores: la campanita tiene el botón "Ir a Aprobaciones" y el WhatsApp trae el link. La devolución que se pide con el cliente adelante es lo primero de la bandeja.',
         ],
@@ -184,11 +185,42 @@ const ESCRITAS: Seccion[] = [
         tipo: 'pasos',
         titulo: 'Si se corta el internet',
         pasos: [
-          'La caja sigue vendiendo, SOLO en efectivo. Arriba aparece "SIN RED" con la cantidad de ventas en cola.',
-          'Cada venta queda guardada en esa máquina y se envía sola cuando vuelve la conexión: no hay que hacer nada.',
+          'La caja sigue vendiendo, SOLO en efectivo. Arriba aparece "SIN CONEXIÓN" con la cantidad de ventas sin mandar. Tocalo para ver cada una.',
+          'Cada venta se guarda en el disco de esa máquina antes de mandarla y sale sola cuando vuelve la conexión, también si se corta la luz o se cae el sistema. No se borra hasta que el sistema confirma que la registró.',
+          'Si mientras tanto cambió un precio o se cerró la caja, la venta entra igual por lo que se cobró, con la hora en que se hizo. Administración la ve en Controles de caja.',
+          'Si dice que la computadora no pudo guardar la venta, no cierres la pantalla ni borres el ticket: avisá a un encargado y volvé a tocar Cobrar cuando haya conexión.',
           'Tarjeta, QR y cuenta corriente quedan bloqueados: el posnet está muerto igual, y la cuenta corriente no puede verificar el saldo sin conexión.',
-          'No cierres la caja mientras haya ventas "por enviar": el arqueo del sistema no las incluye hasta que suban.',
+          'Al cerrar la caja primero se mandan las ventas que falten. Si no hay conexión, no se cierra hasta que salgan.',
           'Si el corte es largo, la salida rápida es compartir internet desde un celular: el sistema anda igual por cualquier conexión.',
+        ],
+      },
+      {
+        tipo: 'pasos',
+        titulo: 'Sin stock, sin código o sin precio',
+        pasos: [
+          'Si el sistema dice que no hay stock y el producto está en la mano, cobralo. Queda en el informe diario de administración.',
+          'Si no tiene código, buscalo por el nombre y cobralo.',
+          'Si no tiene precio cargado, no se vende: avisale a administración.',
+        ],
+      },
+      {
+        tipo: 'pasos',
+        titulo: 'En la góndola dice menos',
+        pasos: [
+          'Tocá el producto en el ticket y después «En la góndola dice menos».',
+          'Poné el precio de la góndola. Un encargado escribe su PIN, que vale solo para ese producto a ese precio.',
+          'Se cobra el más bajo de los dos. Administración lo ve en Controles de caja para corregirlo.',
+        ],
+      },
+      {
+        tipo: 'pasos',
+        titulo: 'Anular un ticket',
+        pasos: [
+          'En «Mi turno», elegí el ticket y tocá «Anular este ticket». El último también se anula con «Anular última».',
+          'Escribí el motivo. Un encargado escribe su PIN, que vale solo para ese ticket. Nadie se autoriza a sí mismo.',
+          'La pantalla dice qué hacer con la plata: devolverla en efectivo, anularla en el posnet o avisarle a administración.',
+          'Los tickets pagados con Mercado Pago los anula un dueño con su usuario. Primero vuelve la plata y después se anula. Si Mercado Pago no confirma, el ticket no se anula.',
+          'También los anula un dueño si son de otra caja, si la caja ya se cerró, si se pagaron con cuenta corriente o si ya tuvieron una devolución.',
         ],
       },
       {
@@ -229,6 +261,33 @@ const ESCRITAS: Seccion[] = [
           'Hasta que no está aprobado, el cliente sigue debiendo ese monto en el sistema. Es a propósito: nadie más que el dueño toca la cuenta corriente.',
           'Vos podés ver los pagos que cargaste vos, para saber si ya se aplicaron. La cola completa del local la ve dirección.',
         ],
+      },
+    ],
+  },
+  {
+    id: 'caja-controles',
+    titulo: 'Controles de caja: el informe de cada día',
+    area: 'Salón y caja',
+    roles: ['administrativo', 'gerente', 'dueno'],
+    pantallas: ['/controles-caja'],
+    bajada: 'Lo que pasó en la caja y hay que mirar o corregir.',
+    bloques: [
+      {
+        tipo: 'pasos',
+        pasos: [
+          'Todos los días a las 8 le llega a administración, por la campanita, el resumen de lo que pasó ayer. Si no hubo nada, no llega.',
+          'En Controles de caja elegí el día. Están los productos vendidos sin stock, los precios distintos en la góndola, los tickets anulados y las ventas que llegaron demoradas.',
+          'Corregí lo que corresponda (el stock, la factura que falta, el precio o la etiqueta) y tocá «Marcar como revisado». Podés anotar qué hiciste.',
+          '«Sigue abierto» muestra las ventas guardadas sin registrar y las devoluciones por Mercado Pago sin confirmar. Quedan ahí hasta que se resuelven. «Reintentar» es solo para un dueño y no devuelve dos veces.',
+        ],
+      },
+      {
+        tipo: 'ojo',
+        puntos: ['Las ventas hechas en modo prueba no entran en el informe.'],
+      },
+      {
+        tipo: 'texto',
+        texto: 'Los encargados los elige un dueño en Usuarios: marca «Encargado de caja» y les pone un PIN. Con ese PIN solo autorizan anular un ticket y cobrar el precio de la góndola.',
       },
     ],
   },

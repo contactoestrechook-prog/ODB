@@ -3,6 +3,7 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE } from '../supabase.provider';
 import { hashClave } from '../comun/passwords';
 import { normalizarRoles, rolesDe } from '../auth/roles';
+import { PERMISO_ENCARGADO } from '../caja/caja.service';
 
 /** Email de relleno de un alta para completar: administración pone el real. */
 export const DOMINIO_PENDIENTE = '@pendiente.odb.interno';
@@ -22,6 +23,8 @@ export type CrearUsuarioDto = {
   pin?: string;
   limiteAprobacion?: number;
   telefono?: string;
+  /** Encargado de caja (1/12/2026): con su PIN autoriza anular y el precio de la góndola. */
+  encargadoCaja?: boolean;
 };
 
 export type EditarUsuarioDto = Partial<CrearUsuarioDto> & { activo?: boolean };
@@ -37,7 +40,7 @@ export class UsuariosService {
   async listar() {
     const { data, error } = await this.db
       .from('usuarios')
-      .select('id, nombre, email, rol, roles, alta_pendiente, activo, telefono, limite_aprobacion, creado_en, pin_firma, sucursal:sucursales(id, nombre)')
+      .select('id, nombre, email, rol, roles, alta_pendiente, activo, telefono, limite_aprobacion, creado_en, pin_firma, permisos, sucursal:sucursales(id, nombre)')
       .order('creado_en');
     if (error) throw new BadRequestException(error.message);
     return (data ?? []).map((u: any) => ({
@@ -52,6 +55,7 @@ export class UsuariosService {
       telefono: u.telefono ?? null,
       limiteAprobacion: Number(u.limite_aprobacion ?? 0),
       tienePin: u.pin_firma != null,
+      encargadoCaja: Array.isArray(u.permisos) && u.permisos.includes(PERMISO_ENCARGADO),
       sucursal: u.sucursal ?? null,
     }));
   }
@@ -68,6 +72,7 @@ export class UsuariosService {
     if (!dto.clave || dto.clave.length < 6) {
       throw new BadRequestException('La clave debe tener al menos 6 caracteres');
     }
+    if (dto.encargadoCaja) this.puedeDarEncargado(actor, roles, !!dto.pin);
     // op salón y fiambrería ya no tienen que tener UNA sucursal (27/11/2026): sin sucursal
     // fija trabajan donde los necesiten (Leandro, por Brenda). Antes era obligatoria (5/11).
     const { data, error } = await this.db
@@ -82,6 +87,7 @@ export class UsuariosService {
         pin_firma: dto.pin ? hash(dto.pin) : null,
         limite_aprobacion: dto.limiteAprobacion ?? 0,
         telefono: dto.telefono?.trim() || null,
+        ...(dto.encargadoCaja ? { permisos: [PERMISO_ENCARGADO] } : {}),
         // clave temporal: lo obligamos a cambiarla la primera vez que entra
         debe_cambiar_clave: true,
       })
@@ -92,14 +98,14 @@ export class UsuariosService {
         error.code === '23505' ? 'Ya existe un usuario con ese email' : error.message,
       );
     }
-    await this.auditar(actor.sub, 'crear_usuario', data.id, { email: dto.email, rol: dto.rol, roles });
+    await this.auditar(actor.sub, 'crear_usuario', data.id, { email: dto.email, rol: dto.rol, roles, ...(dto.encargadoCaja ? { encargadoCaja: true } : {}) });
     return { id: data.id };
   }
 
   async editar(id: string, dto: EditarUsuarioDto, actor: { sub: string; rol: string }) {
     const { data: objetivo } = await this.db
       .from('usuarios')
-      .select('rol, roles, sucursal_id, email, telefono, clave_hash, alta_pendiente, nombre')
+      .select('rol, roles, sucursal_id, email, telefono, clave_hash, alta_pendiente, nombre, permisos, pin_firma')
       .eq('id', id)
       .maybeSingle();
     if (!objetivo) throw new BadRequestException('Usuario inexistente');
@@ -147,6 +153,18 @@ export class UsuariosService {
       cambios.debe_cambiar_clave = true;
     }
     if (dto.pin !== undefined) cambios.pin_firma = dto.pin ? hash(dto.pin) : null;
+    // los demás permisos de la persona no se tocan
+    const permisos: string[] = Array.isArray(o.permisos) ? o.permisos.map(String) : [];
+    const eraEncargado = permisos.includes(PERMISO_ENCARGADO);
+    if (dto.encargadoCaja !== undefined && dto.encargadoCaja !== eraEncargado) {
+      if (dto.encargadoCaja) this.puedeDarEncargado(actor, rolesFinales, dto.pin !== undefined ? !!dto.pin : o.pin_firma != null);
+      else if (actor.rol !== 'dueno') throw new ForbiddenException('El encargado de caja lo cambia un dueño');
+      cambios.permisos = dto.encargadoCaja ? [...permisos, PERMISO_ENCARGADO] : permisos.filter((p) => p !== PERMISO_ENCARGADO);
+    }
+    // el PIN de un encargado autoriza en la caja: si otro lo cambiara, se autorizaría solo
+    if (dto.pin !== undefined && eraEncargado && actor.rol !== 'dueno') {
+      throw new ForbiddenException('El PIN de un encargado de caja lo cambia un dueño');
+    }
 
     // Alta para completar: con email real, WhatsApp y clave queda activa sola
     let completada = false;
@@ -174,6 +192,12 @@ export class UsuariosService {
     await this.auditar(actor.sub, completada ? 'completar_alta_usuario' : 'editar_usuario', id, { campos: Object.keys(cambios).filter((k) => k !== 'clave_hash' && k !== 'pin_firma'), ...(rolesNuevos ? { roles: rolesNuevos } : {}) });
     if (completada) await this.cerrarAvisoSiNoQuedan(actor.sub);
     return { ok: true, completada };
+  }
+
+  private puedeDarEncargado(actor: { rol: string }, roles: string[], conPin: boolean) {
+    if (actor.rol !== 'dueno') throw new ForbiddenException('El encargado de caja lo elige un dueño');
+    if (roles.includes('dueno')) throw new BadRequestException('Un dueño no es encargado: anula con su propio usuario');
+    if (!conPin) throw new BadRequestException('Ponele un PIN: con eso autoriza en la caja');
   }
 
   /** El aviso a administración se cierra solo cuando no queda ninguna alta para completar. */

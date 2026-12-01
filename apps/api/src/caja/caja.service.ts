@@ -4,6 +4,16 @@ import { SUPABASE } from '../supabase.provider';
 import { contarNotasYReimpresiones } from '../ventas/notas-venta.service';
 import { FrenoDePin, frenoDePin, registrarPinErrado } from '../comun/freno-pin';
 import { agruparPorMedio, etiquetaMedio } from './cierre';
+import { UUID, frenarSiEsCorte } from '../ventas/venta-segura';
+
+// Lo que puede autorizar un encargado (Juan Pablo, 1/12/2026: «pin autorizante de
+// encargado» para el precio de la góndola y «pin supervisor no del dueño» para anular).
+// Descuentos, devoluciones, stock y compras siguen pidiendo gerente o dueño.
+export const PERMISO_ENCARGADO = 'encargado_caja';
+export type ParaEncargado = 'anular' | 'precio_gondola';
+// La góndola queda atada al producto y al precio: puede durar el turno sin riesgo y no
+// hace perder una venta si se corta la red entre el PIN y el cobro.
+const HORAS_GONDOLA = 12;
 
 const pesos = (n: unknown) => `$${Math.round(Math.abs(Number(n) || 0)).toLocaleString('es-AR')}`;
 
@@ -219,6 +229,7 @@ export class CajaService {
       .from('autorizaciones_caja')
       .update({ usado_en: new Date().toISOString() })
       .eq('id', token)
+      .is('para', null) // la de un encargado no sirve para otra cosa
       .is('usado_en', null)
       .gt('expira_en', new Date().toISOString())
       .select('usuario_id, usuario:usuarios!autorizaciones_caja_usuario_id_fkey(nombre, rol)')
@@ -227,6 +238,90 @@ export class CajaService {
     if (!data) throw new BadRequestException('Autorización de supervisor inválida, vencida o ya utilizada');
     const fila = data as any;
     return { usuarioId: fila.usuario_id, nombre: fila.usuario?.nombre, rol: fila.usuario?.rol };
+  }
+
+  // ---- EL PIN DEL ENCARGADO (1/12/2026) ----
+  // Vale para UNA cosa: ese ticket, o ese producto a ese precio. El del dueño no entra
+  // («no del dueño»): el dueño anula con su propio usuario.
+  async autorizarEncargado(
+    pin: string,
+    solicitanteId: string | undefined,
+    para: ParaEncargado,
+    datos: { ventaId?: string; sku?: string; precio?: number },
+  ) {
+    let atado: Record<string, unknown>;
+    if (para === 'anular') {
+      if (!UUID.test(String(datos?.ventaId ?? ''))) throw new BadRequestException('Elegí el ticket que se anula');
+      atado = { ventaId: String(datos.ventaId).toLowerCase() };
+    } else if (para === 'precio_gondola') {
+      const precio = Math.round(Number(datos?.precio) * 100) / 100;
+      if (!datos?.sku || !Number.isFinite(precio) || precio <= 0) throw new BadRequestException('Poné el precio que dice la góndola');
+      atado = { sku: String(datos.sku), precio };
+    } else {
+      throw new BadRequestException('Eso no lo autoriza un encargado');
+    }
+
+    const quien = solicitanteId ?? 'sin-usuario';
+    this.freno.revisar(quien);
+    const { data, error } = await this.db.rpc('verificar_pin_encargado', { p_pin: pin ?? '' }).maybeSingle();
+    frenarSiEsCorte(error);
+    if (error) throw new BadRequestException(error.message);
+    if (!data) {
+      if (!(await this.hayEncargados())) {
+        throw new BadRequestException('Todavía no hay ningún encargado con PIN. Lo carga un dueño en Usuarios.');
+      }
+      const frenado = this.freno.errado(quien);
+      await registrarPinErrado(this.db, solicitanteId, 'caja', frenado);
+      throw new BadRequestException('Ese PIN no es de un encargado');
+    }
+    this.freno.acerto(quien);
+    const s = data as any;
+    if (s.id === solicitanteId) throw new BadRequestException('Lo tiene que autorizar otra persona: tu propio PIN no alcanza');
+    const { data: fila, error: errorToken } = await this.db
+      .from('autorizaciones_caja')
+      .insert({
+        usuario_id: s.id, rol: s.rol, para, datos: atado,
+        ...(para === 'precio_gondola' ? { expira_en: new Date(Date.now() + HORAS_GONDOLA * 3600_000).toISOString() } : {}),
+      })
+      .select('id')
+      .single();
+    frenarSiEsCorte(errorToken);
+    if (errorToken) throw new BadRequestException(errorToken.message);
+    return { token: fila.id, nombre: s.nombre };
+  }
+
+  private async hayEncargados(): Promise<boolean> {
+    const { data, error } = await this.db.from('usuarios').select('rol, permisos, pin_firma').eq('activo', true);
+    if (error) return true; // ante la duda, el mensaje de siempre
+    return ((data ?? []) as any[]).some((u) => u.pin_firma != null && u.rol !== 'dueno'
+      && (u.rol === 'gerente' || (Array.isArray(u.permisos) && u.permisos.map(String).includes(PERMISO_ENCARGADO))));
+  }
+
+  /** Usa la autorización de un encargado, una sola vez y solo para lo que se pidió. */
+  async consumirEncargado(token: string | undefined, para: ParaEncargado): Promise<{ usuarioId: string; nombre: string; datos: any }> {
+    const { data, error } = UUID.test(String(token ?? ''))
+      ? await this.db
+        .from('autorizaciones_caja')
+        .update({ usado_en: new Date().toISOString() })
+        .eq('id', token as string)
+        .eq('para', para)
+        .is('usado_en', null)
+        .gt('expira_en', new Date().toISOString())
+        .select('usuario_id, datos, usuario:usuarios!autorizaciones_caja_usuario_id_fkey(nombre)')
+        .maybeSingle()
+      : { data: null, error: null };
+    frenarSiEsCorte(error);
+    if (error) throw new BadRequestException(error.message);
+    if (!data) throw new BadRequestException('La autorización del encargado venció o ya se usó. Pedile el PIN de nuevo.');
+    const f = data as any;
+    return { usuarioId: f.usuario_id, nombre: f.usuario?.nombre, datos: f.datos ?? {} };
+  }
+
+  /** La venta no entró: las autorizaciones de góndola vuelven a servir para cobrarla. */
+  async liberarEncargado(tokens: string[]) {
+    if (!tokens.length) return;
+    const { error } = await this.db.from('autorizaciones_caja').update({ usado_en: null }).in('id', tokens).eq('para', 'precio_gondola');
+    if (error) this.log.warn(`no pude liberar ${tokens.length} autorizaciones de góndola: ${error.message}`);
   }
 
   // Cómo terminó (o cómo va) una sesión de caja: ventas, cada medio de pago,
