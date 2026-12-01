@@ -28,6 +28,8 @@ import { revisarAntesDeRegistrar, YA_REGISTRADO_ASI } from '../lib/revision-fact
 import { faltaParaConciliar, faltaParaEntrada, type Falta } from '../lib/motivo-registro';
 import { guardarSucursal, sucursalGuardada, sucursalHabitual } from '../lib/sucursal-habitual';
 import { remitoDeLaFactura, type RemitoEsperando } from '../lib/remito-factura';
+import { avisosDeLoRecibido, diferenciasConLoRecibido, type RecepcionEsperando } from '../lib/recibido-en-factura';
+import { ConciliarEnLaCarga } from './recepcion/ConciliarEnLaCarga';
 import { mismaMarca } from '../lib/marca';
 import { aplicarBorrador, borradorDe, borradorVacio } from '../lib/borrador-factura';
 import { BORRADOR_FACTURA_PROVEEDOR, borrarBorrador, guardarBorrador, leerBorrador } from '../lib/borrador-local';
@@ -681,18 +683,26 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
   // LOS REMITOS DE ESTE PROVEEDOR QUE ESPERAN SU FACTURA (10/11/2026): si esta
   // factura es la de uno de ellos, la mercadería ya entró con el remito y se
   // carga solo la factura, conciliada (lib/remito-factura.ts).
-  const [remitosEsperando, setRemitosEsperando] = useState<{ remitos: RemitoEsperando[]; puerta: number }>({ remitos: [], puerta: 0 });
+  // Y LO QUE SE RECIBIÓ con foto o escaneando (1/12/2026, Leandro: «la conciliacion que sea en
+  // la misma carga de la factura»): no sumó al stock; se compara y se cierra con esta factura.
+  const [remitosEsperando, setRemitosEsperando] = useState<{ remitos: RemitoEsperando[]; recepciones: RecepcionEsperando[] }>({ remitos: [], recepciones: [] });
   const [remitoNoEs, setRemitoNoEs] = useState<string | null>(null);
+  const [recepcionesElegidas, setRecepcionesElegidas] = useState<string[]>([]);
+  const [esperandoVez, setEsperandoVez] = useState(0);
+  useEffect(() => { setRemitosEsperando({ remitos: [], recepciones: [] }); setRemitoNoEs(null); setRecepcionesElegidas([]); }, [modal?.tipo, f.proveedorId, foto?.lecturaId]);
   useEffect(() => {
-    setRemitosEsperando({ remitos: [], puerta: 0 }); setRemitoNoEs(null);
     if (modal?.tipo !== 'entradaFoto' || !f.proveedorId) return;
     let vigente = true;
-    fetch(`/api/compras?recurso=remitos-esperando&proveedorId=${encodeURIComponent(f.proveedorId)}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (vigente && d && Array.isArray(d.remitos)) setRemitosEsperando({ remitos: d.remitos, puerta: Number(d.puerta) || 0 }); })
-      .catch(() => { /* sin el dato, la factura entra como siempre */ });
-    return () => { vigente = false; };
-  }, [modal?.tipo, f.proveedorId]);
+    const q = new URLSearchParams({ recurso: 'remitos-esperando', proveedorId: f.proveedorId, numero: numeroLeido ?? '', archivo: foto?.archivoUrl ?? '' });
+    // con el número escrito a mano, se espera a que termine de escribirlo
+    const t = setTimeout(() => {
+      fetch(`/api/compras?${q}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (vigente && d && Array.isArray(d.remitos)) setRemitosEsperando({ remitos: d.remitos, recepciones: Array.isArray(d.recepciones) ? d.recepciones : [] }); })
+        .catch(() => { /* sin el dato, la factura entra como siempre */ });
+    }, 300);
+    return () => { vigente = false; clearTimeout(t); };
+  }, [modal?.tipo, f.proveedorId, foto?.lecturaId, foto?.archivoUrl, numeroLeido, esperandoVez]);
   // buscador por renglón para vincular un producto (índice de fila + texto + resultados)
   const [vinculaIdx, setVinculaIdx] = useState<number | null>(null);
   // Renglón al que administración le está cargando los kilos a mano (ver pasarAPesoManual)
@@ -2294,8 +2304,10 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
     ? remitoDeLaFactura(itemsCalc.filter((i: any) => i.sku && !i._esDescuento && !i._esDevolucion).map((i: any) => ({ sku: i.sku, cantidad: cantidadQueEntra(i) })), remitosEsperando.remitos)
     : null;
   const remitoAplicado = cruceRemito && cruceRemito.remito.id !== remitoNoEs ? cruceRemito : null;
-  // solo se carga la factura si alguien lo tildó O si es la de un remito que ya entró
-  const soloLaFactura = soloFactura || !!remitoAplicado;
+  // solo se carga la factura si alguien lo tildó O si es la de un remito que ya entró. El tilde
+  // vale si hay un remito que ya sumó al stock: lo que se recibió con foto o escaneando NO sumó
+  // (1/12/2026), y cargar solo la factura dejaría esa mercadería sin entrar nunca.
+  const soloLaFactura = (soloFactura && remitosEsperando.remitos.length > 0) || !!remitoAplicado;
   const asignadosPrecioCero: Record<string, PendientePrecioCero> = soloLaFactura ? {} : elegirPendientes(itemsFusionados, precioCero);
   const soloPrecioDe = (i: any): PendientePrecioCero | null =>
     i?.sku && i.incluir && !i._esDescuento && !i._esDevolucion && asignadosPrecioCero[i.sku] && soloPrecio[i.sku] !== false ? asignadosPrecioCero[i.sku] : null;
@@ -2373,7 +2385,12 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
   // ANTES DE REGISTRAR (10/11/2026, lib/revision-factura.ts): otra marca, una
   // cantidad partida, un costo o un precio de venta muy lejos del de hoy. Frena
   // hasta que una persona lo mira y dice «está bien».
-  const revision = revisarAntesDeRegistrar(itemsCalc.map((i: any, idx: number) => ({
+  // lo que llegó contra lo que va a entrar (1/12/2026): se decide antes de registrar
+  const filasParaConciliar = itemsCalc.map((i: any) => ({ ...i, esDescuento: !!i._esDescuento, esDevolucion: !!i._esDevolucion }));
+  const recibidasDeEsta = esNotaCredito ? [] : remitosEsperando.recepciones.filter((r) => (!f.sucursalId || r.sucursalId === f.sucursalId) && (r.prueba || recepcionesElegidas.includes(r.id)));
+  const diferenciasRecibido = diferenciasConLoRecibido(filasParaConciliar, recibidasDeEsta);
+  const revisionDeLoRecibido = soloLaFactura ? [] : avisosDeLoRecibido(diferenciasRecibido, recibidasDeEsta, (sku) => itemsCalc.findIndex((i: any) => i.sku === sku) + 1);
+  const revision = [...revisionDeLoRecibido, ...revisarAntesDeRegistrar(itemsCalc.map((i: any, idx: number) => ({
     renglon: idx + 1,
     descripcion: String(i.descripcion ?? ''),
     producto: i.sku ? String(i.nombre ?? i.sku) : null,
@@ -2390,7 +2407,7 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
       : i.elegidoAMano && i.elegidoAMano === i.sku ? YA_REGISTRADO_ASI : 0,
     // la cantidad partida se mira por producto: así entra al stock (fusionarPorSku)
     sku: i.sku ? String(i.sku) : null,
-  })));
+  })))];
   const revisionPendiente = revision.filter((a) => !revisionOk.includes(a.texto));
   const revisionBloquea = revisionPendiente.length > 0;
   const confirmarRevision = (a: { renglon: number; texto: string }) => {
@@ -2781,12 +2798,13 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
             ir={irA}
             info={esNotaCredito ? null : remitoAplicado
               ? 'La mercadería ya entró con su remito: la factura queda cruzada con él.'
-              : 'La mercadería no entra al stock: la factura queda esperando la recepción con la pistola.'}
+              : 'No entra mercadería al stock: ya sumó con un remito anterior. Después se cruza en Facturas de compra.'}
             onOk={() => registrarConConstancia({
               accion: 'factura',
               proveedorId: f.proveedorId,
               // la mercadería ya entró con este remito: la factura queda conciliada con él (10/11/2026)
               ...(remitoAplicado ? { remitoIds: [remitoAplicado.remito.id] } : {}),
+              ...(recepcionesElegidas.length ? { recepcionIds: recepcionesElegidas } : {}),
               sucursalId: f.sucursalId || undefined,
               // la NC no mueve stock: lo devuelto ya no entró (4/11/2026)
               tipo: esNotaCredito ? 'nota_credito' : 'factura',
@@ -2822,6 +2840,8 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
             proveedorId: f.proveedorId,
             sucursalId: f.sucursalId,
             numeroRemito: foto.comprobante?.numero || f.numeroRemito,
+            // las entregas que una persona dijo que son de esta factura (1/12/2026)
+            ...(recepcionesElegidas.length ? { recepcionIds: recepcionesElegidas } : {}),
             margenPct: f.margenPct ? Number(f.margenPct) : undefined,
             items: itemsFusionados.map((i) => ({ sku: i.sku, cantidad: Number(i.cantidad), costo: i.costoUnitario, precioLeido: numImp(i.precio), margenPct: i.margenPct === '' ? undefined : Number(i.margenPct), fijarMargen: !!fijarSku[i.sku], descripcionLeida: i.descripcion, valorizaOc: soloPrecioDe(i)?.ocId })),
             ...(devolucionesARestar.length ? { devoluciones: devolucionesARestar.map((i: any) => ({ sku: i.sku, cantidad: Math.abs(numImp(i.cantidad)), descripcionLeida: i.descripcion })) } : {}),
@@ -3220,6 +3240,16 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
                   sumaRenglones={sumaRenglones}
                 />
               </div>
+
+              {/* LA CONCILIACIÓN, ACÁ MISMO (1/12/2026) */}
+              {!esNotaCredito && f.proveedorId && !remitoAplicado && (
+                <ConciliarEnLaCarga
+                  filas={filasParaConciliar} recepciones={remitosEsperando.recepciones} sucursalId={f.sucursalId ?? ''}
+                  elegidas={recepcionesElegidas} alElegir={setRecepcionesElegidas} diferencias={diferenciasRecibido}
+                  alAplicar={async (cambios) => (await aplicarIA(cambios as any[], [], false, 'Vos')).noAplicados}
+                  alRecargar={() => setEsperandoVez((n) => n + 1)}
+                />
+              )}
 
               {foto.items?.some((i: any) => i.interpretado?.faltantes?.includes('importe')) && <p className="rounded-xl bg-atencion-suave p-3 text-sm text-atencion">No se pudieron leer todos los importes de los renglones. Verificá cantidades, precios y totales contra el original; esos importes no se dieron por comprobados.</p>}
               {/* La IA pregunta lo que no entendió; aclarás y vuelve a leer teniéndolo en cuenta */}
@@ -4356,17 +4386,11 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
                   <button type="button" onClick={() => setRemitoNoEs(remitoAplicado.remito.id)} className="mt-2 text-xs font-semibold underline underline-offset-2">No es ese remito: cargar la mercadería con esta factura</button>
                 </Aviso>
               )}
-              {remitosEsperando.puerta > 0 && esFacturaFoto && (
-                <p className="text-xs text-tinta/70">
-                  Hay {remitosEsperando.puerta} ingreso{remitosEsperando.puerta === 1 ? '' : 's'} por la puerta de depósito de este proveedor esperando factura. Si es esta, confirmalo en <a href="/puerta-deposito" className="font-semibold underline">Puerta de depósito</a> con su número.
-                </p>
-              )}
-
-              {/* la mercadería ya entró por Recepción → solo factura + conciliación */}
-              {foto.comprobante?.tipo?.startsWith('factura') && !remitoAplicado && (
+              {/* la mercadería ya sumó con un remito viejo → solo la factura */}
+              {foto.comprobante?.tipo?.startsWith('factura') && !remitoAplicado && remitosEsperando.remitos.length > 0 && (
                 <label className="flex min-h-9 items-start gap-2 text-xs text-tinta">
                   <input type="checkbox" checked={soloFactura} onChange={(e) => setSoloFactura(e.target.checked)} className="mt-px size-4 shrink-0 accent-marca" />
-                  La mercadería ya fue recibida con la pistola — solo cargar la factura (va a Conciliación, no mueve stock)
+                  Esta mercadería ya sumó al stock con un remito anterior: cargar sólo la factura. No la uses por lo que está en prebodega (recibido con foto, escaneando o a mano), porque eso todavía no sumó.
                 </label>
               )}
 

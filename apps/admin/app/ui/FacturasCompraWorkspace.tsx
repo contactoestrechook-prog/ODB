@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AreaTexto, Aviso, Boton, BotonLink, Campo, Cargando, Chip, Chips, Entrada, Etiqueta, FOCO, FOCO_ADENTRO, IconoAtencion, IconoFlechaAbajo, IconoOk,
+  AreaTexto, Aviso, Boton, BotonLink, Campo, Cargando, Chip, Chips, Entrada, Etiqueta, FOCO, FOCO_ADENTRO, IconoAtencion, IconoFlechaAbajo,
   Kpi, Modal, Monto, ROTULO, Selector, Tarjeta, unir, type TonoEtiqueta,
   TextoClaro,
 } from './kit';
@@ -11,6 +11,7 @@ import { conPuntos, montoEscrito, montoParaCampo, tieneCentavos } from '../lib/m
 import { CambiarProveedor, type ProveedorCorto } from './CambiarProveedor';
 import { VencimientoPlazo } from './VencimientoPlazo';
 import { cuantos, enPalabras } from '../lib/texto-claro';
+import { Conciliaciones } from './recepcion/Conciliaciones';
 
 // clip de "tiene comprobante adjunto" (en lugar del 📎)
 // cómo se llama cada dato de la factura (igual que NOMBRE_DEL_CAMPO en compras.service.ts)
@@ -289,7 +290,7 @@ export function FacturasCompraWorkspace({ resumenInicial, facturasInicial, prove
         )}
       </Tarjeta>
 
-      <Conciliacion refrescar={() => cargar()} />
+      <Conciliaciones alCambiar={() => cargar()} />
 
       {detalleId && (
         <DetalleFactura
@@ -308,155 +309,6 @@ export function FacturasCompraWorkspace({ resumenInicial, facturasInicial, prove
       {verPendientes && <CambiosPendientes items={pendientes} puedeResolver={APRUEBA(rol)} cerrar={() => setVerPendientes(false)} refrescar={() => { cargar(); cargarPendientes(); }} abrirFactura={(fid: string) => { setVerPendientes(false); setDetalleId(fid); }} />}
       {modalCarga && <CargaManual proveedores={proveedores} cerrar={() => setModalCarga(false)} refrescar={() => cargar()} />}
     </div>
-  );
-}
-
-/* ---------- conciliación: cruce de remitos escaneados contra facturas ---------- */
-function Conciliacion({ refrescar }: { refrescar: () => void }) {
-  const [bandeja, setBandeja] = useState<any>({ remitos: [], facturas: [] });
-  const [facturaSel, setFacturaSel] = useState('');
-  const [remitosSel, setRemitosSel] = useState<string[]>([]);
-  const [cruce, setCruce] = useState<any>(null);
-  const [cargando, setCargando] = useState(false);
-  const [err, setErr] = useState('');
-
-  const cargarBandeja = useCallback(async () => {
-    try {
-      const r = await fetch('/api/compras?recurso=conciliacion');
-      if (r.ok) setBandeja(await r.json());
-    } catch { /* queda vacía */ }
-  }, []);
-  useEffect(() => { cargarBandeja(); }, [cargarBandeja]);
-
-  const verCruce = async (fId = facturaSel, rIds = remitosSel) => {
-    if (!fId || !rIds.length) { setCruce(null); return; }
-    setCargando(true); setErr('');
-    try {
-      const r = await fetch(`/api/compras?recurso=cruce&facturaId=${fId}&remitos=${rIds.join(',')}`);
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.message ?? 'No se pudo cruzar');
-      setCruce(d);
-    } catch (e: any) { setErr(e.message); } finally { setCargando(false); }
-  };
-
-  const toggleRemito = (id: string) => {
-    const next = remitosSel.includes(id) ? remitosSel.filter((x) => x !== id) : [...remitosSel, id];
-    setRemitosSel(next);
-    verCruce(facturaSel, next);
-  };
-
-  const confirmar = async () => {
-    setCargando(true); setErr('');
-    try {
-      const r = await fetch('/api/compras', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ accion: 'conciliar', facturaId: facturaSel, remitoIds: remitosSel }),
-      });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.message ?? 'No se pudo conciliar');
-      setCruce(null); setFacturaSel(''); setRemitosSel([]);
-      await cargarBandeja(); refrescar();
-    } catch (e: any) { setErr(e.message); } finally { setCargando(false); }
-  };
-
-  if (!bandeja.remitos.length && !bandeja.facturas.length) return null;
-
-  // renglón elegible (remito o factura): 44 px de alto y el elegido en rojo suave
-  const renglon = (elegido: boolean) =>
-    unir(
-      'flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 text-sm text-tinta transition-colors',
-      elegido ? 'border-marca/40 bg-marca-suave' : 'border-transparent hover:bg-crema-claro',
-    );
-
-  return (
-    <Tarjeta className="space-y-3">
-      <div>
-        <h2 className="text-base font-semibold text-tinta">Conciliación: remitos escaneados vs facturas</h2>
-        <p className="text-sm text-tinta/60">Elegí la factura y el o los remitos de esa entrega: el sistema compara lo facturado contra lo que realmente entró por la pistola.</p>
-      </div>
-
-      <div className="grid gap-3 md:grid-cols-2">
-        <div className="min-w-0 space-y-1 rounded-xl border border-black/[0.06] p-2.5">
-          <p className={unir(ROTULO, 'px-1')}>Remitos sin conciliar ({bandeja.remitos.length})</p>
-          {bandeja.remitos.length === 0 && <p className="px-1 py-2 text-sm text-tinta/60">No hay remitos esperando factura.</p>}
-          {bandeja.remitos.map((r: any) => (
-            <label key={r.id} className={renglon(remitosSel.includes(r.id))}>
-              <input type="checkbox" checked={remitosSel.includes(r.id)} onChange={() => toggleRemito(r.id)} className={CASILLA} />
-              <span className="min-w-0 flex-1 break-words">
-                <b>{r.proveedor?.razon_social ?? '—'}</b> · {r.numero || 's/n'} · {r.renglones} renglones
-                <span className="block text-xs text-tinta/60">{fecha(r.creado_en)} · {r.sucursal?.nombre ?? ''}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-        <div className="min-w-0 space-y-1 rounded-xl border border-black/[0.06] p-2.5">
-          <p className={unir(ROTULO, 'px-1')}>Facturas para cruzar ({bandeja.facturas.length})</p>
-          {bandeja.facturas.length === 0 && <p className="px-1 py-2 text-sm text-tinta/60">No hay facturas sueltas. Cargala desde Entrada por foto con “la mercadería ya fue recibida”.</p>}
-          {bandeja.facturas.map((f: any) => (
-            <label key={f.id} className={renglon(facturaSel === f.id)}>
-              <input type="radio" name="fact-conc" checked={facturaSel === f.id} onChange={() => { setFacturaSel(f.id); verCruce(f.id, remitosSel); }} className={CASILLA} />
-              <span className="min-w-0 flex-1 break-words">
-                <b>{f.proveedor?.razon_social ?? '—'}</b> · FC {f.letra ?? ''} {f.numero}
-                <span className="block text-xs text-tinta/60">{fecha(f.creado_en)} · <span className="importe">{pesos(f.monto ?? 0)}</span></span>
-              </span>
-            </label>
-          ))}
-        </div>
-      </div>
-
-      {cargando && <Cargando texto="Cruzando…" />}
-      {err && <Aviso tono="error">{err}</Aviso>}
-
-      {cruce && (
-        <div className="overflow-hidden rounded-xl border border-black/[0.06]">
-          <div className={`flex items-start gap-2 px-3 py-2.5 text-sm font-semibold ${cruce.coincide ? 'bg-ok-suave text-ok' : 'bg-atencion-suave text-atencion'}`}>
-            {cruce.coincide ? <IconoOk className="size-5 shrink-0" /> : <IconoAtencion className="size-5 shrink-0" />}
-            <span className="min-w-0">
-              {cruce.coincide
-                ? 'Todo coincide: lo facturado es exactamente lo que entró'
-                : `${cuantos(cruce.resumen.conDiferencia, 'renglón', 'renglones')} con diferencia${cruce.sinMatch.length ? ` · ${cuantos(cruce.sinMatch.length, 'renglón', 'renglones')} de factura sin producto identificado` : ''}`}
-            </span>
-          </div>
-          <div className="max-h-64 overflow-auto">
-            <table className="tabla-kit w-full text-sm text-tinta">
-              <thead><tr className={unir('border-b border-black/[0.06] text-left', ROTULO)}>
-                <th className="px-3 py-2 font-semibold">Producto</th><th className="px-3 py-2 text-right font-semibold">Facturado</th><th className="px-3 py-2 text-right font-semibold">Recibido</th><th className="px-3 py-2 text-right font-semibold">Diferencia</th>
-              </tr></thead>
-              <tbody>
-                {cruce.filas.map((x: any) => (
-                  <tr key={x.productoId} className={`border-b border-black/[0.06] ${x.diferencia !== 0 ? 'bg-atencion-suave/60' : ''}`}>
-                    <td className="min-w-0 break-words px-3 py-2">{x.nombre}</td>
-                    <td className="importe px-3 py-2 text-right">{x.facturado}</td>
-                    <td className="importe px-3 py-2 text-right">{x.recibido}</td>
-                    <td className={`importe px-3 py-2 text-right font-semibold ${x.diferencia < 0 ? 'text-marca-hondo' : x.diferencia > 0 ? 'text-atencion' : 'text-ok'}`}>
-                      {x.diferencia === 0
-                        ? <><IconoOk className="ml-auto size-4" /><span className="sr-only">sin diferencia</span></>
-                        : (x.diferencia > 0 ? '+' : '') + x.diferencia}
-                    </td>
-                  </tr>
-                ))}
-                {cruce.sinMatch.map((x: any, i: number) => (
-                  <tr key={'sm' + i} className="border-b border-black/[0.06] bg-marca-suave/50">
-                    <td className="min-w-0 break-words px-3 py-2 italic text-tinta/70">{x.descripcion} (sin producto identificado)</td>
-                    <td className="importe px-3 py-2 text-right">{x.cantidad}</td>
-                    <td className="px-3 py-2 text-right">—</td>
-                    <td className="px-3 py-2 text-right font-semibold text-marca-hondo">revisar</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="flex flex-col gap-2 border-t border-black/[0.06] px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-xs text-tinta/60">
-              {cruce.coincide ? 'El remito quedará conciliado con esta factura.' : 'Se registran las diferencias para el reclamo al proveedor.'}
-            </p>
-            <Boton onClick={confirmar} disabled={cargando} className="shrink-0" icono={cruce.coincide ? <IconoOk className="size-4" /> : undefined}>
-              {cruce.coincide ? 'Conciliar' : 'Conciliar con diferencias'}
-            </Boton>
-          </div>
-        </div>
-      )}
-    </Tarjeta>
   );
 }
 

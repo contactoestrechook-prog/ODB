@@ -39,7 +39,10 @@ export async function GET(req: Request) {
     ruta = `/compras/proveedores/${encodeURIComponent(url.searchParams.get('proveedorId')!)}/primera-compra`;
   } else if (recurso === 'remitos-esperando') {
     // los remitos de este proveedor que esperan su factura (10/11/2026)
-    ruta = `/compras/remitos-esperando?proveedorId=${encodeURIComponent(url.searchParams.get('proveedorId') ?? '')}`;
+    // y lo que se recibió y espera su factura: con el número o la foto, la API dice cuál es (1/12/2026)
+    ruta = `/compras/remitos-esperando?${new URLSearchParams({
+      proveedorId: url.searchParams.get('proveedorId') ?? '', numero: url.searchParams.get('numero') ?? '', archivo: url.searchParams.get('archivo') ?? '',
+    })}`;
   } else if (recurso === 'precio-cero') {
     // lo que entró a $0 de este proveedor y espera precio (10/10/2026)
     ruta = `/compras/precio-cero?proveedorId=${encodeURIComponent(url.searchParams.get('proveedorId') ?? '')}`;

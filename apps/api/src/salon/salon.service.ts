@@ -3,7 +3,7 @@ import { rolesDe, soloArma } from '../auth/roles';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE } from '../supabase.provider';
 import { terminosDeBusqueda } from '../comun/busqueda';
-import { ComprasService } from '../compras/compras.service';
+import { RecepcionService } from '../recepcion/recepcion.service';
 import { PedidosService } from '../pedidos/pedidos.service';
 import { ReemplazosService } from '../reemplazos/reemplazos.service';
 import { tiemposPorPreparador } from './tiempos';
@@ -106,10 +106,11 @@ export class SalonService {
 
   constructor(
     @Inject(SUPABASE) private readonly db: SupabaseClient,
-    private readonly compras: ComprasService,
     private readonly pedidos: PedidosService,
     // «Tengo parecido» y la consulta al cliente (20/11/2026)
     private readonly reemplazos: ReemplazosService,
+    // lo recibido se cierra con su comprobante, sin mover stock (1/12/2026)
+    private readonly recepcion: RecepcionService,
   ) {}
 
   private async sucursalDe(usuarioId?: string): Promise<string | null> {
@@ -366,65 +367,14 @@ export class SalonService {
   }
 
   /**
-   * Administración confirma con la factura: recién ahí entra al stock. Las
-   * cantidades se pueden corregir contra la factura (lo que no vino, en 0).
-   * Entra como la recepción de siempre: remito + stock, y el remito queda
-   * pendiente de conciliar con la factura de compra.
+   * Administración la cierra con el número de la factura YA CARGADA en Compras. Antes esto
+   * sumaba al stock, y la carga de la factura también: la misma entrega entraba dos veces.
+   * El stock lo suma sólo la carga de la factura (Leandro, 1/12/2026).
    */
-  async confirmarIngreso(id: string, dto: { numeroFactura: string; items?: { sku: string; cantidad: number }[] }, usuarioId?: string) {
+  async confirmarIngreso(id: string, dto: { numeroFactura: string }, usuarioId?: string) {
     const factura = String(dto.numeroFactura ?? '').trim();
     if (!factura) throw new BadRequestException('Falta el número de factura');
-    // se toma el ingreso (el segundo que confirme ve que ya estaba)
-    const { data: tomado, error } = await this.db
-      .from('ingresos_puerta')
-      .update({ estado: 'ingresado', confirmado_por: usuarioId ?? null, confirmado_en: new Date().toISOString(), numero_factura: factura })
-      .eq('id', id)
-      .eq('estado', 'espera_factura')
-      .select('id, proveedor_id, sucursal_id, numero_remito, items:ingresos_puerta_items(producto_id, cantidad, lote, vencimiento, producto:productos(sku))')
-      .maybeSingle();
-    if (error) throw new BadRequestException(error.message);
-    if (!tomado) throw new BadRequestException('Ese ingreso ya fue confirmado o rechazado');
-    const ing = tomado as any;
-
-    const corregidas = new Map((dto.items ?? []).map((i) => [String(i.sku), Number(i.cantidad)]));
-    const items = ((ing.items ?? []) as any[])
-      .map((i) => ({
-        producto_id: i.producto_id,
-        sku: i.producto?.sku as string,
-        cantidad: corregidas.has(i.producto?.sku) ? corregidas.get(i.producto?.sku)! : Number(i.cantidad),
-        lote: i.lote ?? undefined,
-        vencimiento: i.vencimiento ?? undefined,
-      }));
-    if (items.some((i) => !Number.isFinite(i.cantidad) || i.cantidad < 0)) {
-      await this.devolverAEspera(id);
-      throw new BadRequestException('Hay una cantidad inválida');
-    }
-    const entran = items.filter((i) => i.cantidad > 0);
-    if (!entran.length) {
-      await this.devolverAEspera(id);
-      throw new BadRequestException('No queda nada para ingresar: si no vino nada, rechazá el ingreso');
-    }
-    try {
-      const r = await this.compras.recepcionPistola({
-        proveedorId: ing.proveedor_id,
-        sucursalId: ing.sucursal_id,
-        numeroRemito: ing.numero_remito,
-        items: entran.map((i) => ({ sku: i.sku, cantidad: i.cantidad, lote: i.lote, vencimiento: i.vencimiento })),
-        usuarioId,
-      });
-      await Promise.all([
-        this.db.from('ingresos_puerta').update({ remito_id: r.remitoId ?? null }).eq('id', id),
-        ...items.map((i) => this.db.from('ingresos_puerta_items').update({ cantidad_confirmada: i.cantidad }).eq('ingreso_id', id).eq('producto_id', i.producto_id)),
-      ]);
-      return { ok: true, remitoId: r.remitoId ?? null, productos: entran.length };
-    } catch (e) {
-      await this.devolverAEspera(id);
-      throw e;
-    }
-  }
-
-  private async devolverAEspera(id: string) {
-    await this.db.from('ingresos_puerta').update({ estado: 'espera_factura', confirmado_por: null, confirmado_en: null, numero_factura: null }).eq('id', id);
+    return this.recepcion.cerrarPorNumero(id, factura, { sub: usuarioId });
   }
 
   async rechazarIngreso(id: string, motivo: string, usuarioId?: string) {

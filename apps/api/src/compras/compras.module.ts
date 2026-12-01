@@ -10,9 +10,11 @@ import { ComprasService } from './compras.service';
 import { CasillaComprasService } from './casilla-compras.service';
 import { supabaseProvider } from '../supabase.provider';
 import { ListasModule } from '../listas/listas.module';
+import { RecepcionModule } from '../recepcion/recepcion.module';
 
 @Module({
-  imports: [ListasModule],
+  // lo que se recibió se cruza solo con la factura que se carga (1/12/2026)
+  imports: [ListasModule, RecepcionModule],
   controllers: [ComprasController, FacturaChatController, HistorialComprasController],
   providers: [MesaComprasService, ComprasService, FacturaChatService, HistorialComprasService, FichaArticuloService, CasillaComprasService, supabaseProvider],
   // la bandeja única de aprobaciones despacha a estos mismos circuitos

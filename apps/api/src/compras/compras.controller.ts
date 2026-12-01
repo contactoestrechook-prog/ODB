@@ -147,8 +147,8 @@ export class ComprasController {
   // de facturas los cruza solos y carga solo la factura, sin sumar stock otra vez
   @Roles('comprador', 'deposito', 'gerente', 'dueno')
   @Get('compras/remitos-esperando')
-  remitosEsperando(@Query('proveedorId') proveedorId: string) {
-    return this.compras.remitosEsperando(proveedorId);
+  remitosEsperando(@Query('proveedorId') proveedorId: string, @Query('numero') numero?: string, @Query('archivo') archivo?: string) {
+    return this.compras.remitosEsperando(proveedorId, { numero, archivoUrl: archivo });
   }
 
   // Lo que entró a $0 de este proveedor y espera precio (10/10/2026): la carga
@@ -330,12 +330,14 @@ export class ComprasController {
     return this.mesa.rechazar(id, b.motivo ?? '', req.usuario?.sub);
   }
 
-  // Recepción con pistola: el depósito escanea lo que baja del camión
+  // LA RECEPCIÓN VIEJA SUMABA AL STOCK (Leandro, 1/12/2026: «la mercaderia se suma al stock recien
+  // cuando administracion carga la factura no cuando deposito recibe»). Ahora se recibe en
+  // POST /recepciones, que no mueve stock. Esto queda para una pantalla abierta desde antes: en
+  // vez de sumar, le pide que se actualice.
   @Roles('deposito', 'comprador', 'gerente', 'dueno')
   @Post('compras/recepcion')
-  recepcionPistola(@Body() dto: any, @Req() req: any) {
-    // quién recibe sale del token (el cuerpo solo por compatibilidad)
-    return this.compras.recepcionPistola({ ...dto, usuarioId: req.usuario?.sub ?? dto.usuarioId });
+  recepcionVieja() {
+    throw new BadRequestException('Esta pantalla cambió: actualizala (tecla F5) y cargá de nuevo lo que llegó. No se guardó ni sumó nada.');
   }
 
   // Órdenes del proveedor que esperan mercadería: la recepción ofrece
@@ -546,16 +548,18 @@ export class ComprasController {
     return this.compras.rechazar(id, { ...dto, usuarioId: req.usuario?.sub });
   }
 
-  @Roles('deposito', 'gerente', 'dueno')
+  // Suma al stock: es de administración, no de quien recibe (1/12/2026). Lo mismo corregir un
+  // ingreso y la entrada directa.
+  @Roles('administrativo', 'gerente', 'dueno')
   @Post('compras/ordenes/:id/recibir')
   recibir(@Param('id') id: string, @Body() dto: RecibirDto, @Req() req: any) {
     // el movimiento de stock queda a nombre de quien recibió (token, no cuerpo)
     return this.compras.recibir(id, { ...dto, usuarioId: req.usuario?.sub ?? dto.usuarioId });
   }
 
-  // Corregir un ingreso ya recibido (7/10/2026): los mismos roles que reciben o
-  // cargan entradas directas; queda a nombre de quien corrige (token).
-  @Roles('deposito', 'comprador', 'gerente', 'dueno')
+  // Corregir un ingreso ya recibido (7/10/2026): los mismos roles que cargan
+  // entradas directas; queda a nombre de quien corrige (token).
+  @Roles('comprador', 'gerente', 'dueno')
   @Post('compras/ordenes/:id/corregir-ingreso')
   corregirIngreso(@Param('id') id: string, @Body() dto: any, @Req() req: any) {
     return this.compras.corregirIngreso(id, { renglones: dto?.renglones ?? [], motivo: dto?.motivo ?? '', usuarioId: req.usuario?.sub });
@@ -563,7 +567,7 @@ export class ComprasController {
 
   // Llegó mercadería sin OC previa (compra directa / remito del reparto):
   // se registra igual, con OC retroactiva trazable y regla de oro.
-  @Roles('deposito', 'comprador', 'gerente', 'dueno')
+  @Roles('comprador', 'gerente', 'dueno')
   @Post('compras/entrada-directa')
   entradaDirecta(@Body() dto: EntradaDirectaDto, @Req() req: any) {
     return this.compras.entradaDirecta({ ...dto, usuarioId: dto.usuarioId ?? req.usuario?.sub });

@@ -41,6 +41,7 @@ import { FidelizacionModule } from './fidelizacion/fidelizacion.module';
 import { FrioModule } from './frio/frio.module';
 import { BalanzasModule } from './balanzas/balanzas.module';
 import { SalonModule } from './salon/salon.module';
+import { RecepcionModule } from './recepcion/recepcion.module';
 import { ConciliacionModule } from './conciliacion/conciliacion.module';
 import { MercadoPagoModule } from './mercadopago/mercadopago.module';
 import { TarjetasModule } from './tarjetas/tarjetas.module';
@@ -137,6 +138,7 @@ import { ScheduleModule } from '@nestjs/schedule';
     AvisosCelularModule,
     FrioModule,
     SalonModule,
+    RecepcionModule,
     BalanzasModule,
   ],
 })

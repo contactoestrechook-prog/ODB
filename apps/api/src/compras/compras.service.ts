@@ -3,9 +3,10 @@ import { diferenciasConLoRegistrado, diferenciasDeEncabezado } from './corregir-
 import { rolesDe } from '../auth/roles';
 import { NO_PAGA_NI_ANULA, pagaYAnulaFacturas } from './pagar-anular-facturas';
 import { controlarCuenta } from './cuenta-servidor';
-import { BadRequestException, ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE } from '../supabase.provider';
+import { RecepcionService } from '../recepcion/recepcion.service';
 import { cuantos } from '../comun/texto-claro';
 
 // cómo se llama cada dato de la factura para una persona (igual que ETIQ en FacturasCompraWorkspace)
@@ -82,6 +83,9 @@ export type EntradaDirectaDto = {
   items: { sku: string; cantidad: number; costo: number; lote?: string; vencimiento?: string; margenPct?: number; fijarMargen?: boolean; descripcionLeida?: string; valorizaOc?: string }[];
   margenPct?: number;
   usuarioId?: string;
+  // las recepciones que una persona marcó como de este comprobante (1/12/2026). Las que
+  // tienen el mismo número o la misma foto se cruzan solas.
+  recepcionIds?: string[];
   // Alícuotas de IVA que la factura PROBÓ: el panel las manda solo cuando el IVA
   // de los renglones cerró al centavo con el del pie, y solo las que salieron de
   // la fila impresa o de una persona. Con eso el catálogo aprende (ver aprenderAlicuotas).
@@ -137,7 +141,11 @@ export class ComprasService {
   // el freno de PIN errados (el mismo de la caja; las pruebas ponen uno propio)
   frenoPin: FrenoDePin = frenoDePin;
 
-  constructor(@Inject(SUPABASE) private readonly db: SupabaseClient) {}
+  constructor(
+    @Inject(SUPABASE) private readonly db: SupabaseClient,
+    // lo que se recibió se cruza con lo que se carga (1/12/2026)
+    @Optional() private readonly recepcion?: RecepcionService,
+  ) {}
 
   async proveedores() {
     const [{ data, error }, { data: faltantes }] = await Promise.all([
@@ -151,7 +159,8 @@ export class ComprasService {
     ]);
     if (error) throw new BadRequestException(error.message);
     const falta = new Map(((faltantes ?? []) as any[]).map((f) => [f.id, f.faltan as string[]]));
-    return (data ?? []).map((p: any) => ({ ...p, faltan: falta.get(p.id) ?? [] }));
+    // `nombre`: lo usa Salón. Sin él, en Puerta de depósito la lista de proveedores salía en blanco (1/12/2026)
+    return (data ?? []).map((p: any) => ({ ...p, nombre: p.razon_social, faltan: falta.get(p.id) ?? [] }));
   }
 
   async sugerencias() {
@@ -595,6 +604,7 @@ export class ComprasService {
     if (!(dto.factura?.numero && Number(dto.factura.total) > 0) && resultado?.remito_id) {
       await this.db.from('remitos').update({ estado: 'pendiente_conciliar' }).eq('id', resultado.remito_id).eq('estado', 'confirmado');
     }
+    let facturaId: string | null = null;
     if (dto.factura?.numero && Number(dto.factura.total) > 0) {
       const f = dto.factura;
       // empresa fiscal: la de la sucursal que recibió (para el libro IVA correcto)
@@ -631,6 +641,7 @@ export class ComprasService {
         .select('id')
         .single();
       if (!errF && dataF?.id) {
+        facturaId = dataF.id;
         // renglones de la factura con el precio LEÍDO del papel (no el costo
         // prorrateado): son la base del cruce contra remitos
         // Si los renglones no se guardan, se dice (11/11/2026): antes el error se
@@ -668,6 +679,18 @@ export class ComprasService {
     }
 
     if (dto.devoluciones?.length) resultado.devoluciones = await this.restarDevoluciones(dto, resultado.oc_id ?? null);
+
+    // LO QUE SE RECIBIÓ SE CRUZA SOLO (1/12/2026, Leandro: «la mercaderia se suma al stock recien
+    // cuando administracion carga la factura»). El stock ya lo sumó esta carga; acá las
+    // recepciones de este comprobante quedan cerradas con él y NO suman nada.
+    // Sin factura no pasa nada a bodega.
+    if (this.recepcion && facturaId) {
+      resultado.recepciones = await this.recepcion.cruzarAlCargar({
+        facturaId, proveedorId: dto.proveedorId, sucursalId: dto.sucursalId,
+        numeros: [dto.factura?.numero, dto.numeroRemito], archivoUrl: dto.factura?.archivoUrl ?? null,
+        elegidas: Array.isArray(dto.recepcionIds) ? dto.recepcionIds : [], usuarioId: dto.usuarioId ?? null,
+      });
+    }
     return resultado;
   }
 
@@ -1321,6 +1344,13 @@ export class ComprasService {
     const remitoIds = Array.isArray(dto.remitoIds) ? dto.remitoIds.map(String).filter(Boolean) : [];
     if (remitoIds.length && tipo === 'factura') {
       conciliacion = await this.confirmarConciliacion(data.id, remitoIds, usuarioId).catch((e) => ({ error: e?.message ?? String(e) }));
+      // y lo que se recibió con ese comprobante queda cerrado con la factura (1/12/2026)
+      if (!conciliacion?.error) {
+        await this.recepcion?.cruzarAlCargar({
+          facturaId: data.id, proveedorId: dto.proveedorId, numeros: [String(dto.numero)], archivoUrl: dto.archivoUrl ?? null,
+          elegidas: Array.isArray(dto.recepcionIds) ? dto.recepcionIds : [], usuarioId: usuarioId ?? null,
+        });
+      }
     }
     return { ok: true, id: data.id, conciliacion, ...(renglonesError ? { renglonesFacturaError: renglonesError } : {}) };
   }
@@ -2006,27 +2036,6 @@ export class ComprasService {
 
   // ---------- recepción con pistola + cruce remito↔factura ----------
 
-  // El depósito escanea lo que baja del camión: el remito digital nace con lo
-  // REALMENTE ingresado (mueve stock, sin tocar precios) y queda en la bandeja
-  // de administración esperando la factura para el cruce.
-  async recepcionPistola(dto: { proveedorId: string; sucursalId: string; ocId?: string; numeroRemito?: string; items: { sku: string; cantidad: number; lote?: string; vencimiento?: string }[]; usuarioId?: string }) {
-    // llegó por una orden que ya estaba enviada: se recibe CONTRA esa orden
-    if (dto.ocId) return this.recepcionContraOrden({ ...dto, ocId: dto.ocId });
-    if (!dto.proveedorId || !dto.sucursalId) throw new BadRequestException('Faltan proveedor o sucursal');
-    const resultado: any = await this.entradaDirecta({
-      proveedorId: dto.proveedorId,
-      sucursalId: dto.sucursalId,
-      numeroRemito: dto.numeroRemito,
-      // costo 0: la recepción física no define precios; eso llega con la factura
-      items: dto.items.map((i) => ({ sku: i.sku, cantidad: Number(i.cantidad), costo: 0, lote: i.lote, vencimiento: i.vencimiento })),
-      usuarioId: dto.usuarioId,
-    });
-    if (resultado?.remito_id) {
-      await this.db.from('remitos').update({ estado: 'pendiente_conciliar' }).eq('id', resultado.remito_id);
-    }
-    return { ok: true, remitoId: resultado?.remito_id, ocId: resultado?.oc_id };
-  }
-
   // Órdenes de un proveedor que esperan mercadería, con lo que falta de cada
   // renglón. La pantalla de recepción las ofrece para "recibir contra la orden".
   async ordenesParaRecibir(proveedorId: string) {
@@ -2057,40 +2066,6 @@ export class ComprasService {
         })),
       }))
       .filter((o) => o.items.some((i) => i.falta > 0));
-  }
-
-  // Recepción con pistola CONTRA una orden: antes la pistola siempre creaba
-  // otra OC "directa" y la orden enviada al proveedor quedaba 'enviada' para
-  // siempre (el Analista la seguía contando "en camino" y el plazo real del
-  // proveedor nunca se aprendía). Ahora cierra la orden original (recibida o
-  // recibida en parte) y deja el remito para la conciliación con la factura.
-  // Lo que no está en la orden o vino de más NO entra: la RPC lo nombra y el
-  // depósito lo recibe aparte, sin orden.
-  async recepcionContraOrden(dto: { proveedorId: string; ocId: string; numeroRemito?: string; items: { sku: string; cantidad: number }[]; usuarioId?: string }) {
-    if (!dto.usuarioId) throw new BadRequestException('No pude identificar quién recibe');
-    if (!dto.proveedorId) throw new BadRequestException('Falta el proveedor');
-    if (!dto.items?.length) throw new BadRequestException('La recepción no tiene renglones');
-    const malos = dto.items.filter((i) => !i.sku || !Number.isFinite(Number(i.cantidad)) || Number(i.cantidad) <= 0);
-    if (malos.length) throw new BadRequestException('Hay renglones sin producto o con cantidad inválida');
-
-    // el mismo producto escaneado en dos renglones va junto
-    const porSku = new Map<string, number>();
-    for (const i of dto.items) porSku.set(String(i.sku), (porSku.get(String(i.sku)) ?? 0) + Number(i.cantidad));
-    const items = await Promise.all(
-      [...porSku.entries()].map(async ([sku, cantidad]) => ({ producto_id: await this.productoIdPorSku(sku), cantidad })),
-    );
-
-    const { data, error } = await this.db.rpc('recibir_oc_pistola', {
-      p_oc: dto.ocId,
-      p_proveedor: dto.proveedorId,
-      p_items: items,
-      p_numero_remito: dto.numeroRemito?.trim() || null,
-      p_usuario: dto.usuarioId,
-    });
-    if (error) throw new BadRequestException(this.traducirError(error.message));
-    invalidarAbastecimiento(); // la orden deja de estar "en camino"
-    const r = data as any;
-    return { ok: true, remitoId: r?.remito_id, ocId: r?.oc_id ?? dto.ocId, numeroOc: r?.numero ?? null, estadoOc: r?.estado ?? null };
   }
 
   // Lookup del escáner: código de barras → producto
@@ -2180,14 +2155,15 @@ export class ComprasService {
 
   // LOS REMITOS QUE ESPERAN SU FACTURA de un proveedor (10/11/2026), con lo que
   // entró de cada uno (vive en la OC retroactiva): la carga de la factura los
-  // cruza y, si es el mismo pedido, carga solo la factura. También dice cuántos
-  // ingresos por la puerta de depósito esperan factura de ese proveedor.
-  async remitosEsperando(proveedorId: string) {
-    if (!proveedorId) return { remitos: [], puerta: 0 };
+  // cruza y, si es el mismo pedido, carga solo la factura. También trae lo que se
+  // recibió y espera su factura, para compararlo mientras se carga (1/12/2026).
+  async remitosEsperando(proveedorId: string, factura: { numero?: string; archivoUrl?: string } = {}) {
+    if (!proveedorId) return { remitos: [], recepciones: [] };
     const desde = new Date(Date.now() - 90 * 86400_000).toISOString();
-    const [{ data: remitos, error }, { count: puerta }] = await Promise.all([
-      this.db.from('remitos').select('id, numero, creado_en, oc_id').eq('proveedor_id', proveedorId).eq('estado', 'pendiente_conciliar').gte('creado_en', desde).order('creado_en', { ascending: false }).limit(20),
-      this.db.from('ingresos_puerta').select('id', { count: 'exact', head: true }).eq('proveedor_id', proveedorId).eq('estado', 'espera_factura'),
+    const [{ data: remitos, error }, recepciones] = await Promise.all([
+      // también los marcados «no va a venir factura»: si un día llega, no puede volver a sumar
+      this.db.from('remitos').select('id, numero, creado_en, oc_id').eq('proveedor_id', proveedorId).in('estado', ['pendiente_conciliar', 'sin_factura']).gte('creado_en', desde).order('creado_en', { ascending: false }).limit(20),
+      this.recepcion?.esperandoDe(proveedorId, factura).catch(() => []) ?? [],
     ]);
     if (error) throw new BadRequestException(error.message);
     const ocs = ((remitos ?? []) as any[]).map((r) => r.oc_id).filter(Boolean);
@@ -2199,7 +2175,8 @@ export class ComprasService {
         id: r.id, numero: r.numero ?? null, fecha: r.creado_en,
         items: ((items ?? []) as any[]).filter((i) => i.oc_id === r.oc_id && i.producto?.sku).map((i) => ({ sku: i.producto.sku, nombre: i.producto.nombre, cantidad: Number(i.cantidad_recibida ?? 0), costo: Number(i.costo_unitario ?? 0) })),
       })),
-      puerta: puerta ?? 0,
+      // lo que se recibió (con foto o escaneando) y espera esta factura, con lo que llegó
+      recepciones,
     };
   }
 
@@ -2310,7 +2287,7 @@ export class ComprasService {
       .from('remitos')
       .update({ factura_id: facturaId, estado, conciliado_en: new Date().toISOString(), conciliado_por: usuarioId ?? null, diferencias })
       .in('id', remitoIds)
-      .eq('estado', 'pendiente_conciliar');
+      .in('estado', ['pendiente_conciliar', 'sin_factura']);
     if (error) throw new BadRequestException(error.message);
     await this.db.from('auditoria').insert({
       usuario_id: usuarioId ?? null,

@@ -86,55 +86,10 @@ describe('rechazo de una orden de pago', () => {
   });
 });
 
-describe('recepción con pistola contra una orden', () => {
-  const productos = { 'productos:uno': { data: { id: 'prod-x' } } };
-
-  it('con ocId cierra ESA orden (recibir_oc_pistola) y no crea otra directa', async () => {
-    const { db, ops } = dbFalsa({
-      tablas: productos,
-      rpc: { recibir_oc_pistola: { data: { oc_id: 'oc-9', numero: 9, estado: 'recibida', remito_id: 'rem-1' } } },
-    });
-    const r = await new ComprasService(db).recepcionPistola({
-      proveedorId: 'prov-1', sucursalId: 's-1', ocId: 'oc-9', numeroRemito: ' R-55 ',
-      items: [{ sku: 'A', cantidad: 2 }, { sku: 'A', cantidad: 1 }],
-      usuarioId: 'u-dep',
-    });
-    expect(r).toEqual({ ok: true, remitoId: 'rem-1', ocId: 'oc-9', numeroOc: 9, estadoOc: 'recibida' });
-    const llamada = ops.find((o) => o.rpc === 'recibir_oc_pistola');
-    expect(llamada.args).toEqual({
-      p_oc: 'oc-9', p_proveedor: 'prov-1', p_numero_remito: 'R-55', p_usuario: 'u-dep',
-      // el mismo producto escaneado dos veces va en un solo renglón
-      p_items: [{ producto_id: 'prod-x', cantidad: 3 }],
-    });
-    expect(ops.some((o) => o.rpc === 'recibir_compra_directa')).toBe(false);
-  });
-
-  it('lo que no coincide con la orden lo explica la base y no entra nada', async () => {
-    const { db } = dbFalsa({
-      tablas: productos,
-      rpc: { recibir_oc_pistola: { error: { message: 'No coincide con la orden #9: Fernet 750 no está en la orden.' } } },
-    });
-    await expect(
-      new ComprasService(db).recepcionPistola({ proveedorId: 'prov-1', sucursalId: 's-1', ocId: 'oc-9', items: [{ sku: 'A', cantidad: 1 }], usuarioId: 'u-dep' }),
-    ).rejects.toThrow(/no está en la orden/);
-  });
-
-  it('sin quién recibe o con cantidades inválidas no se llama a la base', async () => {
-    const { db } = dbFalsa({ tablas: productos });
-    const svc = new ComprasService(db);
-    await expect(svc.recepcionPistola({ proveedorId: 'p', sucursalId: 's', ocId: 'oc', items: [{ sku: 'A', cantidad: 1 }] })).rejects.toThrow(/quién recibe/);
-    await expect(svc.recepcionPistola({ proveedorId: 'p', sucursalId: 's', ocId: 'oc', items: [{ sku: 'A', cantidad: 0 }], usuarioId: 'u' })).rejects.toThrow(/cantidad inválida/);
-    expect(db.rpc).not.toHaveBeenCalled();
-  });
-
-  it('sin ocId sigue siendo la entrada sin orden de siempre', async () => {
-    const { db, ops } = dbFalsa({
-      tablas: productos,
-      rpc: { recibir_compra_directa: { data: { oc_id: 'oc-dir', remito_id: 'rem-dir' } } },
-    });
-    const r = await new ComprasService(db).recepcionPistola({ proveedorId: 'prov-1', sucursalId: 's-1', items: [{ sku: 'A', cantidad: 1 }], usuarioId: 'u-dep' });
-    expect(r).toEqual({ ok: true, remitoId: 'rem-dir', ocId: 'oc-dir' });
-    expect(ops.some((o) => o.rpc === 'recibir_oc_pistola')).toBe(false);
+describe('recibir no suma al stock (Leandro, 1/12/2026)', () => {
+  it('el servicio de compras ya no tiene cómo sumar al recibir', () => {
+    expect((ComprasService.prototype as any).recepcionPistola).toBeUndefined();
+    expect((ComprasService.prototype as any).recepcionContraOrden).toBeUndefined();
   });
 
   it('ordenesParaRecibir: solo las que esperan mercadería, con lo que falta de cada renglón', async () => {

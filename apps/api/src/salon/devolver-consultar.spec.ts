@@ -61,7 +61,7 @@ const USUARIOS = [
 function armar(pedidos: any[], extra: Record<string, any[]> = {}) {
   const b = base({ pedidos, usuarios: USUARIOS, ...extra });
   const servicioPedidos = new PedidosService(b.db, {} as any);
-  const salon = new SalonService(b.db, {} as any, servicioPedidos, {} as any);
+  const salon = new SalonService(b.db, servicioPedidos, {} as any, {} as any);
   return { ...b, salon, pedidos: servicioPedidos };
 }
 

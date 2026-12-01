@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { lectorDeCodigos } from '../lib/lector-codigos';
 import { Aviso, Boton, Modal } from './kit';
 
 // El escáner de códigos con la cámara, en un solo lugar: lo usan el arqueo y
@@ -8,7 +9,8 @@ import { Aviso, Boton, Modal } from './kit';
 export const vibrar = (ms: number | number[]) => { try { navigator.vibrate?.(ms); } catch { /* no todos vibran */ } };
 
 // Cámara del celular: usa el lector de códigos que trae el navegador (Chrome en
-// Android). Donde no existe (iPhone), se avisa y se usa el lector o el nombre.
+// Android) o, en iPhone, el de respaldo (1/12/2026, lib/lector-codigos.ts). Si
+// ninguno carga, se avisa y se usa el lector de mano o el nombre.
 export function CamaraCodigo({ onCodigo, onCerrar }: { onCodigo: (c: string) => void; onCerrar: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState<string | null>(null);
@@ -18,14 +20,15 @@ export function CamaraCodigo({ onCodigo, onCerrar }: { onCodigo: (c: string) => 
   avisar.current = onCodigo;
   useEffect(() => {
     let flujo: MediaStream | null = null; let vivo = true; let t: any;
-    const Detector = (globalThis as any).BarcodeDetector;
-    if (!Detector) { setError('Este celular no lee códigos con la cámara desde el navegador (pasa en iPhone). Usá el lector de mano o escribí el nombre.'); return; }
     (async () => {
       try {
+        const det = await lectorDeCodigos();
+        if (!vivo) return;
+        if (!det) { setError('No se pudo cargar el lector de la cámara. Revisá la conexión, o usá el lector de mano o escribí el nombre.'); return; }
         flujo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-        if (!video.current) return;
+        // se cerró mientras pedía permiso: la cámara no puede quedar prendida
+        if (!vivo || !video.current) { flujo.getTracks().forEach((x) => x.stop()); return; }
         video.current.srcObject = flujo; await video.current.play();
-        const det = new Detector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf'] });
         const mirar = async () => {
           if (!vivo || !video.current) return;
           try {
