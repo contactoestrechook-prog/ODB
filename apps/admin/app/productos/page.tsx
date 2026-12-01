@@ -1,8 +1,10 @@
+import { cookies } from 'next/headers';
 import { Pantalla } from '../ui/kit/Pantalla';
 import { Aviso, Boton, BotonLink, Entrada, Etiqueta, Selector, TablaResponsiva, Vacio, unir } from '../ui/kit';
 import { FotosExternas } from '../ui/FotosExternas';
 import { apiFetch } from '../../lib/api';
 import { numero, pesos } from '../lib/formato';
+import { altaDeProducto, rolesDesdeToken } from '../lib/permisos';
 
 type Producto = {
   imagenUrl: string | null;
@@ -90,6 +92,7 @@ export default async function Productos({
   searchParams: Promise<Params>;
 }) {
   const params = await searchParams;
+  const alta = altaDeProducto(rolesDesdeToken((await cookies()).get('odb_token')?.value));
   let datos: Respuesta = { total: 0, pagina: 1, paginas: 1, items: [] };
   let filtros: Filtros = { categorias: [], marcas: [] };
   let sucursales: { id: string; nombre: string }[] = [];
@@ -112,7 +115,15 @@ export default async function Productos({
 
   return (
     <Pantalla activo="/productos" ancho="ancho">
-      <FotosExternas />
+      {/* Va primero: quedaba debajo de la tarjeta de fotos, que llegó a listar 266 para revisar
+          antes del botón y del buscador (Leandro, 1/12/2026: «no veo crear productos en productos») */}
+      {alta && (
+        <div className="flex justify-end">
+          <BotonLink href="/productos/nuevo" className="w-full sm:w-auto">
+            + Nuevo producto
+          </BotonLink>
+        </div>
+      )}
 
       {/* filtros: en el celular, el buscador a lo ancho y los selectores de a dos */}
       <form className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-[minmax(0,1fr)_repeat(4,minmax(0,9.5rem))_auto]">
@@ -154,12 +165,6 @@ export default async function Productos({
           )}
         </div>
       </form>
-
-      <div className="flex justify-end">
-        <BotonLink href="/productos/nuevo" className="w-full sm:w-auto">
-          + Nuevo producto
-        </BotonLink>
-      </div>
 
       {error ? (
         <Aviso tono="error">No pude consultar la API ({error}).</Aviso>
@@ -254,6 +259,8 @@ export default async function Productos({
           </div>
         </>
       )}
+
+      {alta === 'completa' && <FotosExternas />}
     </Pantalla>
   );
 }

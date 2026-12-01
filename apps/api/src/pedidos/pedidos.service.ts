@@ -13,6 +13,7 @@ import { fetchConTimeout } from '../comun/http';
 import { celularWhatsapp, enviarTextoWhatsapp } from '../comun/whatsapp';
 import { hayWhatsapp, Lineas } from '../comun/lineas';
 import { sinRestosDeMarcado, textoONulo, unirLimpio } from '../comun/texto-limpio';
+import { exigirPrecio } from './sin-precio';
 import { faltasEnSistema, reservadoDelRenglon, stockDe } from './sin-stock';
 import {
   armarEnvio, avisoAlCliente, clasificar, cobroDe, COLUMNAS_ENVIO, ESTADOS_ACTIVOS, fechaBA, FRANJAS, lineaDeCambioDeEnvio, medioPorDefecto, ordenarEnvios,
@@ -342,6 +343,7 @@ export class PedidosService {
   // Confirmar: crea el pedido (canal whatsapp) con los ítems ya matcheados/editados.
   async recibirWhatsApp(p: { items: { producto_id: string; cantidad: number }[]; nombre?: string; notas?: string; dni?: string }, usuarioId?: string) {
     if (!p.items?.length) throw new BadRequestException('No hay ítems para crear el pedido');
+    await exigirPrecio(this.db, p.items.map((i) => i.producto_id)); // no reserva: nada más frenaría uno a $0
     const { data: suc } = await this.db.from('sucursales').select('id').order('nombre').limit(1).single();
     const pedidoId = await this.crear({
       canal: 'whatsapp',

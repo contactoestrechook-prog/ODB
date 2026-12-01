@@ -1,7 +1,9 @@
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE } from '../supabase.provider';
+import { rolesDe } from '../auth/roles';
 import { terminosDeBusqueda } from '../comun/busqueda';
+import { soloLaFicha, type FichaDto } from './alta-ficha';
 import { CatalogoService } from './catalogo.service';
 
 export type CrearProductoDto = {
@@ -49,6 +51,8 @@ export type EditarProductoDto = {
 
 @Injectable()
 export class ProductosAdminService {
+  private readonly log = new Logger(ProductosAdminService.name);
+
   constructor(
     @Inject(SUPABASE) private readonly db: SupabaseClient,
     private readonly catalogo: CatalogoService,
@@ -91,6 +95,70 @@ export class ProductosAdminService {
       }
     }
     return salida;
+  }
+
+  /**
+   * El alta de caja y depósito (1/12/2026): solo la ficha. Nace sin precio, costo ni stock, y
+   * administración recibe el aviso para completarlo. Sin precio, la caja no lo vende.
+   */
+  async crearFicha(dto: FichaDto, usuarioId?: string) {
+    const ficha = soloLaFicha(dto);
+    if (!ficha.nombre) throw new BadRequestException('El nombre es obligatorio');
+
+    // Acá no alcanza con avisar mientras escriben: si hay parecidos, tiene que decir que es otro.
+    // Desde 4 letras, igual que la pantalla: con menos no se los muestra y no podría contestar.
+    if (ficha.nombre.length >= 4 && dto.esOtroProducto !== true) {
+      const { parecidos } = await this.revisar({ nombre: ficha.nombre });
+      if (parecidos.length) {
+        throw new BadRequestException(
+          `Ya hay productos parecidos: ${parecidos.slice(0, 3).map((p) => p.nombre).join(', ')}. Fijate si es alguno; si no, tocá «Ninguno es este, sigo».`,
+        );
+      }
+    }
+
+    // un rubro mal escrito crearía otro rubro: de acá sale el margen y lo que ofrece el bot
+    if (ficha.rubro) {
+      const { data, error } = await this.db
+        .from('categorias').select('id').ilike('nombre', ficha.rubro.replace(/[\\%_]/g, '\\$&')).limit(1);
+      if (error) throw new BadRequestException('No se pudo revisar el rubro. Probá de nuevo.');
+      if (!data?.length) throw new BadRequestException('Ese rubro no existe. Elegí uno de la lista.');
+    }
+
+    const creado = await this.crear(ficha, usuarioId);
+    // el producto ya está creado: si algo de esto falla, se anota y no se lo hace cargar de nuevo
+    await this.anotarFicha(creado, ficha, usuarioId);
+    return { ...creado, soloFicha: true };
+  }
+
+  private async anotarFicha(creado: { id: string; sku: string }, ficha: CrearProductoDto, usuarioId?: string) {
+    try {
+      const { error } = await this.db.from('auditoria').insert({
+        usuario_id: usuarioId ?? null, accion: 'producto_creado_sin_precio', entidad: 'producto', entidad_id: creado.id,
+        datos_despues: { sku: creado.sku, ...ficha },
+      });
+      if (error) throw new Error(error.message);
+    } catch (e) {
+      this.log.warn(`no quedó en la auditoría el alta de ${creado.sku}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    try {
+      const { data, error } = await this.db.from('usuarios').select('id, nombre, rol, roles').eq('activo', true);
+      if (error) throw new Error(error.message);
+      const usuarios = (data ?? []) as { id: string; nombre?: string | null; rol?: string; roles?: string[] }[];
+      const administracion = usuarios.filter((u) => rolesDe(u).includes('administrativo'));
+      const quien = usuarios.find((u) => u.id === usuarioId)?.nombre?.trim();
+      // sin nadie de administración, lo ve la dirección
+      const para: (string | null)[] = administracion.length ? administracion.map((u) => u.id) : [null];
+      const { error: e2 } = await this.db.from('alertas_internas').insert(para.map((id) => ({
+        para_usuario: id,
+        tipo: 'producto_nuevo',
+        titulo: `Producto nuevo para completar: ${ficha.nombre}`,
+        detalle: [quien && `Lo cargó ${quien}.`, 'Faltan el precio y el costo.', 'Sin precio, la caja no lo puede vender.'].filter(Boolean).join('\n'),
+        referencia: { sku: creado.sku, link: `/productos/${encodeURIComponent(creado.sku)}` },
+      })));
+      if (e2) throw new Error(e2.message);
+    } catch (e) {
+      this.log.warn(`no salió el aviso del producto nuevo ${creado.sku}: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   async crear(dto: CrearProductoDto, usuarioId?: string) {

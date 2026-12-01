@@ -26,6 +26,8 @@ export function FotosExternas() {
   const [buscando, setBuscando] = useState(false);
   const [resultadoSku, setResultadoSku] = useState<any>(null);
   const [dudosas, setDudosas] = useState<Dudosa[]>([]);
+  // cerrada: son cientos, y cada una baja su imagen de afuera
+  const [verDudosas, setVerDudosas] = useState(false);
   const [calidad, setCalidad] = useState<Calidad | null>(null);
   const [mirando, setMirando] = useState(false);
   const [totCalidad, setTotCalidad] = useState({ revisadas: 0, sacadas: 0 });
@@ -143,10 +145,15 @@ export function FotosExternas() {
       )}
       {dudosas.length > 0 && (
         <div className="mt-3 rounded-xl border border-atencion/20 bg-atencion-suave p-3">
-          <p className="text-sm font-semibold text-atencion">{dudosas.length} {dudosas.length === 1 ? 'foto para revisar' : 'fotos para revisar'}</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-semibold text-atencion">{dudosas.length} {dudosas.length === 1 ? 'foto para revisar' : 'fotos para revisar'}</p>
+            <Boton variante="secundario" tamano="chico" aria-expanded={verDudosas} aria-controls="fotos-para-revisar" onClick={() => setVerDudosas((v) => !v)}>
+              {verDudosas ? 'Ocultar' : 'Ver y revisar'}
+            </Boton>
+          </div>
           <p className="mt-0.5 text-xs text-tinta/70">El catálogo devolvió otro nombre para estos códigos. Mirá la foto: si es el producto, aceptala; si no, descartala y no se vuelve a pedir.</p>
-          <ul className="mt-2 space-y-2">
-            {dudosas.map((d) => (
+          <ul id="fotos-para-revisar" hidden={!verDudosas} className="mt-2 space-y-2">
+            {verDudosas && dudosas.map((d) => (
               <li key={d.id} className="flex flex-wrap items-center gap-3 rounded-xl bg-white p-2">
                 {d.urlExterna
                   ? <img src={d.urlExterna} alt="" className="size-14 shrink-0 rounded-xl border border-black/[0.06] object-contain" />

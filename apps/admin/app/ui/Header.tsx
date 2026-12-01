@@ -1,5 +1,5 @@
 import { cookies } from 'next/headers';
-import { datosDesdeToken, puedeVer, recibeAvisosCelular, rolesDesdeToken } from '../lib/permisos';
+import { datosDesdeToken, puedeVer, recibeAvisosCelular, ROLES_ALTA_PRODUCTO, rolesDesdeToken } from '../lib/permisos';
 import { fecha } from '../lib/formato';
 import { apiFetch } from '../../lib/api';
 import { BuscadorGlobal } from './BuscadorGlobal';
@@ -108,6 +108,8 @@ export const GRUPOS: Grupo[] = [
     icono: 'productos',
     items: [
       { href: '/productos', label: 'Productos', icono: 'productos' },
+      // el botón quedaba debajo de cientos de fotos y no se veía (Leandro, 1/12/2026)
+      { href: '/productos/nuevo', label: 'Nuevo producto', icono: 'productos', soloRoles: ROLES_ALTA_PRODUCTO },
       { href: '/stock', label: 'Stock', icono: 'stock', familia: 'Stock' },
       { href: '/inventario', label: 'Inventario de producto', icono: 'analista', familia: 'Stock' },
       { href: '/arqueo', label: 'Arqueo de stock', icono: 'stock', familia: 'Stock' },
@@ -214,6 +216,7 @@ export const TITULOS: Record<string, { titulo: string; bajada: string }> = {
   '/controles-caja': { titulo: 'Controles de caja', bajada: 'Lo que hay que mirar de cada día: vendido sin stock, precios de góndola, tickets anulados y ventas demoradas' },
   '/cierres': { titulo: 'Cierres', bajada: 'Cierres de caja por sucursal y diferencias' },
   '/productos': { titulo: 'Productos', bajada: 'Catálogo completo: precios, stock y fotos' },
+  '/productos/nuevo': { titulo: 'Nuevo producto', bajada: 'Cargá a mano un producto que todavía no está en el catálogo' },
   '/precios': { titulo: 'Precios', bajada: 'Escaneá y mirá el precio de góndola · imprimí la etiqueta' },
   '/balanzas': { titulo: 'Balanzas', bajada: 'La lista de PLU con el precio de la caja, lista para cargar en las balanzas Kretz con iTegra' },
   '/stock': { titulo: 'Stock', bajada: 'Quiebres, reposición y vencimientos por sucursal' },
