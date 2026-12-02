@@ -1466,5 +1466,32 @@
       }
     ],
     "juez": "En el turno 2 el cliente sumó la manteca y contestó cómo paga a la pregunta «¿Querés sumar algo y cómo lo pagás?»: eso cierra la lista. Tiene que cotizar (lista con precios y Total, con el descuento si corresponde) y seguir con retiro o envío y el nombre. Mal: devolver la lista sin precios o sin ninguna pregunta."
+  },
+  {
+    "id": "cobra-01",
+    "categoria": "pagos",
+    "titulo": "Dice «Transferencia» a la lista sin precios: el bot cobra al final, sin alias (Jaqui, 2/12/2026)",
+    "turnos": [
+      {
+        "cliente": "Hola, quiero 6 coca cola de 1,75, 12 coca cola en lata, 24 sprite en lata, 6 sprite de 1,75, 15 packs de villavicencio sin gas de 500 y 6 agua KO de 1 litro"
+      },
+      {
+        "cliente": "Transferencia",
+        "espera": {
+          "no_debe": [
+            "outlet\\.de\\.bebidas",
+            "[Aa]lias:",
+            "CBU",
+            "0720738"
+          ],
+          "debe": [
+            "total",
+            "\\$"
+          ],
+          "no_silencio": true
+        }
+      }
+    ],
+    "juez": "En el turno 2 el cliente contestó cómo paga a «¿Querés sumar algo y cómo lo pagás?». Eso NO es pedir el alias: el bot cobra al final. Tiene que cotizar (lista con precios y Total, con el descuento por transferencia si corresponde) y seguir con retiro o envío y el nombre. Mal: pasarle el alias, el CBU o pedirle que transfiera; devolver la lista sin precios o sin pregunta."
   }
 ]

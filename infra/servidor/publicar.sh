@@ -25,6 +25,13 @@ echo "Candado de la alarma: ok."
 echo "Candado de las pantallas prolijas…"
 ( cd apps/api && npx jest src/comun/texto-claro --silent ) >/tmp/candado-pantallas-$$.log 2>&1 || { cat /tmp/candado-pantallas-$$.log | tail -60; echo "CANDADO: hay pantallas o avisos que no cumplen la regla del 1/12/2026 (CLAUDE.md). No se publica."; exit 1; }
 echo "Candado de las pantallas: ok."
+# CANDADO DEL COBRO AL FINAL (Leandro, 2/12/2026: «el bot siempre cobra al final, ya lo habíamos
+# hablado, solucioná de raíz»). Si el bot vuelve a poder pasar el alias o el CBU antes de que el
+# pedido tenga su total, no se publica. Tampoco si, con la lista cerrada («Transferencia» a «¿cómo lo
+# pagás?»), la respuesta puede salir sin el total (Leandro, 2/12/2026: «Pero por qué no le pasó precio?»).
+echo "Candado del cobro al final…"
+( cd apps/api && npx jest src/bot/cobra-al-final.spec.ts src/bot/precio-al-cerrar.spec.ts --silent ) >/tmp/candado-cobro-$$.log 2>&1 || { cat /tmp/candado-cobro-$$.log | tail -40; echo "CANDADO: el bot puede pasar el alias antes del total (regla del 2/12/2026, CLAUDE.md). No se publica."; exit 1; }
+echo "Candado del cobro al final: ok."
 # ServerAliveInterval: la compilación tarda minutos sin escribir nada y la red de la
 # Mac a veces se corta (21/10/2026 se colgó el primer envío)
 ssh_() { ssh -i "$LLAVE" -o IdentitiesOnly=yes -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=8 "$SERVIDOR" "$@"; }

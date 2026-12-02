@@ -26,6 +26,19 @@ const esRenglonDeLista = (l: string) => /^\s*[•·*-]\s/.test(l);
 const esLineaDeTotal = (l: string) => /^\s*\*?\s*total\b/i.test(l);
 const oraciones = (t: string) => t.split(/(?<=[.!?])\s+/).map((o) => o.trim()).filter(Boolean);
 
+/**
+ * La lista con precios y el «Total:», armados desde una cotización COMPLETA (sin faltantes, sin
+ * reemplazos por aceptar, sin renglones con error). null si no lo es: el total sería parcial.
+ */
+export function listaYTotalDe(cot: Cotizacion): { lista: string[]; total: string } | null {
+  const renglones = cot?.renglones ?? [];
+  if (!cot || cot.hayFaltantes || cot.reemplazoSinConfirmar || !renglones.length || !(Number(cot.total) > 0)) return null;
+  if (renglones.some((x) => x.error || x.reemplazo_no_confirmado || x.alcanzaElStock === false || !x.renglon || !x.nombre)) return null;
+  const lista = renglones.map((x) => `• ${nombreConPersonas(String(x.nombre), x.picanPersonas)} — ${x.renglon}${x.subtotalEfectivo != null && x.subtotal != null && x.subtotalEfectivo < x.subtotal ? ` ($${pesos(x.subtotalEfectivo)} en efectivo o transferencia)` : ''}`);
+  const total = `Total: $${pesos(Number(cot.total))}${cot.totalEfectivo != null && cot.totalEfectivo < Number(cot.total) ? `, o $${pesos(cot.totalEfectivo)} en efectivo o transferencia` : ''}`;
+  return { lista, total };
+}
+
 /** Candado 1: un total siempre viaja con su lista completa, armada desde la cotización del turno. */
 export function totalConSuLista(respuesta: string, cot: Cotizacion): string {
   const r = String(respuesta ?? '');
@@ -43,8 +56,7 @@ export function totalConSuLista(respuesta: string, cot: Cotizacion): string {
   const estanTodos = renglones.every((x) => listados.some((l) => l.includes(normal(String(x.nombre)).slice(0, 18))));
   if (estanTodos && lineas.some(esLineaDeTotal)) return r;
 
-  const lista = renglones.map((x) => `• ${nombreConPersonas(String(x.nombre), x.picanPersonas)} — ${x.renglon}${x.subtotalEfectivo != null && x.subtotal != null && x.subtotalEfectivo < x.subtotal ? ` ($${pesos(x.subtotalEfectivo)} en efectivo o transferencia)` : ''}`);
-  const total = `Total: $${pesos(Number(cot.total))}${cot.totalEfectivo != null && cot.totalEfectivo < Number(cot.total) ? `, o $${pesos(cot.totalEfectivo)} en efectivo o transferencia` : ''}`;
+  const { lista, total } = listaYTotalDe(cot)!;
   // de lo que escribió el modelo se va SOLO lo que la lista reemplaza: renglones (cantidad × precio)
   // y los montos del total o de los renglones. Quedan las preguntas, el mínimo, el envío y el retiro.
   const montos = [cot.total, cot.totalEfectivo, ...renglones.flatMap((x) => [x.subtotal, x.subtotalEfectivo])]

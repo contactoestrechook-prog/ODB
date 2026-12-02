@@ -41,6 +41,28 @@ y papeles.
   `infra/servidor/publicar.sh` los corre antes de mandar nada. No se agrega una excepción
   para que pase: la decide Leandro.
 
+## REGLA CON CANDADO: el bot cobra al final (2/12/2026)
+
+Leandro: «el bot siempre cobra al final, ya lo habíamos hablado, solucioná de raíz». Jaqui: el
+cliente contestó «Transferencia» a la lista sin precios y le llegó el alias sin total («No tengo
+el monto»).
+
+- El alias y el CBU los da SOLO el código (`derivarPago` en `apps/api/src/bot/bot.service.ts`):
+  con el pedido listo y completo, con su total; o en el aviso de «listo»
+  (`apps/api/src/pedidos/alias-pendiente.ts`). Sin total, nunca.
+- El alias suelto (sin total) sale solo si en la charla no hay NINGUNA compra: ni pedido (tampoco
+  uno cargado a mano), ni resumen, ni lista con o sin precios, ni pregunta del cierre, ni un pedido
+  escrito en el mismo mensaje. Ante la duda, no sale. Las reglas: `apps/api/src/bot/cobra-al-final.ts`.
+- Lo que escribe el modelo pasa por `sinAliasSinPermiso`: si trae alias o CBU que el código no dio
+  en ese turno, se saca.
+- El precio sale sí o sí (Leandro, 2/12/2026: «Pero por qué no le pasó precio?» → «Sí»): si el
+  cliente cierra la lista sin precios (dice cómo paga o que está completa) y la respuesta no trae el
+  total, el código lo pone desde la cotización; sin cotización, el bot tiene una vuelta para cotizar,
+  y si ni así, la caja recibe la consulta. Las reglas: `apps/api/src/bot/precio-al-cerrar.ts`.
+- El candado: `apps/api/src/bot/cobra-al-final.spec.ts` y `precio-al-cerrar.spec.ts`, y `infra/servidor/publicar.sh` los corre
+  antes de mandar nada (si falla, no publica). La regla la cambia Leandro: nunca se arregla una
+  falla de ese candado aflojando la prueba.
+
 ## Producción es el SERVIDOR PROPIO, no Railway (24/10/2026)
 
 ODB se mudó a un servidor propio. Lo que usa la gente es:

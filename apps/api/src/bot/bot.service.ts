@@ -2,7 +2,8 @@ import { bajarMediaMeta } from '../comun/meta';
 import { transcribirAudio } from '../comun/transcribir';
 import { aceptoLaDireccionPropuesta, envioGuardado, esperaRetiroOEnvio, eligeRetiroOEnvio, eligioModalidad } from './entrega';
 import { esContestadorAutomatico } from './contestador';
-import { elegirPorDefecto, puedeCotizar } from './completo';
+import { elegirPorDefecto, faltaElegirVariante, puedeCotizar } from './completo';
+import { cerroLaLista, conElPrecio, esListaSinPrecios, NOTA_COTIZAR_YA, tieneTotal } from './precio-al-cerrar';
 import { conDescuentoEfectivo, porcentajeEfectivo, RUBROS_DESCUENTO_EFECTIVO, tieneDescuentoEfectivo } from './descuento-efectivo';
 import { esProbador, esSilenciado, MOTIVO_TELEFONO, minutosPausaTelefono, vencePausaTelefono } from './pausa';
 import { agruparItems, cantidadesIndividuales, confirmacionInequivoca, idWhatsappCorto, importesDeHerramienta, importesDelTexto, pesos, presentacionProducto } from './comercio';
@@ -35,6 +36,7 @@ import { SUPABASE } from '../supabase.provider';
 import { PedidosService } from '../pedidos/pedidos.service';
 import { autorDe, type MensajeCharla, textoDelMensaje } from '../pedidos/charla-a-pedido';
 import { ENVIADO_A_CAJA, HORAS_CONSULTA_EN_CAJA, ordenDeLaCaja, problemaDeLaRespuesta, resultadoParaLaCaja, rutaDeAdjunto } from './consultas-caja';
+import { AVISO_COBRA_AL_FINAL, compraSinCerrar, sinAliasSinPermiso } from './cobra-al-final';
 import { compraEnArmado, type CompraEnArmado, type DeLaCasa, destinoDelPago, diferenciaDelPago, esDeHacePoco, HORAS_DE_LA_COMPRA, loQueFalta, pagaLaCompra, preguntaQueFalta, renglonesDelPago } from './pago-recibido';
 import { guardarAdjuntoDelBot } from '../clientes/cobro-para-mostrar';
 import { HORAS_DEL_RESUMEN, MINUTOS_PARA_AVISAR, motivoProbable, pareceQueConfirma, renglonesDelResumen, resultadoDeCargarParaLaCaja, sumarDicho } from './confirmo-sin-pedido';
@@ -1168,7 +1170,7 @@ export class BotService {
     // reclamo de pago; si no queda nada más que decir, va «Recibido.» (6/10/2026)
     // silencio: el turno no se contesta, y lo decidió no_contestar (aceptada por el código) o
     // las reglas de silencio.ts (21/10/2026); nunca una respuesta vacía del modelo por sí sola
-    const respuestaFija: { texto?: string; consultaPendiente?: boolean; operacion?: boolean; derivada?: boolean; pagoEnAdministracion?: boolean; silencio?: { motivo: MotivoDeSilencio; paraQuien?: string; resumen?: string; porReglas?: boolean } } = {};
+    const respuestaFija: { texto?: string; consultaPendiente?: boolean; operacion?: boolean; derivada?: boolean; pagoEnAdministracion?: boolean; aliasPermitido?: boolean; silencio?: { motivo: MotivoDeSilencio; paraQuien?: string; resumen?: string; porReglas?: boolean } } = {};
     // el modelo dio otro teléfono o el candado tapó un archivo: lo que no sabía se
     // consulta en silencio en la red de respaldo (6/10/2026)
     let consultarEnSilencio = false;
@@ -1515,6 +1517,63 @@ export class BotService {
         const motivo = tipoLinea === 'pedidos' ? silencioPorReglas(textoDelCliente, { ...senalesDeLaCasa(), decidioNoContestar: r.noContesta }) : null;
         if (motivo) respuestaFija.silencio = { motivo, porReglas: true };
         else sinRespuesta = true;
+      }
+    }
+
+    // EL PRECIO SALE SÍ O SÍ (Leandro, 2/12/2026, precio-al-cerrar.ts). El cliente cerró la lista
+    // sin precios (dijo cómo paga, o que está completa) y la respuesta no trae el total: no sale así.
+    // Con la cotización completa del turno, la lista con precios y el total salen de ahí; si no, el
+    // bot tiene una vuelta más solo para cotizar; y si tampoco, la caja recibe la consulta.
+    // No corre si ya hay un texto fijo (el resumen, el pedido creado, «Recibido.»), una consulta
+    // pendiente (el total sería parcial), una derivación, un archivo o lo manda la caja.
+    if (tipoLinea === 'pedidos' && !deLaCaja && !archivoDelTurno && !rechazado && !respuestaFija.texto && !respuestaFija.silencio
+        && !respuestaFija.consultaPendiente && !herramientasDelTurno.has('derivar_a_humano') && !tieneTotal(respuesta)
+        && cerroLaLista(textoDelCliente, pendienteDeLaCasa.length ? pendienteDeLaCasa : ultimosDelBot.slice(0, 1))
+        && !faltaElegirVariante(textoDelCliente, ultimosDelBot)
+        && puedeCotizar(textoDelCliente, ultimosDelBot, ultimosDelCliente.slice(0, -1))) {
+      this.log.warn(`${telefono} cerró la lista y la respuesta salió sin total: el precio sale sí o sí`);
+      const pagaConTransferencia = /\btransf/i.test(textoDelCliente);
+      // cotizó y falta algo (sin stock, un reemplazo por aceptar): la cotización del turno queda vacía
+      // a propósito (con faltantes el total es parcial) y la respuesta habla de lo que falta
+      const cotizoConFaltantes = () => herramientasDelTurno.has('cotizar_pedido') && !ctxHerr.cotizacion;
+      if (!ctxHerr.cotizacion && !cotizoConFaltantes()) {
+        try {
+          const nota = `[nota interna: ${NOTA_COTIZAR_YA}]`;
+          if (respuesta) messages.push({ role: 'assistant', content: respuesta });
+          // sin borrador, la nota va en el mismo mensaje del cliente (dos seguidos del mismo lado, no)
+          const ult = messages[messages.length - 1];
+          if (ult?.role === 'user') messages[messages.length - 1] = { ...ult, content: typeof ult.content === 'string' ? `${ult.content}\n${nota}` : [...ult.content, { type: 'text', text: nota }] };
+          else messages.push({ role: 'user', content: nota });
+          const t = await this.vueltaParaCotizar(system, tools, messages, sumarUso, ejecutarEnElTurno, () => !!(respuestaFija.operacion && respuestaFija.texto));
+          const limpio = t ? this.recortarLoInterno(t).texto : '';
+          // lo de la vuelta sirve si trae el total o si cotizó (con faltantes habla de lo que falta;
+          // completa, el total sale de la cotización): si no cotizó, queda lo que había escrito
+          if (limpio && (tieneTotal(limpio) || herramientasDelTurno.has('cotizar_pedido'))) { respuesta = limpio; sinRespuesta = false; }
+        } catch (e: any) { this.log.warn(`la vuelta para cotizar la lista de ${telefono} falló: ${e?.message ?? e}`); }
+      }
+      // (preparar_pedido armó el resumen en la vuelta: sale ese, con su total, como en cualquier turno)
+      const cot = ctxHerr.cotizacion;
+      if (!(respuestaFija.operacion && respuestaFija.texto) && !tieneTotal(respuesta)) {
+        const conPrecio = cot ? conElPrecio(respuesta, cot, { minimoEnvio: envioMinimo(), pagaConTransferencia }) : null;
+        if (conPrecio) { respuesta = conPrecio; sinRespuesta = false; }
+        else if (cotizoConFaltantes() && respuesta) {
+          // el total sale cuando el cliente elija qué hacer con lo que falta
+          this.log.warn(`la lista que cerró ${telefono} tiene faltantes o un reemplazo por aceptar: sale sin total, con lo que falta`);
+        } else {
+          // ni así: la caja le pasa el total (la consulta suena allá hasta que la atienden)
+          this.log.error(`el bot no pudo cotizar la lista que cerró ${telefono}: se le pide el total a la caja`);
+          try {
+            // primero qué hay que hacer; después los datos, cada uno en su renglón (regla del 1/12/2026)
+            const lista = (pendienteDeLaCasa.find(esListaSinPrecios) ?? '').split('\n').filter((l) => /^\s*[•·*-]\s/.test(l));
+            const queHacer = [
+              'Pasale el total: el cliente cerró su pedido y el bot no pudo cotizarlo.',
+              `Contestó: «${textoDelCliente.slice(0, 120)}»`,
+              ...(lista.length ? ['Lo que pidió:', ...lista] : []),
+            ].join('\n');
+            const c = await this.consultarInterno(linea, telefono, 'administracion', queHacer, '', undefined, 'el total de tu pedido');
+            if (c?.consultado) { respuestaFija.consultaPendiente = true; anotarTemaDeConsulta(respuestaFija, c); }
+          } catch (e: any) { this.log.warn(`no pude pedirle el total a la caja para ${telefono}: ${e?.message ?? e}`); }
+        }
       }
     }
 
@@ -2057,6 +2116,14 @@ export class BotService {
     // (10/10/2026: se sacó el candado 2, «nunca la misma oración dos veces»: borraba la
     // entrega del resumen, el alias y el «sin cargo» recién puesto. El mismo mensaje entero
     // dos veces lo frena la revisión de arriba, que lo consulta en silencio.)
+    // 3) EL BOT COBRA AL FINAL (Leandro, 2/12/2026, cobra-al-final.ts): el alias y el CBU los da
+    //    el código (derivar_pago), nunca el modelo. Si la respuesta los trae sin que el código los
+    //    haya dado en este turno, esas oraciones se van y queda «el alias te llega cuando esté listo».
+    //    Lo que manda la caja por el bot no se toca: lo decidió una persona.
+    if (respuesta && !deLaCaja && !respuestaFija.aliasPermitido) {
+      const sinAlias = sinAliasSinPermiso(respuesta, lineaCfg as any);
+      if (sinAlias.saco) { this.log.warn(`candado: el alias salía sin permiso para ${telefono} (el bot cobra al final): se saca`); respuesta = sinAlias.texto; }
+    }
 
     // El pedido que el cliente confirmó y no se pudo cargar sale a administración
     // como PEDIDO CONFIRMADO SIN CARGAR (3/10/2026). Solo con hechos: la marca la
@@ -2332,6 +2399,39 @@ export class BotService {
     messages[i] = { ...ult, content: [...ult.content, { type: 'text', text: aviso }] };
   }
 
+  // LA VUELTA PARA COTIZAR (2/12/2026, precio-al-cerrar.ts): el cliente cerró la lista y la
+  // respuesta salió sin total. Hasta 3 rondas para buscar, cotizar y armar el resumen (nada que
+  // consulte, derive, cobre o cree un pedido: eso contesta «no disponible»), y el texto de una
+  // regeneración común. Si preparar_pedido ya armó el resumen (`listo`), sale ese: no hace falta texto.
+  private async vueltaParaCotizar(
+    system: Anthropic.TextBlockParam[],
+    tools: Anthropic.Tool[],
+    messages: Anthropic.MessageParam[],
+    sumarUso: (u: any) => void,
+    ejecutar: (b: Anthropic.ToolUseBlock) => Promise<Anthropic.ToolResultBlockParam>,
+    listo: () => boolean,
+  ): Promise<string | null> {
+    const permitida = (nombre: string) => HERRAMIENTAS_DE_LECTURA.has(nombre) || nombre === 'cotizar_pedido' || nombre === 'preparar_pedido';
+    for (let ronda = 1; ronda <= 3; ronda++) {
+      const r = await this.claude.messages.create(this.pedidoBot(system, tools, messages));
+      sumarUso(r.usage);
+      if (r.stop_reason === 'refusal' || r.stop_reason === 'max_tokens') return null;
+      if (r.stop_reason !== 'tool_use') {
+        const t = this.textoFinal(r);
+        return t && !this.tieneMeta(t) ? t : null;
+      }
+      messages.push({ role: 'assistant', content: r.content });
+      const res: Anthropic.ToolResultBlockParam[] = [];
+      for (const b of r.content) {
+        if (b.type !== 'tool_use') continue;
+        res.push(permitida(b.name) ? await ejecutar(b) : { type: 'tool_result', tool_use_id: b.id, content: NO_DISPONIBLE, is_error: true });
+      }
+      messages.push({ role: 'user', content: res });
+      if (listo()) return null;
+    }
+    return this.regenerar(system, messages, tools, sumarUso);
+  }
+
   // REGENERACIÓN QUE PUEDE USAR HERRAMIENTAS (6/10/2026): para las consignas que
   // piden cotizar de nuevo, consultar en silencio o dejar una nota. Misma forma
   // que el bucle (pedidoBot); si pide herramientas se ejecutan y el texto sale de
@@ -2424,7 +2524,7 @@ export class BotService {
     block: Anthropic.ToolUseBlock,
     telefono: string,
     linea: string = 'pedidos', // todos los llamados del servicio pasan la línea del turno
-    ctx: { pendienteDeLaCasa?: string[]; ultimoBot?: string; ultimosBot?: string[]; ultimosCliente?: string[]; textoCliente?: string; fallos?: Map<string, number>; archivoUrl?: string; fija?: { texto?: string; consultaPendiente?: boolean; operacion?: boolean; derivada?: boolean; datosPago?: string; pagoEnAdministracion?: boolean; silencio?: { motivo: MotivoDeSilencio; paraQuien?: string; resumen?: string; porReglas?: boolean } }; salidas?: string[]; archivo?: ArchivoDelTurno; historial?: MensajeDeCharla[]; cotizacion?: any; charlaViva?: boolean; convActualizadoEn?: string; esProveedor?: () => boolean; deLaCaja?: boolean } = {},
+    ctx: { pendienteDeLaCasa?: string[]; ultimoBot?: string; ultimosBot?: string[]; ultimosCliente?: string[]; textoCliente?: string; fallos?: Map<string, number>; archivoUrl?: string; fija?: { texto?: string; consultaPendiente?: boolean; operacion?: boolean; derivada?: boolean; datosPago?: string; pagoEnAdministracion?: boolean; aliasPermitido?: boolean; silencio?: { motivo: MotivoDeSilencio; paraQuien?: string; resumen?: string; porReglas?: boolean } }; salidas?: string[]; archivo?: ArchivoDelTurno; historial?: MensajeDeCharla[]; cotizacion?: any; charlaViva?: boolean; convActualizadoEn?: string; esProveedor?: () => boolean; deLaCaja?: boolean } = {},
   ): Promise<Anthropic.ToolResultBlockParam> {
     const input: any = block.input;
     const skusVistosEnTurno = this.skusDe(telefono);
@@ -2681,7 +2781,8 @@ export class BotService {
               delBot: ctx.historial?.length
                 ? ctx.historial.filter((m: any) => m?.role === 'assistant').map((m: any) => ({ texto: String(m.content ?? ''), en: m.en ?? null })).reverse().slice(0, 8)
                 : (ctx.ultimosBot ?? []).map((texto) => ({ texto })),
-              charlaViva: ctx.charlaViva === true,
+              // el cliente escribió un pedido en este mismo mensaje, o se cotizó en el turno: hay compra (2/12/2026)
+              compraEnElTurno: cantidadesPedidas(ctx.textoCliente ?? '').length > 0 || !!ctx.cotizacion,
             });
           } catch (e: any) {
             // con el pedido ya creado, su confirmación llega al cliente igual
@@ -2716,6 +2817,11 @@ export class BotService {
             ctx.fija.consultaPendiente = true;
             anotarTemaDeConsulta(ctx.fija, (out as any).consultaSilenciosa);
           }
+          // el alias o el CBU que dio el código en este turno: el candado del final no los saca (2/12/2026)
+          if ((out as any)?.datosDePago && ctx.fija) ctx.fija.aliasPermitido = true;
+          // EL BOT COBRA AL FINAL (2/12/2026): sin total todavía no hay texto fijo (el modelo sigue
+          // con el pedido), pero si en el turno sale el resumen, lleva «el alias te llega cuando esté listo»
+          if (!(out as any)?.respuestaFija && (out as any)?.aliasAlListo && (out as any)?.datosParaResumen && ctx.fija) ctx.fija.datosPago = String((out as any).datosParaResumen);
           if ((out as any)?.respuestaFija && ctx.fija) {
             // EL ALIAS Y EL TOTAL JUNTOS (5/10/2026, mensaje 16 de Pablo): con un
             // resumen en el turno, los datos de pago van adentro, antes de «¿Lo
@@ -4006,6 +4112,45 @@ export class BotService {
     return lista && esDeHacePoco(lista, recientes) ? compra : null;
   }
 
+  /**
+   * EL BOT COBRA AL FINAL (2/12/2026, bot/cobra-al-final.ts). La compra que la charla no cerró,
+   * de las últimas 24 horas: `conTotal`, la última lista con total (la de Ailin, 30/11); `abierta`,
+   * cualquier compra a la vista, también la lista SIN precios o la pregunta del cierre («¿Querés
+   * sumar algo y cómo lo pagás?»). Si no se puede leer la base, tira el error: decide quien llama.
+   */
+  private async compraAbiertaEnLaCharla(linea: string, telefono: string, delBot: DeLaCasa[]): Promise<{ conTotal: CompraEnArmado | null; abierta: boolean }> {
+    const textos = delBot.map((m) => m.texto);
+    const conTotal = compraEnArmado(textos.slice(0, 3));
+    const muestra = compraSinCerrar(textos);
+    if (!conTotal && muestra === null) return { conTotal: null, abierta: false };
+    const { data, error } = await this.db.from('bot_mensajes').select('respuesta').eq('linea', linea).eq('telefono', telefono)
+      .gte('creado_en', new Date(Date.now() - HORAS_DE_LA_COMPRA * 3600_000).toISOString()).order('creado_en', { ascending: false }).limit(60);
+    if (error) throw new Error(error.message);
+    const recientes = new Set(((data ?? []) as any[]).map((f) => String(f?.respuesta ?? '')).filter(Boolean));
+    const lista = conTotal ? delBot.slice(0, 3).find((m) => compraEnArmado([m.texto])) : undefined;
+    const conTotalReciente = !!lista && esDeHacePoco(lista, recientes);
+    const mensaje = muestra === null ? undefined : delBot.find((m) => m.texto === muestra);
+    return { conTotal: conTotalReciente ? conTotal : null, abierta: conTotalReciente || (!!mensaje && esDeHacePoco(mensaje, recientes)) };
+  }
+
+  /**
+   * El pedido sin cobrar ni entregar de este cliente (3 días), aunque lo haya cargado una persona
+   * (2/12/2026): con él, el alias espera al «listo» como con los del bot. null si no hay. Uno en
+   * cuenta corriente no cuenta: esa transferencia no lo paga (puede ser la de su deuda).
+   */
+  private async pedidoEnCursoDelCliente(telefono: string): Promise<{ id: string; estado: string; pagado_en: string | null; total: number; forma_pago: string | null; qr_retiro: string | null; origen: string | null; cliente_id: string | null } | null> {
+    const cliente = (await this.identificarCliente(telefono).catch(() => null as any))?.clienteId ?? null;
+    if (!cliente) return null;
+    const { data, error } = await this.db.from('pedidos').select('id, estado, pagado_en, total, forma_pago, qr_retiro, origen, cliente_id, creado_en')
+      .eq('cliente_id', cliente).gte('creado_en', new Date(Date.now() - 3 * 86400_000).toISOString()).is('pagado_en', null)
+      .order('creado_en', { ascending: false }).limit(10);
+    if (error) throw new Error(error.message);
+    const p = ((data ?? []) as any[])
+      .filter((x) => x?.id && !x.pagado_en && !['entregado', 'cancelado'].includes(String(x.estado)) && x.forma_pago !== 'cuenta_corriente')
+      .sort((a, b) => Date.parse(b.creado_en) - Date.parse(a.creado_en))[0];
+    return p ? { id: p.id, estado: p.estado, pagado_en: p.pagado_en ?? null, total: Number(p.total) || 0, forma_pago: p.forma_pago ?? null, qr_retiro: p.qr_retiro ?? null, origen: p.origen ?? null, cliente_id: p.cliente_id ?? null } : null;
+  }
+
   /** El teléfono para mostrarle a una persona. El de un chat @lid es un número interno: sin el de verdad, va vacío. */
   private async telefonoParaMostrar(telefono: string): Promise<string> {
     const { data } = await this.db.from('bot_contactos').select('telefono_real').eq('telefono', telefono).maybeSingle().then((x: any) => x, () => ({ data: null }));
@@ -4070,7 +4215,7 @@ export class BotService {
     linea: string,
     telefono: string,
     motivo: string,
-    extra: { monto?: number; tipo?: string; comprobanteUrl?: string; dichoPorElCliente?: string; deQuien?: string; sinCobranza?: boolean; hayResumen?: boolean; ultimoBot?: string; delBot?: DeLaCasa[]; charlaViva?: boolean } = {},
+    extra: { monto?: number; tipo?: string; comprobanteUrl?: string; dichoPorElCliente?: string; deQuien?: string; sinCobranza?: boolean; hayResumen?: boolean; ultimoBot?: string; delBot?: DeLaCasa[]; compraEnElTurno?: boolean } = {},
   ) {
     // alias, CBU y a quién se deriva: los de la configuración compartida. La
     // línea nueva no tiene los suyos (comparte todo, 6/10/2026): sin esto no
@@ -4085,13 +4230,22 @@ export class BotService {
     // se da: le llega solo en el aviso de «listo», con el total final (ver
     // pedidos/alias-al-listo.ts). Con el pedido ya listo o en camino, se da con su
     // total. Sin pedido ni resumen (una deuda, un pago suelto), como siempre.
+    // EL BOT COBRA AL FINAL (Leandro, 2/12/2026: «solucioná de raíz»; bot/cobra-al-final.ts):
+    // el alias sin total es la excepción. Sale solo si en la charla no hay NINGUNA compra: ni
+    // pedido (tampoco uno cargado a mano), ni resumen, ni lista (con o sin precios), ni una
+    // pregunta del cierre, ni un pedido escrito en este mismo mensaje.
     if (tipo === 'quiere_pagar') {
       const compra = await this.compraDeLaCharla(linea, telefono).catch((e: any) => {
         this.log.warn(`no pude ver el pedido de ${telefono} para el alias: ${e?.message ?? e}`);
         return { pedido: null, cotizacion: null } as Awaited<ReturnType<BotService['compraDeLaCharla']>>;
       });
       const resumenPendiente = !!compra.cotizacion || extra.hayResumen === true;
-      const ped = compra.pedido;
+      // el pedido en curso es el del bot o, si no hay, uno sin cobrar de este cliente aunque lo
+      // haya cargado una persona (2/12/2026: antes, con uno cargado a mano, el alias salía suelto)
+      const ped = compra.pedido ?? (compra.cotizacion ? null : await this.pedidoEnCursoDelCliente(telefono).catch((e: any) => {
+        this.log.warn(`no pude ver los pedidos del cliente de ${telefono} para el alias: ${e?.message ?? e}`);
+        return null;
+      }));
       // listo no alcanza: tiene que estar todo (sin cambios por contestar ni faltantes; alias-pendiente.ts)
       const listoYCompleto = !!ped && ESTADOS_LISTO.includes(ped.estado) && (await pedidoCompleto(this.db, ped.id)).completo;
       if (resumenPendiente || (ped && (ESTADOS_ANTES_DE_LISTO.includes(ped.estado) || !listoYCompleto))) {
@@ -4115,19 +4269,38 @@ export class BotService {
           aviso: 'El alias NO se da ahora (regla del dueño, 21/11/2026): le llega solo cuando el pedido esté listo, con el total final. El código ya le contesta. No le pases alias ni CBU ni agregues nada.',
         };
       }
-      // LA LISTA CON TOTAL TAMBIÉN ES UNA COMPRA (30/11/2026, Ailin): vio el total, faltaba si
-      // retiraba o quería envío, pidió el alias y el bot se lo dio. Pagó de más y sin pedido.
-      // Solo en la charla viva, con lo último que se le mostró, y si no hay ya un pedido cargado.
-      const enArmado = !ped && extra.charlaViva ? await this.compraDeLaCharla24h(linea, telefono, (extra.delBot ?? []).slice(0, 3)).catch(() => null) : null;
-      if (enArmado && !(await this.pedidoDelPago(linea, telefono).catch(() => null))) {
-        const linea1 = aliasAlListo(null);
-        return {
-          derivado: false,
-          aliasAlListo: true,
-          datosParaResumen: linea1,
-          respuestaFija: `${linea1}\n${preguntaQueFalta(enArmado, envioMinimo())}`,
-          aviso: 'El alias NO se da ahora (regla del dueño, 21/11/2026): le llega solo cuando el pedido esté listo, con el total final, y el pedido todavía no está armado. El código ya le contesta y le pregunta lo que falta. No le pases alias ni CBU ni agregues nada; cuando conteste, armá el resumen con preparar_pedido.',
-        };
+      if (!ped) {
+        // LA COMPRA QUE LA CHARLA NO CERRÓ (30/11/2026, Ailin: la lista con total; 2/12/2026,
+        // Jaqui: la lista SIN precios con «¿cómo lo pagás?», que no contaba y el alias salía
+        // suelto). Lo de las últimas 24 horas, con la charla viva o no. Si no se puede saber,
+        // ante la duda no se da.
+        const enElTurno = extra.compraEnElTurno === true;
+        const enLaCharla = await this.compraAbiertaEnLaCharla(linea, telefono, (extra.delBot ?? []).slice(0, 8)).catch((e: any) => {
+          this.log.warn(`no pude ver si ${telefono} tiene una compra abierta: el alias no sale (${e?.message ?? e})`);
+          return { conTotal: null, abierta: true };
+        });
+        // una lista que ya tiene su pedido (cargado a mano y cobrado, o recién hecho) no está abierta
+        const cubierta = enLaCharla.abierta && !enElTurno ? await this.pedidoDelPago(linea, telefono).catch(() => null) : null;
+        if (enLaCharla.conTotal && !cubierta && !enElTurno) {
+          const linea1 = aliasAlListo(null);
+          return {
+            derivado: false,
+            aliasAlListo: true,
+            datosParaResumen: linea1,
+            respuestaFija: `${linea1}\n${preguntaQueFalta(enLaCharla.conTotal, envioMinimo())}`,
+            aviso: 'El alias NO se da ahora (regla del dueño, 21/11/2026): le llega solo cuando el pedido esté listo, con el total final, y el pedido todavía no está armado. El código ya le contesta y le pregunta lo que falta. No le pases alias ni CBU ni agregues nada; cuando conteste, armá el resumen con preparar_pedido.',
+          };
+        }
+        if ((enLaCharla.abierta && !cubierta) || enElTurno) {
+          // sin total todavía: no hay nada que cobrar. El modelo sigue con el pedido (cotiza y
+          // pregunta lo que falta); el texto no se fija acá para no tapar esa cotización
+          return {
+            derivado: false,
+            aliasAlListo: true,
+            datosParaResumen: aliasAlListo(null),
+            aviso: AVISO_COBRA_AL_FINAL,
+          };
+        }
       }
       const datos = datosParaTransferir(cfg as any);
       if (datos && ped && listoYCompleto) {
@@ -4143,6 +4316,7 @@ export class BotService {
       }
       // El alias es un dato de la casa: se da directo, sin pasar por nadie. El
       // comprobante que venga después entra por el circuito de aprobación.
+      // (2/12/2026) Acá llega solo sin ninguna compra en la charla: una deuda, un pago suelto.
       if (datos) {
         return {
           derivado: false,
