@@ -53,7 +53,7 @@ export function esDeHacePoco(m: DeLaCasa, recientes: Set<string>, ahora = Date.n
   return recientes.has(m.texto);
 }
 
-const RE_CODIGO_DE_PEDIDO = /\b(?:DOM|PICKUP|RET)-[A-Z0-9]{4,16}\b/;
+export const RE_CODIGO_DE_PEDIDO = /\b(?:DOM|PICKUP|RET)-[A-Z0-9]{4,16}\b/;
 const RE_PIDE_NOMBRE = /a nombre de qui[eé]n/i;
 const RE_PIDE_ENTREGA = /c[oó]mo prefer[ií]s recibirlo/i;
 

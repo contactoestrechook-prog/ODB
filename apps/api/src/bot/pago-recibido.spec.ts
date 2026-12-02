@@ -314,13 +314,21 @@ describe('el alias no sale antes que el pedido', () => {
     expect(JSON.stringify(r)).not.toContain('outlet.de.bebidas');
   });
 
-  it('sin una compra a la vista (una deuda, un pago suelto), o con la charla vieja, se da como siempre', async () => {
+  it('sin una compra a la vista (una deuda, un pago suelto), o con la lista de días atrás, se da como siempre', async () => {
     const { s } = armar(SIN_CUENTA);
     expect((await pedirAlias(s, { delBot: casa('Buen día. ¿Qué necesitás?') })).respuestaFija).toContain('outlet.de.bebidas');
-    expect((await pedirAlias(s, { charlaViva: false })).respuestaFija).toContain('outlet.de.bebidas');
     // escribió hace un minuto, pero la lista es de la semana pasada: quiere pagar otra cosa
     const vieja = armar(SIN_CUENTA, { bot_mensajes: () => ({ data: [], error: null }) });
     expect((await pedirAlias(vieja.s)).respuestaFija).toContain('outlet.de.bebidas');
+  });
+
+  // EL BOT COBRA AL FINAL (2/12/2026): antes, con la charla parada más de 40 minutos, la lista
+  // de hoy dejaba de contar y el alias salía suelto. Ahora vale lo de las últimas 24 horas.
+  it('con la lista de hoy y la charla ya no viva, tampoco: le pregunta lo que falta', async () => {
+    const { s } = armar(SIN_CUENTA);
+    const r = await pedirAlias(s, { charlaViva: false });
+    expect(JSON.stringify(r)).not.toContain('outlet.de.bebidas');
+    expect(r.respuestaFija).toMatch(/^El alias te llega cuando tu pedido esté listo, con el total final\.\n¿Lo retirás/);
   });
 
   it('si alguien ya cargó el pedido a mano, el alias no se frena', async () => {
@@ -329,10 +337,10 @@ describe('el alias no sale antes que el pedido', () => {
     expect((await pedirAlias(s)).respuestaFija).toContain('outlet.de.bebidas');
   });
 
-  it('el turno le pasa lo que dijo la casa y si la charla está viva', () => {
+  it('el turno le pasa lo que dijo la casa y si el cliente escribió un pedido en este mensaje', () => {
     const fuente = readFileSync(join(__dirname, 'bot.service.ts'), 'utf8');
     expect(fuente).toContain("filter((m: any) => m?.role === 'assistant').map((m: any) => ({ texto: String(m.content ?? ''), en: m.en ?? null })).reverse().slice(0, 8)");
-    expect(fuente).toContain('charlaViva: ctx.charlaViva === true,');
+    expect(fuente).toContain("compraEnElTurno: cantidadesPedidas(ctx.textoCliente ?? '').length > 0 || !!ctx.cotizacion,");
   });
 });
 
