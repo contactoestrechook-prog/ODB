@@ -440,7 +440,10 @@ describe('(6) el pedido «confirmado» sin código sigue saliendo a administraci
     expect(r.respuesta).toBeNull();
     expect(avisosDe(db)).toHaveLength(0);
     expect(consultasDe(db)).toHaveLength(1);
-    expect(consultasDe(db)[0].fila).toMatchObject({ area: 'administracion', consulta: mensaje });
+    // (2/12/2026, el precio sale sí o sí) «Sí, está completo» a la lista sin precios la cierra: la
+    // consulta le dice a la caja qué hacer («Pasale el total…») y trae lo que contestó el cliente
+    expect(consultasDe(db)[0].fila).toMatchObject({ area: 'administracion', consulta: expect.stringContaining(mensaje as string) });
+    if (historial === COMPLETO) expect(consultasDe(db)[0].fila.consulta).toMatch(/^Pasale el total/);
     // la charla sigue esperando a administración
     const guardado = db.escrituras.find((e: Escritura) => e.tabla === 'bot_conversaciones' && e.op === 'upsert');
     expect(guardado.fila).not.toHaveProperty('esperando_desde');

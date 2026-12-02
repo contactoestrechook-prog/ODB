@@ -2,7 +2,8 @@ import { bajarMediaMeta } from '../comun/meta';
 import { transcribirAudio } from '../comun/transcribir';
 import { aceptoLaDireccionPropuesta, envioGuardado, esperaRetiroOEnvio, eligeRetiroOEnvio, eligioModalidad } from './entrega';
 import { esContestadorAutomatico } from './contestador';
-import { elegirPorDefecto, puedeCotizar } from './completo';
+import { elegirPorDefecto, faltaElegirVariante, puedeCotizar } from './completo';
+import { cerroLaLista, conElPrecio, esListaSinPrecios, NOTA_COTIZAR_YA, tieneTotal } from './precio-al-cerrar';
 import { conDescuentoEfectivo, porcentajeEfectivo, RUBROS_DESCUENTO_EFECTIVO, tieneDescuentoEfectivo } from './descuento-efectivo';
 import { esProbador, esSilenciado, MOTIVO_TELEFONO, minutosPausaTelefono, vencePausaTelefono } from './pausa';
 import { agruparItems, cantidadesIndividuales, confirmacionInequivoca, idWhatsappCorto, importesDeHerramienta, importesDelTexto, pesos, presentacionProducto } from './comercio';
@@ -1519,6 +1520,63 @@ export class BotService {
       }
     }
 
+    // EL PRECIO SALE SÍ O SÍ (Leandro, 2/12/2026, precio-al-cerrar.ts). El cliente cerró la lista
+    // sin precios (dijo cómo paga, o que está completa) y la respuesta no trae el total: no sale así.
+    // Con la cotización completa del turno, la lista con precios y el total salen de ahí; si no, el
+    // bot tiene una vuelta más solo para cotizar; y si tampoco, la caja recibe la consulta.
+    // No corre si ya hay un texto fijo (el resumen, el pedido creado, «Recibido.»), una consulta
+    // pendiente (el total sería parcial), una derivación, un archivo o lo manda la caja.
+    if (tipoLinea === 'pedidos' && !deLaCaja && !archivoDelTurno && !rechazado && !respuestaFija.texto && !respuestaFija.silencio
+        && !respuestaFija.consultaPendiente && !herramientasDelTurno.has('derivar_a_humano') && !tieneTotal(respuesta)
+        && cerroLaLista(textoDelCliente, pendienteDeLaCasa.length ? pendienteDeLaCasa : ultimosDelBot.slice(0, 1))
+        && !faltaElegirVariante(textoDelCliente, ultimosDelBot)
+        && puedeCotizar(textoDelCliente, ultimosDelBot, ultimosDelCliente.slice(0, -1))) {
+      this.log.warn(`${telefono} cerró la lista y la respuesta salió sin total: el precio sale sí o sí`);
+      const pagaConTransferencia = /\btransf/i.test(textoDelCliente);
+      // cotizó y falta algo (sin stock, un reemplazo por aceptar): la cotización del turno queda vacía
+      // a propósito (con faltantes el total es parcial) y la respuesta habla de lo que falta
+      const cotizoConFaltantes = () => herramientasDelTurno.has('cotizar_pedido') && !ctxHerr.cotizacion;
+      if (!ctxHerr.cotizacion && !cotizoConFaltantes()) {
+        try {
+          const nota = `[nota interna: ${NOTA_COTIZAR_YA}]`;
+          if (respuesta) messages.push({ role: 'assistant', content: respuesta });
+          // sin borrador, la nota va en el mismo mensaje del cliente (dos seguidos del mismo lado, no)
+          const ult = messages[messages.length - 1];
+          if (ult?.role === 'user') messages[messages.length - 1] = { ...ult, content: typeof ult.content === 'string' ? `${ult.content}\n${nota}` : [...ult.content, { type: 'text', text: nota }] };
+          else messages.push({ role: 'user', content: nota });
+          const t = await this.vueltaParaCotizar(system, tools, messages, sumarUso, ejecutarEnElTurno, () => !!(respuestaFija.operacion && respuestaFija.texto));
+          const limpio = t ? this.recortarLoInterno(t).texto : '';
+          // lo de la vuelta sirve si trae el total o si cotizó (con faltantes habla de lo que falta;
+          // completa, el total sale de la cotización): si no cotizó, queda lo que había escrito
+          if (limpio && (tieneTotal(limpio) || herramientasDelTurno.has('cotizar_pedido'))) { respuesta = limpio; sinRespuesta = false; }
+        } catch (e: any) { this.log.warn(`la vuelta para cotizar la lista de ${telefono} falló: ${e?.message ?? e}`); }
+      }
+      // (preparar_pedido armó el resumen en la vuelta: sale ese, con su total, como en cualquier turno)
+      const cot = ctxHerr.cotizacion;
+      if (!(respuestaFija.operacion && respuestaFija.texto) && !tieneTotal(respuesta)) {
+        const conPrecio = cot ? conElPrecio(respuesta, cot, { minimoEnvio: envioMinimo(), pagaConTransferencia }) : null;
+        if (conPrecio) { respuesta = conPrecio; sinRespuesta = false; }
+        else if (cotizoConFaltantes() && respuesta) {
+          // el total sale cuando el cliente elija qué hacer con lo que falta
+          this.log.warn(`la lista que cerró ${telefono} tiene faltantes o un reemplazo por aceptar: sale sin total, con lo que falta`);
+        } else {
+          // ni así: la caja le pasa el total (la consulta suena allá hasta que la atienden)
+          this.log.error(`el bot no pudo cotizar la lista que cerró ${telefono}: se le pide el total a la caja`);
+          try {
+            // primero qué hay que hacer; después los datos, cada uno en su renglón (regla del 1/12/2026)
+            const lista = (pendienteDeLaCasa.find(esListaSinPrecios) ?? '').split('\n').filter((l) => /^\s*[•·*-]\s/.test(l));
+            const queHacer = [
+              'Pasale el total: el cliente cerró su pedido y el bot no pudo cotizarlo.',
+              `Contestó: «${textoDelCliente.slice(0, 120)}»`,
+              ...(lista.length ? ['Lo que pidió:', ...lista] : []),
+            ].join('\n');
+            const c = await this.consultarInterno(linea, telefono, 'administracion', queHacer, '', undefined, 'el total de tu pedido');
+            if (c?.consultado) { respuestaFija.consultaPendiente = true; anotarTemaDeConsulta(respuestaFija, c); }
+          } catch (e: any) { this.log.warn(`no pude pedirle el total a la caja para ${telefono}: ${e?.message ?? e}`); }
+        }
+      }
+    }
+
     // C (ronda 11): la derivación no puede depender del criterio del modelo — en
     // 5 de 8 charlas no derivó cuando correspondía. Si el cliente pide hablar con
     // alguien o reclama plata/faltante/factura y el turno no derivó, se deriva acá.
@@ -2339,6 +2397,39 @@ export class BotService {
     }
     if (ult.content.some((b: any) => b?.type === 'text' && String(b.text).includes(aviso))) return;
     messages[i] = { ...ult, content: [...ult.content, { type: 'text', text: aviso }] };
+  }
+
+  // LA VUELTA PARA COTIZAR (2/12/2026, precio-al-cerrar.ts): el cliente cerró la lista y la
+  // respuesta salió sin total. Hasta 3 rondas para buscar, cotizar y armar el resumen (nada que
+  // consulte, derive, cobre o cree un pedido: eso contesta «no disponible»), y el texto de una
+  // regeneración común. Si preparar_pedido ya armó el resumen (`listo`), sale ese: no hace falta texto.
+  private async vueltaParaCotizar(
+    system: Anthropic.TextBlockParam[],
+    tools: Anthropic.Tool[],
+    messages: Anthropic.MessageParam[],
+    sumarUso: (u: any) => void,
+    ejecutar: (b: Anthropic.ToolUseBlock) => Promise<Anthropic.ToolResultBlockParam>,
+    listo: () => boolean,
+  ): Promise<string | null> {
+    const permitida = (nombre: string) => HERRAMIENTAS_DE_LECTURA.has(nombre) || nombre === 'cotizar_pedido' || nombre === 'preparar_pedido';
+    for (let ronda = 1; ronda <= 3; ronda++) {
+      const r = await this.claude.messages.create(this.pedidoBot(system, tools, messages));
+      sumarUso(r.usage);
+      if (r.stop_reason === 'refusal' || r.stop_reason === 'max_tokens') return null;
+      if (r.stop_reason !== 'tool_use') {
+        const t = this.textoFinal(r);
+        return t && !this.tieneMeta(t) ? t : null;
+      }
+      messages.push({ role: 'assistant', content: r.content });
+      const res: Anthropic.ToolResultBlockParam[] = [];
+      for (const b of r.content) {
+        if (b.type !== 'tool_use') continue;
+        res.push(permitida(b.name) ? await ejecutar(b) : { type: 'tool_result', tool_use_id: b.id, content: NO_DISPONIBLE, is_error: true });
+      }
+      messages.push({ role: 'user', content: res });
+      if (listo()) return null;
+    }
+    return this.regenerar(system, messages, tools, sumarUso);
   }
 
   // REGENERACIÓN QUE PUEDE USAR HERRAMIENTAS (6/10/2026): para las consignas que

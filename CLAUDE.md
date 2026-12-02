@@ -55,7 +55,11 @@ el monto»).
   escrito en el mismo mensaje. Ante la duda, no sale. Las reglas: `apps/api/src/bot/cobra-al-final.ts`.
 - Lo que escribe el modelo pasa por `sinAliasSinPermiso`: si trae alias o CBU que el código no dio
   en ese turno, se saca.
-- El candado: `apps/api/src/bot/cobra-al-final.spec.ts`, y `infra/servidor/publicar.sh` lo corre
+- El precio sale sí o sí (Leandro, 2/12/2026: «Pero por qué no le pasó precio?» → «Sí»): si el
+  cliente cierra la lista sin precios (dice cómo paga o que está completa) y la respuesta no trae el
+  total, el código lo pone desde la cotización; sin cotización, el bot tiene una vuelta para cotizar,
+  y si ni así, la caja recibe la consulta. Las reglas: `apps/api/src/bot/precio-al-cerrar.ts`.
+- El candado: `apps/api/src/bot/cobra-al-final.spec.ts` y `precio-al-cerrar.spec.ts`, y `infra/servidor/publicar.sh` los corre
   antes de mandar nada (si falla, no publica). La regla la cambia Leandro: nunca se arregla una
   falla de ese candado aflojando la prueba.
 
