@@ -1,6 +1,6 @@
 import { bajarMediaMeta } from '../comun/meta';
 import { transcribirAudio } from '../comun/transcribir';
-import { esperaRetiroOEnvio, eligeRetiroOEnvio, eligioModalidad } from './entrega';
+import { aceptoLaDireccionPropuesta, envioGuardado, esperaRetiroOEnvio, eligeRetiroOEnvio, eligioModalidad } from './entrega';
 import { esContestadorAutomatico } from './contestador';
 import { elegirPorDefecto, puedeCotizar } from './completo';
 import { conDescuentoEfectivo, porcentajeEfectivo, RUBROS_DESCUENTO_EFECTIVO, tieneDescuentoEfectivo } from './descuento-efectivo';
@@ -10,7 +10,7 @@ import { aclaracionesPorSku, notasConAclaraciones, sinAclaraciones } from '../co
 import { BadRequestException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { volumenMl, etiquetaVolumen, pideTamano, resumenDeTamanos, cantidadesPedidas, PALABRA_GENERICA } from './formatos';
 import { emprolijarListado, nombreLimpio, saludoSegunHora, saludarConBienvenida, niegaPercepcion, envioSinCargo, casiIgual, mismasPalabras, campoLimpio, nombreSucursalCliente, esAutomaticoWhatsappBusiness, sinCocinaInterna, explicaQueNoContesta, esTextoInterno } from './prolijo';
-import { aceptaNoContestar, botOfrecioAlgo, confirmaLaLista, esCierreDeCharla, esDespedida, esperaRespuesta, HORAS_CONSULTA_INSISTENCIA, HORAS_SIGUE_PERSONA, insiste, loUltimoDeLaCasaEsDeUnaPersona, type MotivoDeSilencio, paraElModelo, silencioPorReglas, telefonosDeLaCasa, traeOtroTelefono } from './silencio';
+import { aceptaNoContestar, botOfrecioAlgo, confirmaLaLista, dejaPregunta, esCierreDeCharla, esDespedida, esperaRespuesta, HORAS_CONSULTA_INSISTENCIA, HORAS_SIGUE_PERSONA, insiste, loQueDejoLaCasa, loUltimoDeLaCasaEsDeUnaPersona, type MensajeDelHilo, type MotivoDeSilencio, paraElModelo, silencioPorReglas, telefonosDeLaCasa, traeOtroTelefono } from './silencio';
 import { consultaAbiertaQueNombra, diceQueNoSabe, esSoloSaludo, saludoDelArranque, juntarConsulta, mencionaConsulta, mencionaConsultaSinElPase, mismaConsulta, mismoTema, respuestaDelAreaParaCliente, sinMencionDeConsulta, sinPromesas, temaDeConsulta, temaDeLaPromesa } from './prolijo';
 import * as TEXTO from './textos-fijos';
 import { totalConSuLista } from './candados';
@@ -787,7 +787,10 @@ export class BotService {
     }
 
     const ultimoMsgBot = [...historial].reverse().find((m) => m.role === 'assistant')?.content ?? '';
-    const botDejoPregunta = /\?\s*$/.test(String(ultimoMsgBot).trim()) || /¿[^?]*\?/.test(String(ultimoMsgBot).slice(-160));
+    // (2/12/2026) lo pendiente es TODO lo que dijo la casa desde el mensaje anterior del cliente: una
+    // respuesta de consulta que llega después de la lista no tapa la pregunta («¿cómo lo pagás?»)
+    const pendienteDeLaCasa = loQueDejoLaCasa(historial as MensajeDelHilo[]);
+    const botDejoPregunta = pendienteDeLaCasa.some(dejaPregunta);
     const RE_CIERRE = /^(?:(?:dale|ok+|okey|oka|okis|listo|perfecto|b[aá]rbaro|genial|joya|buen[ií]simo|bueno|gracias+|muchas gracias|mil gracias|muy amable\w*|amable\w*|excelente|genio|crack|sos un genio|sos un sol|de nada|a vos|saludos|hablamos|nos vemos|un abrazo|abrazo|chau|ciao|hablamos despu[eé]s|despu[eé]s|(?:ja|je|ji){2,})\b[\s!.,]*)+$|^[\s👍🙏🫶👌🏻🏼❤️🙂😊😂🤣✨🔥]+$/i;
     const RE_SI_NO = /^(s[ií]+|sisi|si si|no|nop|dale|ok|listo|bueno)\b[\s!.]*$/i;
     // un ARCHIVO con "gracias" abajo no es un cierre: es un comprobante o una
@@ -800,8 +803,8 @@ export class BotService {
     // (revisión del 21/10/2026) Lo que da por completa la lista («Listo, nada más, gracias», «Ya está,
     // gracias») es la señal para cotizar (paso 1b), y después de la lista del bot o de un ofrecimiento
     // («Te lo puedo reservar.») un «Divino, dale» contesta: esos van al modelo, no se callan.
-    const botOfrecio = botOfrecioAlgo(String(ultimoMsgBot));
-    const contestaLaLista = confirmaLaLista(texto) || /^\s*•/m.test(String(ultimoMsgBot));
+    const botOfrecio = pendienteDeLaCasa.some((m) => botOfrecioAlgo(m));
+    const contestaLaLista = confirmaLaLista(texto) || pendienteDeLaCasa.some((m) => /^\s*•/m.test(m));
     const esCierre = !contestaLaLista && (RE_CIERRE.test(texto.trim()) || (!botDejoPregunta && !botOfrecio && !RE_SI_NO.test(texto.trim()) && esCierreDeCharla(texto)));
     if (!deLaCaja && !traeArchivo && esCierre) {
       // "sí" / "dale" / "ok" CONTESTAN una pregunta del bot: esos pasan. Los demás
@@ -1212,7 +1215,7 @@ export class BotService {
     let vueltasReintento = 0;
     // lo que necesita cada herramienta del turno (el bucle, las correcciones y la
     // reescritura tras una consulta usan el mismo)
-    const ctxHerr: { cotizacion?: any } & Record<string, any> = { charlaViva, convActualizadoEn: conv?.actualizado_en ? String(conv.actualizado_en) : undefined, ultimoBot: ultimoDelBot, ultimosBot: ultimosDelBot, ultimosCliente: ultimosDelCliente, textoCliente: deLaCaja ? '' : texto, deLaCaja: !!deLaCaja, fallos: fallosDelTurno, archivoUrl: dto.archivoUrl, fija: respuestaFija, salidas: salidasDelTurno, archivo: archivoDelTurno, historial, cotizacion: undefined,
+    const ctxHerr: { cotizacion?: any } & Record<string, any> = { charlaViva, convActualizadoEn: conv?.actualizado_en ? String(conv.actualizado_en) : undefined, pendienteDeLaCasa, ultimoBot: ultimoDelBot, ultimosBot: ultimosDelBot, ultimosCliente: ultimosDelCliente, textoCliente: deLaCaja ? '' : texto, deLaCaja: !!deLaCaja, fallos: fallosDelTurno, archivoUrl: dto.archivoUrl, fija: respuestaFija, salidas: salidasDelTurno, archivo: archivoDelTurno, historial, cotizacion: undefined,
       // no_contestar lo acepta siempre ante un proveedor (también el que se registró en este turno)
       esProveedor: () => esProveedor || herramientasDelTurno.has('registrar_proveedor') };
     const ejecutarEnElTurno = (b: Anthropic.ToolUseBlock) => { herramientasDelTurno.add(b.name); return this.ejecutarHerramienta(b, telefono, linea, ctxHerr); };
@@ -2421,7 +2424,7 @@ export class BotService {
     block: Anthropic.ToolUseBlock,
     telefono: string,
     linea: string = 'pedidos', // todos los llamados del servicio pasan la línea del turno
-    ctx: { ultimoBot?: string; ultimosBot?: string[]; ultimosCliente?: string[]; textoCliente?: string; fallos?: Map<string, number>; archivoUrl?: string; fija?: { texto?: string; consultaPendiente?: boolean; operacion?: boolean; derivada?: boolean; datosPago?: string; pagoEnAdministracion?: boolean; silencio?: { motivo: MotivoDeSilencio; paraQuien?: string; resumen?: string; porReglas?: boolean } }; salidas?: string[]; archivo?: ArchivoDelTurno; historial?: MensajeDeCharla[]; cotizacion?: any; charlaViva?: boolean; convActualizadoEn?: string; esProveedor?: () => boolean; deLaCaja?: boolean } = {},
+    ctx: { pendienteDeLaCasa?: string[]; ultimoBot?: string; ultimosBot?: string[]; ultimosCliente?: string[]; textoCliente?: string; fallos?: Map<string, number>; archivoUrl?: string; fija?: { texto?: string; consultaPendiente?: boolean; operacion?: boolean; derivada?: boolean; datosPago?: string; pagoEnAdministracion?: boolean; silencio?: { motivo: MotivoDeSilencio; paraQuien?: string; resumen?: string; porReglas?: boolean } }; salidas?: string[]; archivo?: ArchivoDelTurno; historial?: MensajeDeCharla[]; cotizacion?: any; charlaViva?: boolean; convActualizadoEn?: string; esProveedor?: () => boolean; deLaCaja?: boolean } = {},
   ): Promise<Anthropic.ToolResultBlockParam> {
     const input: any = block.input;
     const skusVistosEnTurno = this.skusDe(telefono);
@@ -2768,12 +2771,14 @@ export class BotService {
           const motivo = String(input.motivo ?? '');
           const delCliente = String(ctx.textoCliente ?? '').replace(/\[[^\]]*\]/g, ' ');
           const ultimo = String(ctx.ultimoBot ?? '').trim();
+          // (2/12/2026) también lo que la casa dijo antes, desde el mensaje anterior del cliente
+          const pendiente = ctx.pendienteDeLaCasa?.length ? ctx.pendienteDeLaCasa : [ultimo];
           // (revisión del 21/10/2026) con una foto o un PDF no se acepta (salvo a un proveedor): lo que
           // pide está en el archivo; y la lista o un ofrecimiento del bot esperan un sí, como una pregunta
           const ok = aceptaNoContestar(motivo, delCliente, {
             esProveedor: !!ctx.esProveedor?.(),
             conArchivo: !!ctx.archivo,
-            botDejoPregunta: /\?\s*$/.test(ultimo) || /¿[^?]*\?/.test(ultimo.slice(-160)) || botOfrecioAlgo(ultimo),
+            botDejoPregunta: pendiente.some((m) => dejaPregunta(m) || botOfrecioAlgo(m)),
           });
           // rechazada, cuenta como una falla de la herramienta: si insiste, a la segunda se le
           // ordena parar y a la tercera la vuelta va sin herramientas (como cualquier otra)
@@ -2886,6 +2891,7 @@ export class BotService {
   async identificarCliente(telefono: string, extra: { direccion?: string } = {}): Promise<{
     existe: boolean; clienteId?: string; nombre?: string; tipo?: string; verificado?: boolean; mayorista?: boolean; ctaCte?: boolean; saldoCtaCte?: number;
     cuentaCorriente?: { titularId: string; titular: string; propia: boolean; comoPaga: string; porDireccion?: string };
+    ultimoEnvio?: { direccion: string; nombre?: string };
   }> {
     const { data: contacto } = await this.db.from('bot_contactos').select('telefono_real, nombre_wa').eq('telefono', telefono).maybeSingle();
     const colas = [...new Set([...this.candidatosDeTelefono(telefono, (contacto as any)?.telefono_real), cola10(telefono)])]
@@ -2918,9 +2924,12 @@ export class BotService {
         saldo = m.saldo;
       }
     }
-    if (!ficha && !cuentaCorriente) return { existe: false };
+    // (2/12/2026) la dirección y el nombre del último envío: no se le piden de cero (paso 2 del prompt)
+    const envio = await this.ultimoEnvio(telefono, ficha?.id).catch(() => null);
+    if (!ficha && !cuentaCorriente) return { existe: false, ...(envio ? { ultimoEnvio: envio } : {}) };
     return {
       existe: !!ficha,
+      ...(envio ? { ultimoEnvio: envio } : {}),
       ...(ficha ? { clienteId: ficha.id, nombre: ficha.nombre, tipo: ficha.tipo, verificado: ficha.verificado === true, mayorista: ficha.mayorista === true } : {}),
       ctaCte: !!cuentaCorriente,
       saldoCtaCte: saldo,
@@ -2936,6 +2945,18 @@ export class BotService {
     if (error) return this.cuentasCache?.lista ?? [];
     this.cuentasCache = { hasta: Date.now() + 10 * 60_000, lista: (data ?? []) as CuentaConDireccion[] };
     return this.cuentasCache.lista;
+  }
+
+  // EL ÚLTIMO ENVÍO (Jaqui, 2/12/2026): el resumen confirmado más nuevo de este chat con envío y, si
+  // no hay, el último pedido del cliente con dirección (los que cargó la caja también cuentan)
+  private async ultimoEnvio(telefono: string, clienteId?: string): Promise<{ direccion: string; nombre?: string } | null> {
+    const { data: q } = await this.db.from('bot_cotizaciones').select('direccion, nombre').eq('telefono', telefono).eq('tipo', 'domicilio')
+      .not('pedido_id', 'is', null).not('direccion', 'is', null).order('creada_en', { ascending: false }).limit(1).maybeSingle();
+    const delChat = envioGuardado((q as any)?.direccion, (q as any)?.nombre);
+    if (delChat || !clienteId) return delChat;
+    const { data: p } = await this.db.from('pedidos').select('destino_direccion, contacto_nombre').eq('cliente_id', clienteId)
+      .not('destino_direccion', 'is', null).order('creado_en', { ascending: false }).limit(1).maybeSingle();
+    return envioGuardado((p as any)?.destino_direccion, (p as any)?.contacto_nombre);
   }
 
   // la dirección del último pedido que armó este chat (la que dijo para el envío)
@@ -3382,7 +3403,9 @@ export class BotService {
     // RETIRO O ENVÍO LO ELIGE EL CLIENTE (23/9/2026). Si el bot acaba de
     // preguntarlo y el cliente contestó otra cosa ("sumale 1 smirnoff"), el
     // modelo ponía "Retiro en la sucursal Saint Thomas" por su cuenta.
-    if ((esperaRetiroOEnvio(ultimoBot ?? '') && !eligeRetiroOEnvio(textoCliente ?? '')) || (dichoPorElCliente && !eligioModalidad(tipo, String(input.direccion ?? ''), dichoPorElCliente))) {
+    // (2/12/2026) a quien ya compró se le propone la dirección del último envío: su «sí» la elige
+    const aceptoLaGuardada = tipo === 'domicilio' && aceptoLaDireccionPropuesta(String(input.direccion ?? ''), ultimoBot ?? '', textoCliente ?? '');
+    if (!aceptoLaGuardada && ((esperaRetiroOEnvio(ultimoBot ?? '') && !eligeRetiroOEnvio(textoCliente ?? '')) || (dichoPorElCliente && !eligioModalidad(tipo, String(input.direccion ?? ''), dichoPorElCliente)))) {
       throw new BadRequestException('El cliente todavía NO eligió retiro o envío: cotizá lo nuevo con cotizar_pedido y volvé a preguntarle si lo retira por la sucursal Saint Thomas o se lo enviamos.');
     }
     // el modelo llena los campos obligatorios con basura cuando no tiene el dato

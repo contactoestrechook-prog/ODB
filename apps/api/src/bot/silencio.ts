@@ -240,6 +240,29 @@ export function botOfrecioAlgo(ultimoDelBot: string | null | undefined): boolean
   return RE_OFRECE.test(String(ultimoDelBot ?? ''));
 }
 
+/** El mensaje del bot termina en una pregunta (o trae una «¿…?» en el final). */
+export function dejaPregunta(texto: string | null | undefined): boolean {
+  const t = String(texto ?? '');
+  return /\?\s*$/.test(t.trim()) || /¿[^?]*\?/.test(t.slice(-160));
+}
+
+/**
+ * LO QUE LA CASA DEJÓ PENDIENTE (2/12/2026). Todo lo que escribió la casa desde el mensaje anterior
+ * del cliente, no solo lo último. Debo St 258: el bot le pasó la lista con «¿Querés sumar algo y cómo
+ * lo pagás?», después llegó la respuesta de una consulta («Sobre el peso del Port Salut fraccionado:
+ * si, por 500g») y su «Ok, gracias» pareció una despedida: el pedido quedó sin cotizar y nadie le
+ * contestó más (Jaqui, 2/12). Si el cliente escribió dos veces seguidas, es lo último de la casa.
+ */
+export function loQueDejoLaCasa(historial: MensajeDelHilo[]): string[] {
+  const desde: string[] = [];
+  for (let i = historial.length - 1; i >= 0 && historial[i].role !== 'user'; i--) {
+    if (historial[i].role === 'assistant') desde.unshift(String(historial[i].content ?? ''));
+  }
+  if (desde.length) return desde;
+  const ultimo = [...historial].reverse().find((m) => m.role === 'assistant');
+  return ultimo ? [String(ultimo.content ?? '')] : [];
+}
+
 /**
  * ¿El cliente espera una respuesta? La red de respaldo lo mira cuando el modelo no escribió
  * nada ni con la vuelta de cierre: solo entonces se consulta en silencio con administración.

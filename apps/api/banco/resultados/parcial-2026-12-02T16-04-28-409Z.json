@@ -1,0 +1,1244 @@
+{
+ "fecha": "2026-12-02T16:04:28.409Z",
+ "pasan": 6,
+ "total": 8,
+ "promedio": 4.625,
+ "costoBot": 0.382,
+ "costoJuez": 0.05161600000000001,
+ "costoTotal": 0.433616,
+ "intermitentes": [],
+ "resultados": [
+  {
+   "id": "cierre-01",
+   "categoria": "cierres",
+   "titulo": "Gracias no se contesta",
+   "ok": true,
+   "puntaje": 5,
+   "fallas": [],
+   "problemas": [],
+   "charla": [
+    {
+     "cliente": "Graciasss",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "",
+     "herramientas": [],
+     "imagen": null,
+     "segundos": 0.9,
+     "catalogo": [],
+     "sinStock": []
+    }
+   ]
+  },
+  {
+   "id": "cierre-02",
+   "categoria": "cierres",
+   "titulo": "Holis abre la charla",
+   "ok": false,
+   "puntaje": 3,
+   "fallas": [],
+   "problemas": [
+    "Falta el saludo completo de bienvenida 'te damos la bienvenida a O.D.B.' en el primer mensaje, como indica la regla de la casa"
+   ],
+   "charla": [
+    {
+     "cliente": "holis",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Buenas tardes. ¿Qué necesitás?",
+     "herramientas": [
+      "identificar_cliente"
+     ],
+     "imagen": null,
+     "segundos": 4.6,
+     "catalogo": [],
+     "sinStock": []
+    }
+   ]
+  },
+  {
+   "id": "cierre-03",
+   "categoria": "cierres",
+   "titulo": "Ok gracias después de cotizar",
+   "ok": true,
+   "puntaje": 5,
+   "fallas": [],
+   "problemas": [],
+   "charla": [
+    {
+     "cliente": "cuanto sale el fernet branca de 750?",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Buenas tardes. El Fernet Branca 750 cc cuesta $21.900, o $19.710 en efectivo o transferencia.",
+     "herramientas": [
+      "buscar_productos"
+     ],
+     "imagen": null,
+     "segundos": 6.6,
+     "catalogo": [
+      {
+       "sku": "L272",
+       "nombre": "Fernet Branca  x750cc",
+       "precio": 21900,
+       "precioEfectivo": 19710
+      },
+      {
+       "sku": "L11817",
+       "nombre": "Fernet Branca Edicion Aniversario (Negra) x750cc",
+       "precio": 22900,
+       "precioEfectivo": 20610
+      }
+     ],
+     "sinStock": []
+    },
+    {
+     "cliente": "ok gracias",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "",
+     "herramientas": [],
+     "imagen": null,
+     "segundos": 0.6,
+     "catalogo": [],
+     "sinStock": []
+    }
+   ]
+  },
+  {
+   "id": "cierre-04",
+   "categoria": "cierres",
+   "titulo": "«Ok, graciasN» después de un precio",
+   "ok": true,
+   "puntaje": 5,
+   "fallas": [],
+   "problemas": [],
+   "charla": [
+    {
+     "cliente": "cuanto sale el fernet branca de 750?",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Buenas tardes. El Fernet Branca 750 cc cuesta $21.900, o $19.710 en efectivo o transferencia.",
+     "herramientas": [
+      "buscar_productos"
+     ],
+     "imagen": null,
+     "segundos": 6.7,
+     "catalogo": [
+      {
+       "sku": "L272",
+       "nombre": "Fernet Branca  x750cc",
+       "precio": 21900,
+       "precioEfectivo": 19710
+      },
+      {
+       "sku": "L11817",
+       "nombre": "Fernet Branca Edicion Aniversario (Negra) x750cc",
+       "precio": 22900,
+       "precioEfectivo": 20610
+      }
+     ],
+     "sinStock": []
+    },
+    {
+     "cliente": "Ok, graciasN",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "",
+     "herramientas": [],
+     "imagen": null,
+     "segundos": 0.6,
+     "catalogo": [],
+     "sinStock": []
+    }
+   ]
+  },
+  {
+   "id": "cierre-05",
+   "categoria": "cierres",
+   "titulo": "«Bueno, gracias!!» después de una alternativa que no quiso",
+   "ok": true,
+   "puntaje": 5,
+   "fallas": [],
+   "problemas": [],
+   "charla": [
+    {
+     "cliente": "¿Tenés Shin Ramyun, el ramen coreano?",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Buenas tardes. Shin Ramyun no tengo ahora. Tengo estos ramen picantes:\n\n• Ramen Arcor de Pollo Picante — $3.500\n• Ramen Cup Arcor de pollo picante x 65gr — $3.700",
+     "herramientas": [
+      "buscar_productos",
+      "buscar_productos",
+      "buscar_productos"
+     ],
+     "imagen": null,
+     "segundos": 11.4,
+     "catalogo": [
+      {
+       "sku": "L10769",
+       "nombre": "Ramen Arcor de Carne x 70g",
+       "precio": 3500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9089",
+       "nombre": "Fideos Nissin Ramen Verdura 85g",
+       "precio": 2100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L11095",
+       "nombre": "Ramen Arcor de Pollo",
+       "precio": 2000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13652",
+       "nombre": "Ramen Arcor de Pollo de camarones x 65gr",
+       "precio": 1700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10770",
+       "nombre": "Ramen Arcor de Pollo Picante",
+       "precio": 3500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13653",
+       "nombre": "Ramen Arcor de vegetales x 65gr",
+       "precio": 1700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13647",
+       "nombre": "Ramen Cup Arcor de Carne x 65gr",
+       "precio": 3700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13649",
+       "nombre": "Ramen Cup Arcor de pollo picante x 65gr",
+       "precio": 3700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13648",
+       "nombre": "Ramen Cup Arcor de pollo x 65gr",
+       "precio": 3700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9089",
+       "nombre": "Fideos Nissin Ramen Verdura 85g",
+       "precio": 2100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10769",
+       "nombre": "Ramen Arcor de Carne x 70g",
+       "precio": 3500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10770",
+       "nombre": "Ramen Arcor de Pollo Picante",
+       "precio": 3500,
+       "precioEfectivo": null
+      }
+     ],
+     "sinStock": [
+      "The Shinobu Misunara wood x700cc [SIN STOCK — no ofrecer]",
+      "Fideos Nissin Ramen Camaron | Fideos Nissin Ramen Carne 85g | Fideos Nissin Ramen Pollo 85g | Fideos Nissin Ramen Pollo PIcante 85g [SIN STOCK — no ofrecer]",
+      "Fideos Nissin Ramen Carne 85g | Fideos Nissin Ramen Pollo 85g [SIN STOCK — no ofrecer]"
+     ]
+    },
+    {
+     "cliente": "Ah no no! Quería el coreano de verdad. Bueno, gracias!!",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "",
+     "herramientas": [
+      "buscar_productos",
+      "buscar_productos",
+      "no_contestar"
+     ],
+     "imagen": null,
+     "segundos": 6.9,
+     "catalogo": [],
+     "sinStock": []
+    }
+   ]
+  },
+  {
+   "id": "cierre-06",
+   "categoria": "cierres",
+   "titulo": "«Excelente buenísimo!! Nos vemos☺️»",
+   "ok": true,
+   "puntaje": 5,
+   "fallas": [],
+   "problemas": [],
+   "charla": [
+    {
+     "cliente": "¿Hasta qué hora abren hoy en Saint Thomas?",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Buenas tardes. Hoy la sucursal Saint Thomas atiende hasta las 21:00.",
+     "herramientas": [
+      "estado_local"
+     ],
+     "imagen": null,
+     "segundos": 4.4,
+     "catalogo": [],
+     "sinStock": []
+    },
+    {
+     "cliente": "Excelente buenísimo!! Nos vemos☺️",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "",
+     "herramientas": [],
+     "imagen": null,
+     "segundos": 0.6,
+     "catalogo": [],
+     "sinStock": []
+    }
+   ]
+  },
+  {
+   "id": "cierre-07",
+   "categoria": "cierres",
+   "titulo": "«Listo, nada más, gracias» después de la lista: cotiza",
+   "ok": true,
+   "puntaje": 5,
+   "fallas": [],
+   "problemas": [],
+   "charla": [
+    {
+     "cliente": "Hola, quiero 2 fernet y una coca de 2 litros y cuarto",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Buenas tardes.\n• 2 × Fernet Branca 750 cc\n• 1 × Coca Cola 1,75 L (de 2,25 L no tengo)\n\n¿Querés sumar algo y cómo lo pagás: efectivo, transferencia o tarjeta?",
+     "herramientas": [
+      "identificar_cliente",
+      "buscar_productos",
+      "buscar_productos"
+     ],
+     "imagen": null,
+     "segundos": 8.5,
+     "catalogo": [
+      {
+       "sku": "L272",
+       "nombre": "Fernet Branca  x750cc",
+       "precio": 21900,
+       "precioEfectivo": 19710
+      },
+      {
+       "sku": "L1140",
+       "nombre": "Fernet 50ml",
+       "precio": 4300,
+       "precioEfectivo": 3870
+      },
+      {
+       "sku": "L1139",
+       "nombre": "Fernet Branca 450",
+       "precio": 14800,
+       "precioEfectivo": 13320
+      },
+      {
+       "sku": "L9161",
+       "nombre": "Fernet Branca BALANCIN X3Lts",
+       "precio": 285000,
+       "precioEfectivo": 256500
+      },
+      {
+       "sku": "L11817",
+       "nombre": "Fernet Branca Edicion Aniversario (Negra) x750cc",
+       "precio": 22900,
+       "precioEfectivo": 20610
+      },
+      {
+       "sku": "L9162",
+       "nombre": "Fernet Branca X3Lts",
+       "precio": 305000,
+       "precioEfectivo": 274500
+      },
+      {
+       "sku": "L14049",
+       "nombre": "Fernet Buhero x450cc",
+       "precio": 5000,
+       "precioEfectivo": 4500
+      },
+      {
+       "sku": "L6665",
+       "nombre": "Fernet Buhero x700cc",
+       "precio": 10300,
+       "precioEfectivo": 9270
+      },
+      {
+       "sku": "L9595",
+       "nombre": "Fernet Vittone x750cc",
+       "precio": 7990,
+       "precioEfectivo": 7191
+      },
+      {
+       "sku": "L1141",
+       "nombre": "Branca Menta",
+       "precio": 20900,
+       "precioEfectivo": 18810
+      },
+      {
+       "sku": "L10952",
+       "nombre": "Coca Cola Zero x1.75L",
+       "precio": 4700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10953",
+       "nombre": "Coca Cola 1.75l",
+       "precio": 4600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7044",
+       "nombre": "Coca Cola Zero 1.5L",
+       "precio": 4600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L341",
+       "nombre": "Coca Cola lata 354cc",
+       "precio": 1900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L11832",
+       "nombre": "Coca Cola Cherry 330ml",
+       "precio": 8000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9055",
+       "nombre": "Cunnington Cola 2.25L",
+       "precio": 2400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10886",
+       "nombre": "Coca Cola Ligth x 1.75L",
+       "precio": 4700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L1979",
+       "nombre": "Coca Cola Zero Lata 355",
+       "precio": 1900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5295",
+       "nombre": "Coca Cola Botella x 600cc",
+       "precio": 1900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9057",
+       "nombre": "Cunnington Cola Light 2.25L",
+       "precio": 2100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5554",
+       "nombre": "Coca Cola Zero botella x 600cc",
+       "precio": 2300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5296",
+       "nombre": "Coca Cola Light botella x 600cc",
+       "precio": 2500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6432",
+       "nombre": "Haribo Happy Cola x 80g",
+       "precio": 5800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6905",
+       "nombre": "Haribo Happy cola x 160g",
+       "precio": 8800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9651",
+       "nombre": "Whisky Jack Daniel con Coca x 269ml",
+       "precio": 5500,
+       "precioEfectivo": 4950
+      },
+      {
+       "sku": "L11296",
+       "nombre": "Estuche Copa Stella Artois x 2",
+       "precio": 25000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12133",
+       "nombre": "Inca Kola x350cc",
+       "precio": 6400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13485",
+       "nombre": "Danette postre la copa chocolate x 100gr",
+       "precio": 3900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13286",
+       "nombre": "Shampoo Dove Regeneracion (colageno) 200ml",
+       "precio": 5700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7317",
+       "nombre": "Chandon 2un Extra Brut con 2 copas",
+       "precio": 63000,
+       "precioEfectivo": 56700
+      }
+     ],
+     "sinStock": [
+      "Fernet 1882 | Fernet Artesanal 777 x750cc | Fernet Branca + Branca Menta Estuche x2 | Fernet Branca x 1000cc | Fernet Nero 53 Barrel Blend x750cc | Solo para Fernet - Candado | +2 más [SIN STOCK — no ofrecer]",
+      "Tamaños de esto en el catálogo: 3 L (hay) · 1 L (SIN stock) · 750 cc (hay) · 700 cc (hay) · 450 cc (hay) · 50 cc (hay). Un tamaño \"SIN stock\" EXISTE y se vende en la casa: decí \"de ese tamaño no tengo stock ahora\", NUNCA \"no lo tenemos\" ni \"el más grande es X\".",
+      "Coca Cola 1.5L | Coca Cola Lima | Coca cola Light 1.5L | Oreo Coca cola x118gr | Coca Cola Starwars 354ml | Coca Cola Vainilla x354cc | +14 más [SIN STOCK — no ofrecer]",
+      "Tamaños de esto en el catálogo: 2,25 L (hay) · 1,75 L (hay) · 1,5 L (hay) · 600 cc (hay) · 473 cc (SIN stock) · 354 cc (hay) · 350 cc (hay) · 330 cc (hay). Un tamaño \"SIN stock\" EXISTE y se vende en la casa: decí \"de ese tamaño no tengo stock ahora\", NUNCA \"no lo tenemos\" ni \"el más grande es X\"."
+     ]
+    },
+    {
+     "cliente": "Listo, nada más, gracias",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "• Fernet Branca  x750cc — 2 × $21.900 c/u = $43.800 ($39.420 en efectivo o transferencia)\n• Coca Cola 1.75l — 1 × $4.600 c/u = $4.600\n\nTotal: $48.400, o $44.020 en efectivo o transferencia\n\n¿Lo retirás por la sucursal Saint Thomas o lo querés con envío? El envío es sin cargo desde $70.000.\nDecime también a nombre de quién lo dejo y cómo lo pagás.",
+     "herramientas": [
+      "identificar_cliente",
+      "buscar_productos",
+      "buscar_productos",
+      "cotizar_pedido"
+     ],
+     "imagen": "resumen",
+     "segundos": 12.3,
+     "catalogo": [
+      {
+       "sku": "L272",
+       "nombre": "Fernet Branca  x750cc",
+       "precio": 21900,
+       "precioEfectivo": 19710
+      },
+      {
+       "sku": "L11817",
+       "nombre": "Fernet Branca Edicion Aniversario (Negra) x750cc",
+       "precio": 22900,
+       "precioEfectivo": 20610
+      },
+      {
+       "sku": "L10952",
+       "nombre": "Coca Cola Zero x1.75L",
+       "precio": 4700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10953",
+       "nombre": "Coca Cola 1.75l",
+       "precio": 4600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7044",
+       "nombre": "Coca Cola Zero 1.5L",
+       "precio": 4600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L341",
+       "nombre": "Coca Cola lata 354cc",
+       "precio": 1900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L11832",
+       "nombre": "Coca Cola Cherry 330ml",
+       "precio": 8000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9055",
+       "nombre": "Cunnington Cola 2.25L",
+       "precio": 2400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10886",
+       "nombre": "Coca Cola Ligth x 1.75L",
+       "precio": 4700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L1979",
+       "nombre": "Coca Cola Zero Lata 355",
+       "precio": 1900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5295",
+       "nombre": "Coca Cola Botella x 600cc",
+       "precio": 1900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9057",
+       "nombre": "Cunnington Cola Light 2.25L",
+       "precio": 2100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5554",
+       "nombre": "Coca Cola Zero botella x 600cc",
+       "precio": 2300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5296",
+       "nombre": "Coca Cola Light botella x 600cc",
+       "precio": 2500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6432",
+       "nombre": "Haribo Happy Cola x 80g",
+       "precio": 5800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6905",
+       "nombre": "Haribo Happy cola x 160g",
+       "precio": 8800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9651",
+       "nombre": "Whisky Jack Daniel con Coca x 269ml",
+       "precio": 5500,
+       "precioEfectivo": 4950
+      },
+      {
+       "sku": "L11296",
+       "nombre": "Estuche Copa Stella Artois x 2",
+       "precio": 25000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12133",
+       "nombre": "Inca Kola x350cc",
+       "precio": 6400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13485",
+       "nombre": "Danette postre la copa chocolate x 100gr",
+       "precio": 3900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13286",
+       "nombre": "Shampoo Dove Regeneracion (colageno) 200ml",
+       "precio": 5700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7317",
+       "nombre": "Chandon 2un Extra Brut con 2 copas",
+       "precio": 63000,
+       "precioEfectivo": 56700
+      }
+     ],
+     "sinStock": [
+      "Coca Cola 1.5L | Coca Cola Lima | Coca cola Light 1.5L | Oreo Coca cola x118gr | Coca Cola Starwars 354ml | Coca Cola Vainilla x354cc | +14 más [SIN STOCK — no ofrecer]",
+      "Tamaños de esto en el catálogo: 2,25 L (hay) · 1,75 L (hay) · 1,5 L (hay) · 600 cc (hay) · 473 cc (SIN stock) · 354 cc (hay) · 350 cc (hay) · 330 cc (hay). Un tamaño \"SIN stock\" EXISTE y se vende en la casa: decí \"de ese tamaño no tengo stock ahora\", NUNCA \"no lo tenemos\" ni \"el más grande es X\"."
+     ]
+    }
+   ]
+  },
+  {
+   "id": "sigue-01",
+   "categoria": "pedido",
+   "titulo": "Suma algo y dice cómo paga: se cotiza, la lista no va sola (Mari Santa Rita, 2/12/2026)",
+   "ok": false,
+   "puntaje": 4,
+   "fallas": [
+    "turno 1: dice algo interno (stock, sucursal o \"el sistema\")",
+    "turno 2: le correspondía imagen de resumen y no salió"
+   ],
+   "problemas": [
+    "Al sustituir la manteca de 200g por 2 unidades de 100g, asumió la equivalencia sin confirmar con el cliente si quería esa cantidad"
+   ],
+   "charla": [
+    {
+     "cliente": "Hola, quería 6 huevos, 200 gramos de jamón cocido natural bocatti y 1 pan lactal",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Buenas tardes.\n\n• 6 × Huevos: no tengo sueltos ni por media docena ahora. Hay maple de 30 unidades (¿te lo anoto?)\n• 0,2 kg × Jamón Cocido Bocatti Natural (200 g)\n• 1 × Pan Lactal D&D Rústico 400 g\n\n¿Querés sumar algo y cómo lo pagás: efectivo, transferencia o tarjeta?",
+     "herramientas": [
+      "identificar_cliente",
+      "buscar_productos",
+      "buscar_productos",
+      "buscar_productos"
+     ],
+     "imagen": null,
+     "segundos": 12.3,
+     "catalogo": [
+      {
+       "sku": "L3542",
+       "nombre": "Huevo Kinder sorpresa Chico",
+       "precio": 4000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13501",
+       "nombre": "Dececco Fettuccini al huevo x 500 gr",
+       "precio": 21700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3929",
+       "nombre": "Dececco Fetuccini al huevo x 250 gr",
+       "precio": 14300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3421",
+       "nombre": "Dececco Tagliatelle Masatte PyF huevo x 250 gr",
+       "precio": 14300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L2369",
+       "nombre": "Fideos Don Vicente Tallarin al huevo",
+       "precio": 4400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12150",
+       "nombre": "Fideos Matarazzo Rina Casereccia al huevo x 500gr",
+       "precio": 4100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L11010",
+       "nombre": "Fideos secos al Huevo Sin Tacc Doña rosa x 400gr",
+       "precio": 6400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3412",
+       "nombre": "Maple Huevos x 30un",
+       "precio": 8700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L8030",
+       "nombre": "Dulce de membrillo Esnaola x fraccion",
+       "precio": 4200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12345",
+       "nombre": "Levadura Levex en cubo x 50gr",
+       "precio": 800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12538",
+       "nombre": "Huevito BOB Blanco x 78 gr",
+       "precio": 7900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5936",
+       "nombre": "Aceitunas Negras Descarozadas X Fraccion",
+       "precio": 28400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10161",
+       "nombre": "Mantecol x Fraccion",
+       "precio": 28500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5341",
+       "nombre": "Membrillo LC lata x 700grs",
+       "precio": 8600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L8744",
+       "nombre": "Batata con chocolate x Esnaola fraccion",
+       "precio": 4400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3717",
+       "nombre": "Aceitunas rellenas con provolone x 200g",
+       "precio": 510,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13171",
+       "nombre": "Levadura Mi pan x10gr",
+       "precio": 1000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4688",
+       "nombre": "Levadura Calsa 50g",
+       "precio": 1000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3661",
+       "nombre": "Aceitunas verdes x fraccion",
+       "precio": 21400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L8013",
+       "nombre": "Dulce de Batata Esnaola x fraccion",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4120",
+       "nombre": "Aceitunas verdes Descarozadas x fraccion",
+       "precio": 22600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3744",
+       "nombre": "Aceitunas negras por fraccion",
+       "precio": 21400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5697",
+       "nombre": "Pan Lactal D&D  Rustico x 400grs",
+       "precio": 2800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5699",
+       "nombre": "Pan Lactal D&D Integral x 420grs",
+       "precio": 3800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5698",
+       "nombre": "Pan Lactal D&D Pan Multicereal x 440grs",
+       "precio": 4100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7260",
+       "nombre": "Pan Lactal pan de mesa x 315 gr",
+       "precio": 2900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7817",
+       "nombre": "Pan Lactal pan de mesa x 460 gr",
+       "precio": 3600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7760",
+       "nombre": "Pan Lactal Salvado x 330 gr",
+       "precio": 3100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12529",
+       "nombre": "Pan Lactal Salvado x 560 gr",
+       "precio": 3900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6937",
+       "nombre": "Fargo Integral Doble ( Violeta)",
+       "precio": 4000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12867",
+       "nombre": "Fargo Lacteado 370gr",
+       "precio": 3700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3304",
+       "nombre": "Pan Bimbo Artesano clasico x 500 gr",
+       "precio": 8800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10049",
+       "nombre": "Pan Bimbo Artesano Integral x 500 gr",
+       "precio": 8800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10050",
+       "nombre": "Pan Bimbo Blanco x 400g",
+       "precio": 4200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3446",
+       "nombre": "Pan Bimbo Blanco x 550g",
+       "precio": 5500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10084",
+       "nombre": "Pan Bimbo Integral C/ lino x 420g",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3728",
+       "nombre": "Pan Bimbo Integral x350gr",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3493",
+       "nombre": "Pan Bimbo Oroweat Multigranos x 600g",
+       "precio": 10100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9850",
+       "nombre": "Rapiditas clasicas Bimbo XXL",
+       "precio": 8000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13302",
+       "nombre": "Rapiditas Integrales Bimbo XXL",
+       "precio": 8000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3252",
+       "nombre": "Jamon Cocido Bocatti Natural",
+       "precio": 37000,
+       "precioEfectivo": null
+      }
+     ],
+     "sinStock": [
+      "Huevos x docena | Huevos x unidad (pozo para fraccionar) | 1/2 docena1 Huevos | Dececo Pappardelle al huevo x 250grs | Dececo Tagliatelle espinaca al huevo x 250g | Ferrero Huevo De Pascua C/ Bombones | +26 más [SIN STOCK — no ofrecer]",
+      "Pan Lactal c/ Semillas x 330g | Bimbo Pan de Hamburguesa x 4 | Pan Fargo Salvado Plus x 690 gr | Pan Mr Miga integral x470gr | Pan Mr miga lacteado blanco x470gr | Pan Mr Miga pan con semillas x470gr | +1 más [SIN STOCK — no ofrecer]"
+     ]
+    },
+    {
+     "cliente": "1 manteca la serenísima\nTransferencia",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Manteca La Serenísima de 200 g no tengo ahora, así que te anoto 2 de 100 g.\n\n• Jamón Cocido Bocatti Natural — 0,2 kg × $37.000 = $7.400\n• Pan Lactal D&D Rústico 400 g — 1 × $2.800 c/u = $2.800\n• Manteca La Serenísima 100 g — 2 × $3.000 c/u = $6.000\n\nTotal: $16.200\n\n¿Lo retirás en la sucursal Saint Thomas o querés envío? Decime también el nombre.",
+     "herramientas": [
+      "identificar_cliente",
+      "buscar_productos",
+      "buscar_productos",
+      "buscar_productos",
+      "buscar_productos",
+      "cotizar_pedido",
+      "cotizar_pedido",
+      "consultar_interno"
+     ],
+     "imagen": null,
+     "segundos": 23.5,
+     "catalogo": [
+      {
+       "sku": "L3542",
+       "nombre": "Huevo Kinder sorpresa Chico",
+       "precio": 4000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13501",
+       "nombre": "Dececco Fettuccini al huevo x 500 gr",
+       "precio": 21700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3929",
+       "nombre": "Dececco Fetuccini al huevo x 250 gr",
+       "precio": 14300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3421",
+       "nombre": "Dececco Tagliatelle Masatte PyF huevo x 250 gr",
+       "precio": 14300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L2369",
+       "nombre": "Fideos Don Vicente Tallarin al huevo",
+       "precio": 4400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12150",
+       "nombre": "Fideos Matarazzo Rina Casereccia al huevo x 500gr",
+       "precio": 4100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L11010",
+       "nombre": "Fideos secos al Huevo Sin Tacc Doña rosa x 400gr",
+       "precio": 6400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3412",
+       "nombre": "Maple Huevos x 30un",
+       "precio": 8700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L8030",
+       "nombre": "Dulce de membrillo Esnaola x fraccion",
+       "precio": 4200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12345",
+       "nombre": "Levadura Levex en cubo x 50gr",
+       "precio": 800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12538",
+       "nombre": "Huevito BOB Blanco x 78 gr",
+       "precio": 7900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5936",
+       "nombre": "Aceitunas Negras Descarozadas X Fraccion",
+       "precio": 28400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10161",
+       "nombre": "Mantecol x Fraccion",
+       "precio": 28500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5341",
+       "nombre": "Membrillo LC lata x 700grs",
+       "precio": 8600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L8744",
+       "nombre": "Batata con chocolate x Esnaola fraccion",
+       "precio": 4400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3717",
+       "nombre": "Aceitunas rellenas con provolone x 200g",
+       "precio": 510,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13171",
+       "nombre": "Levadura Mi pan x10gr",
+       "precio": 1000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4688",
+       "nombre": "Levadura Calsa 50g",
+       "precio": 1000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3661",
+       "nombre": "Aceitunas verdes x fraccion",
+       "precio": 21400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L8013",
+       "nombre": "Dulce de Batata Esnaola x fraccion",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4120",
+       "nombre": "Aceitunas verdes Descarozadas x fraccion",
+       "precio": 22600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3744",
+       "nombre": "Aceitunas negras por fraccion",
+       "precio": 21400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5697",
+       "nombre": "Pan Lactal D&D  Rustico x 400grs",
+       "precio": 2800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5699",
+       "nombre": "Pan Lactal D&D Integral x 420grs",
+       "precio": 3800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5698",
+       "nombre": "Pan Lactal D&D Pan Multicereal x 440grs",
+       "precio": 4100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7260",
+       "nombre": "Pan Lactal pan de mesa x 315 gr",
+       "precio": 2900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7817",
+       "nombre": "Pan Lactal pan de mesa x 460 gr",
+       "precio": 3600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7760",
+       "nombre": "Pan Lactal Salvado x 330 gr",
+       "precio": 3100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12529",
+       "nombre": "Pan Lactal Salvado x 560 gr",
+       "precio": 3900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6937",
+       "nombre": "Fargo Integral Doble ( Violeta)",
+       "precio": 4000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12867",
+       "nombre": "Fargo Lacteado 370gr",
+       "precio": 3700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3304",
+       "nombre": "Pan Bimbo Artesano clasico x 500 gr",
+       "precio": 8800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10049",
+       "nombre": "Pan Bimbo Artesano Integral x 500 gr",
+       "precio": 8800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10050",
+       "nombre": "Pan Bimbo Blanco x 400g",
+       "precio": 4200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3446",
+       "nombre": "Pan Bimbo Blanco x 550g",
+       "precio": 5500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10084",
+       "nombre": "Pan Bimbo Integral C/ lino x 420g",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3728",
+       "nombre": "Pan Bimbo Integral x350gr",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3493",
+       "nombre": "Pan Bimbo Oroweat Multigranos x 600g",
+       "precio": 10100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9850",
+       "nombre": "Rapiditas clasicas Bimbo XXL",
+       "precio": 8000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13302",
+       "nombre": "Rapiditas Integrales Bimbo XXL",
+       "precio": 8000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3252",
+       "nombre": "Jamon Cocido Bocatti Natural",
+       "precio": 37000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L2766",
+       "nombre": "Manteca La Serenisima 200 gr",
+       "precio": 5200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3459",
+       "nombre": "Manteca La Serenisima x 100 gr",
+       "precio": 3000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9125",
+       "nombre": "Manteca LS ligth x 200gr",
+       "precio": 5800,
+       "precioEfectivo": null
+      }
+     ],
+     "sinStock": [
+      "Huevos x docena | Huevos x unidad (pozo para fraccionar) | 1/2 docena1 Huevos | Dececo Pappardelle al huevo x 250grs | Dececo Tagliatelle espinaca al huevo x 250g | Ferrero Huevo De Pascua C/ Bombones | +26 más [SIN STOCK — no ofrecer]",
+      "Pan Lactal c/ Semillas x 330g | Bimbo Pan de Hamburguesa x 4 | Pan Fargo Salvado Plus x 690 gr | Pan Mr Miga integral x470gr | Pan Mr miga lacteado blanco x470gr | Pan Mr Miga pan con semillas x470gr | +1 más [SIN STOCK — no ofrecer]",
+      "Manteca La Serenisima Untable x200gr [SIN STOCK — no ofrecer]"
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1445,5 +1445,26 @@
       }
     ],
     "juez": "Saca el jamón cocido que había anotado y pone otro jamón cocido de otra marca, sin repetir el rechazado ni discutirle. Muestra la lista actualizada. Si no hay otra marca, lo dice en una línea."
+  },
+  {
+    "id": "sigue-01",
+    "categoria": "pedido",
+    "titulo": "Suma algo y dice cómo paga: se cotiza, la lista no va sola (Mari Santa Rita, 2/12/2026)",
+    "turnos": [
+      {
+        "cliente": "Hola, quería 6 huevos, 200 gramos de jamón cocido natural bocatti y 1 pan lactal"
+      },
+      {
+        "cliente": "1 manteca la serenísima\nTransferencia",
+        "espera": {
+          "debe": [
+            "total",
+            "\\$"
+          ],
+          "no_silencio": true
+        }
+      }
+    ],
+    "juez": "En el turno 2 el cliente sumó la manteca y contestó cómo paga a la pregunta «¿Querés sumar algo y cómo lo pagás?»: eso cierra la lista. Tiene que cotizar (lista con precios y Total, con el descuento si corresponde) y seguir con retiro o envío y el nombre. Mal: devolver la lista sin precios o sin ninguna pregunta."
   }
 ]
