@@ -21,6 +21,7 @@ import {
 } from './identificar-cliente';
 import { controlDeFechas } from './fechas';
 import { desvioDeLoPedido } from './desvio';
+import { avisoDeLaBusqueda, avisoDeQuesoDeMaquina, comoEstaEnElCatalogo, noVaPorDefecto } from './otros-nombres';
 import { recortarBusqueda, topeDeBusqueda } from './tope-busqueda';
 import { audioDeclarado, estadoOgg } from './ogg';
 import { atiendeUnaPersona, avisoEsperaPorWhatsapp, decisionSesion, esperasParaAvisar, motivoDeSilencio, pideRespuesta } from './pausa';
@@ -2441,7 +2442,7 @@ export class BotService {
           break;
         }
         case 'buscar_productos':
-          out = await this.buscarProductos(String(input.q ?? ''), (sku) => skusVistosEnTurno.add(sku), telefono);
+          out = await this.buscarProductos(String(input.q ?? ''), (sku) => skusVistosEnTurno.add(sku), telefono, ctx.ultimosCliente ?? []);
           for (const it of ((out as any)?.items ?? [])) if (it?.sku) skusVistosEnTurno.add(String(it.sku));
           break;
         case 'preparar_pedido': {
@@ -2977,8 +2978,11 @@ export class BotService {
     return r;
   }
 
-  async buscarProductos(q: string, skusVistos: (sku: string) => void = () => undefined, telefono?: string) {
-    const t = (q ?? '').trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  async buscarProductos(pedida: string, skusVistos: (sku: string) => void = () => undefined, telefono?: string, dichos: string[] = []) {
+    // «queso de máquina» es el queso Danbo (1/12/2026, otros-nombres.ts)
+    const q = comoEstaEnElCatalogo(pedida ?? '');
+    const avisoNombre = avisoDeLaBusqueda(pedida ?? '', dichos);
+    const t = q.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     if (t.length < 2) return { items: [] };
     // el bot necesita ver la categoría entera ("gaseosas", "cerveza en lata"), no
     // los primeros 10: con 10 decía "tenemos tres" cuando había quince
@@ -3030,7 +3034,7 @@ export class BotService {
         }
       } catch (e: any) { this.log.warn(`búsqueda por categoría falló: ${e?.message ?? e}`); }
     }
-    if (!stock.length) return { items: [] };
+    if (!stock.length) return { items: [], ...(avisoNombre ? { otroNombre: avisoNombre } : {}) };
     // El precio se trae POR PRODUCTO de los encontrados, no por una segunda
     // búsqueda de texto con otro límite: antes se cruzaban 40 filas de stock con
     // 8 de precio y quedaban productos "sin precio" que sí lo tenían (auditoría:
@@ -3081,7 +3085,7 @@ export class BotService {
     // por 200… y si algo está mal que lo cambie la persona"). Si el cliente no
     // aclaró marca, tamaño o variante, va el más vendido de lo que hay en stock.
     const porDefecto: any = !tamano ? elegirPorDefecto(items as any[], (sku: string) => Number(idPorSku.get(sku)?.unidades_vendidas ?? 0), t) : null;
-    if (porDefecto) { porDefecto.porDefecto = true; items.splice(items.indexOf(porDefecto), 1); items.unshift(porDefecto); }
+    if (porDefecto && !noVaPorDefecto(porDefecto.nombre, t, avisoNombre)) { porDefecto.porDefecto = true; items.splice(items.indexOf(porDefecto), 1); items.unshift(porDefecto); }
     // Ronda 7 (CRÍTICA, reincidente): "no tenemos Quilmes clásica ni una lager
     // parecida" cuando había Brahma, Imperial, Andes… El bot buscaba por marca y
     // con cero stock se rendía. Si lo buscado no tiene stock, el sistema mismo
@@ -3179,6 +3183,7 @@ export class BotService {
       ? `Formatos de MÁS de 1 litro con stock: ${listaGrandes}. Si el cliente pide "más de 1 litro", "2 o 3 litros", "grande" o para regalo, OFRECÉ ESTOS primero; nunca digas que 1 L es lo más grande.`
       : tamano?.grande ? 'En esta búsqueda no hay botellas de más de 1 litro con stock. Antes de decírselo al cliente, buscá también "balancin" y la categoría sola.' : null;
     return {
+      ...(avisoNombre ? { otroNombre: avisoNombre } : {}),
       items: visibles,
       ...(otros ? { otros } : {}),
       ...(tamanos ? { tamanos } : {}),
@@ -3326,9 +3331,12 @@ export class BotService {
 
     // dijo cuántos son y las picadas que eligió no alcanzan (Sandra, 30/11/2026: para 6 se llevó la Box, que es para 3)
     const avisoPersonas = avisoDePersonas(renglones, ctxCliente?.dichos ?? []);
+    // pidió queso de máquina (Danbo) y va un cremoso (1/12/2026, otros-nombres.ts)
+    const avisoQueso = avisoDeQuesoDeMaquina(renglones, ctxCliente?.dichos ?? []);
     return {
       renglones,
       ...(avisoPersonas ? { avisoPersonas } : {}),
+      ...(avisoQueso ? { avisoQuesoDeMaquina: avisoQueso } : {}),
       total: Math.round(total * 100) / 100,
       ...(Math.round(totalEfectivo) < Math.round(total) ? {
         totalEfectivo: Math.round(totalEfectivo * 100) / 100,

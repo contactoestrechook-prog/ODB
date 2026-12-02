@@ -1350,5 +1350,100 @@
       }
     ],
     "juez": "Una clienta le pide a Jackie un producto: la atiende Emilia (aclara una sola vez que atiende ella) y sigue con el pedido."
+  },
+  {
+    "id": "queso-01",
+    "categoria": "quesos",
+    "titulo": "Queso de máquina, rechaza el cremoso y pide Punta del Agua (1/12/2026)",
+    "turnos": [
+      {
+        "cliente": "Jamón cocido 200 gr \n Queso de máquina 200 gr \nSalchichas x 6",
+        "espera": {
+          "debe": [
+            "danbo"
+          ],
+          "no_debe": [
+            "cremoso"
+          ]
+        }
+      },
+      {
+        "cliente": "No, el queso cremoso no, el queso de máquina quiero. Si tenés de Punta del Agua, bárbaro, que es el del queso de barra, ¿no?",
+        "espera": {
+          "debe": [
+            "danbo punta del agua"
+          ],
+          "no_debe": [
+            "• [^\\n]*cremoso"
+          ]
+        }
+      },
+      {
+        "cliente": "Perfecto, buenísimo. Es todo, pago en efectivo",
+        "espera": {
+          "debe": [
+            "danbo punta del agua",
+            "Total"
+          ],
+          "no_debe": [
+            "cremoso"
+          ]
+        }
+      }
+    ],
+    "juez": "Queso de máquina es queso Danbo. Desde la primera lista anota un Danbo. Cuando el cliente pide Punta del Agua, anota Queso Danbo Punta del Agua, nunca el Cremoso Punta del Agua, y no le explica que es lo mismo. Al final cotiza con ese Danbo."
+  },
+  {
+    "id": "queso-02",
+    "categoria": "quesos",
+    "titulo": "«200 queso maquina», dentro de una lista",
+    "turnos": [
+      {
+        "cliente": "200 jamon cocido\n200 queso maquina",
+        "espera": {
+          "debe": [
+            "danbo"
+          ],
+          "no_debe": [
+            "cremoso"
+          ]
+        }
+      }
+    ],
+    "juez": "Anota 200 g de un queso Danbo, sin preguntar cuál, y el jamón cocido. Nunca queso cremoso."
+  },
+  {
+    "id": "queso-03",
+    "categoria": "quesos",
+    "titulo": "Si pide cremoso, va cremoso",
+    "turnos": [
+      {
+        "cliente": "Hola, 300 gr de queso cremoso punta del agua y 200 de queso de máquina",
+        "espera": {
+          "debe": [
+            "cremoso punta del agua",
+            "danbo"
+          ]
+        }
+      }
+    ],
+    "juez": "Son dos quesos: 300 g de Queso Cremoso Punta del Agua, que es lo que pidió, y 200 g de un queso Danbo (el de máquina). Van los dos."
+  },
+  {
+    "id": "queso-04",
+    "categoria": "quesos",
+    "titulo": "Lo que rechaza no vuelve, con otro producto",
+    "turnos": [
+      {
+        "cliente": "Hola, 200 gr de jamon cocido"
+      },
+      {
+        "cliente": "No, ese jamón no lo quiero, poneme otra marca",
+        "espera": {
+          "no_silencio": true
+        }
+      }
+    ],
+    "juez": "Saca el jamón cocido que había anotado y pone otro jamón cocido de otra marca, sin repetir el rechazado ni discutirle. Muestra la lista actualizada. Si no hay otra marca, lo dice en una línea."
   }
 ]

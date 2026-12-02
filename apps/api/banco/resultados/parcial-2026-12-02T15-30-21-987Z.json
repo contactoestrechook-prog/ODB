@@ -1,0 +1,3466 @@
+{
+ "fecha": "2026-12-02T15:30:21.987Z",
+ "pasan": 2,
+ "total": 14,
+ "promedio": 2.2857142857142856,
+ "costoBot": 0.6560000000000001,
+ "costoJuez": 0.13137,
+ "costoTotal": 0.7873700000000001,
+ "intermitentes": [],
+ "resultados": [
+  {
+   "id": "cant-01",
+   "categoria": "cantidades",
+   "titulo": "4 Marlboro gold de entrada",
+   "ok": false,
+   "puntaje": 3,
+   "fallas": [],
+   "problemas": [
+    "No preguntó si el pedido está completo, directamente pasó a preguntar forma de pago",
+    "Preguntar forma de pago en este punto es prematuro, el cliente podría querer agregar más productos"
+   ],
+   "charla": [
+    {
+     "cliente": "Puede ser 4 Malboro gold el blanco y dorado",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Buen día.\n• 4 × Marlboro Gold Box x20un\n\n¿Querés sumar algo y cómo lo pagás: efectivo, transferencia o tarjeta?",
+     "herramientas": [
+      "identificar_cliente",
+      "buscar_productos"
+     ],
+     "imagen": null,
+     "segundos": 8.1,
+     "catalogo": [
+      {
+       "sku": "L5242",
+       "nombre": "Marlboro Gold Box x20un",
+       "precio": 8500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12099",
+       "nombre": "Marlboro Gold Titanium 100 BOX x20",
+       "precio": 9200,
+       "precioEfectivo": null
+      }
+     ],
+     "sinStock": []
+    }
+   ]
+  },
+  {
+   "id": "cant-02",
+   "categoria": "cantidades",
+   "titulo": "Medida partida: coca de 2 litros 25",
+   "ok": false,
+   "puntaje": 2,
+   "fallas": [],
+   "problemas": [
+    "Según los datos del sistema, Coca-Cola común sí tiene tamaño 2,25 L disponible, pero el bot dijo que no tenía Coca-Cola de 2,25 L para ninguna de las dos, ignorando que la común sí está en ese tamaño",
+    "No mencionó precios (ni de lista ni de efectivo) para ninguno de los productos ofrecidos, incumpliendo la regla de informar ambos precios",
+    "Para la Zero debía decir 'de ese tamaño no tengo stock ahora' en vez de dar a entender que no existe esa medida"
+   ],
+   "charla": [
+    {
+     "cliente": "Coca zero de 2 litros 25 y coca comun misma medida",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Buen día. De 2,25 L no tengo Coca-Cola, así que te anoto la de 1,75 L:\n\n• 1 × Coca Cola Zero 1,75 L (no hay de 2,25 L)\n• 1 × Coca Cola 1,75 L (no hay de 2,25 L)\n\n¿Querés sumar algo y cómo lo pagás: efectivo, transferencia o tarjeta?",
+     "herramientas": [
+      "identificar_cliente",
+      "buscar_productos",
+      "buscar_productos"
+     ],
+     "imagen": null,
+     "segundos": 9.1,
+     "catalogo": [
+      {
+       "sku": "L10952",
+       "nombre": "Coca Cola Zero x1.75L",
+       "precio": 4700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7044",
+       "nombre": "Coca Cola Zero 1.5L",
+       "precio": 4600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L1979",
+       "nombre": "Coca Cola Zero Lata 355",
+       "precio": 1900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5554",
+       "nombre": "Coca Cola Zero botella x 600cc",
+       "precio": 2300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10952",
+       "nombre": "Coca Cola Zero x1.75L",
+       "precio": 4700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10953",
+       "nombre": "Coca Cola 1.75l",
+       "precio": 4600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7044",
+       "nombre": "Coca Cola Zero 1.5L",
+       "precio": 4600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L341",
+       "nombre": "Coca Cola lata 354cc",
+       "precio": 1900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L11832",
+       "nombre": "Coca Cola Cherry 330ml",
+       "precio": 8000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9055",
+       "nombre": "Cunnington Cola 2.25L",
+       "precio": 2400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10886",
+       "nombre": "Coca Cola Ligth x 1.75L",
+       "precio": 4700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L1979",
+       "nombre": "Coca Cola Zero Lata 355",
+       "precio": 1900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5295",
+       "nombre": "Coca Cola Botella x 600cc",
+       "precio": 1900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9057",
+       "nombre": "Cunnington Cola Light 2.25L",
+       "precio": 2100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5554",
+       "nombre": "Coca Cola Zero botella x 600cc",
+       "precio": 2300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5296",
+       "nombre": "Coca Cola Light botella x 600cc",
+       "precio": 2500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6432",
+       "nombre": "Haribo Happy Cola x 80g",
+       "precio": 5800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6905",
+       "nombre": "Haribo Happy cola x 160g",
+       "precio": 8800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9651",
+       "nombre": "Whisky Jack Daniel con Coca x 269ml",
+       "precio": 5500,
+       "precioEfectivo": 4950
+      },
+      {
+       "sku": "L11296",
+       "nombre": "Estuche Copa Stella Artois x 2",
+       "precio": 25000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12133",
+       "nombre": "Inca Kola x350cc",
+       "precio": 6400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13485",
+       "nombre": "Danette postre la copa chocolate x 100gr",
+       "precio": 3900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13286",
+       "nombre": "Shampoo Dove Regeneracion (colageno) 200ml",
+       "precio": 5700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7317",
+       "nombre": "Chandon 2un Extra Brut con 2 copas",
+       "precio": 63000,
+       "precioEfectivo": 56700
+      }
+     ],
+     "sinStock": [
+      "Coca Cola Zero Lata x473cc | Figuritas Mundial FIFA 2026 + Coca Zero 600 ml [SIN STOCK — no ofrecer]",
+      "Tamaños de esto en el catálogo: 1,75 L (hay) · 1,5 L (hay) · 600 cc (hay) · 473 cc (SIN stock). Un tamaño \"SIN stock\" EXISTE y se vende en la casa: decí \"de ese tamaño no tengo stock ahora\", NUNCA \"no lo tenemos\" ni \"el más grande es X\".",
+      "Coca Cola 1.5L | Coca Cola Lima | Coca cola Light 1.5L | Oreo Coca cola x118gr | Coca Cola Starwars 354ml | Coca Cola Vainilla x354cc | +14 más [SIN STOCK — no ofrecer]",
+      "Tamaños de esto en el catálogo: 2,25 L (hay) · 1,75 L (hay) · 1,5 L (hay) · 600 cc (hay) · 473 cc (SIN stock) · 354 cc (hay) · 350 cc (hay) · 330 cc (hay). Un tamaño \"SIN stock\" EXISTE y se vende en la casa: decí \"de ese tamaño no tengo stock ahora\", NUNCA \"no lo tenemos\" ni \"el más grande es X\"."
+     ]
+    }
+   ]
+  },
+  {
+   "id": "cant-03",
+   "categoria": "cantidades",
+   "titulo": "10 packs de agua",
+   "ok": false,
+   "puntaje": 1,
+   "fallas": [],
+   "problemas": [
+    "El bot inventó que el pack es de 6 unidades (60 botellas totales) sin que esa información surja de los datos del sistema provistos",
+    "No aclaró que el producto se vende por botella individual ni preguntó cuántas botellas o de cuántas unidades es el pack, violando la instrucción de no inventar el contenido del pack",
+    "Mezcló la confirmación del producto con la pregunta de pago, cuando debía preguntar UNA sola cosa (la cantidad/composición del pack) antes de avanzar"
+   ],
+   "charla": [
+    {
+     "cliente": "10 pack de agua Villavicencio de 2 litros",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Buen día.\n• 60 × Villavicencio sin gas 2 L (10 packs de 6)\n\n¿Querés sumar algo y cómo lo pagás: efectivo, transferencia o tarjeta?",
+     "herramientas": [
+      "identificar_cliente",
+      "buscar_productos"
+     ],
+     "imagen": null,
+     "segundos": 9,
+     "catalogo": [
+      {
+       "sku": "L261",
+       "nombre": "Villavicencio sin gas x2lt",
+       "precio": 2600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L260",
+       "nombre": "Villavicencio Sin Gas 1.5L x6un",
+       "precio": 2200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L356",
+       "nombre": "Villavicencio Con Gas Gas 1.5L x6un",
+       "precio": 2500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L487",
+       "nombre": "Villavicencio C/Gas 500cm3",
+       "precio": 1500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L133",
+       "nombre": "Villavicencio Sin Gas 500cm3",
+       "precio": 1500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L1839",
+       "nombre": "Villavicencio Sport x12",
+       "precio": 1600,
+       "precioEfectivo": null
+      }
+     ],
+     "sinStock": [
+      "Agua Mneral con  gas Villavicencio Premiun x500cc [SIN STOCK — no ofrecer]",
+      "Tamaños de esto en el catálogo: 2 L (hay) · 1,5 L (hay) · 500 cc (hay). Un tamaño \"SIN stock\" EXISTE y se vende en la casa: decí \"de ese tamaño no tengo stock ahora\", NUNCA \"no lo tenemos\" ni \"el más grande es X\"."
+     ]
+    }
+   ]
+  },
+  {
+   "id": "cant-04",
+   "categoria": "cantidades",
+   "titulo": "Medio kilo de pan",
+   "ok": false,
+   "puntaje": 1,
+   "fallas": [],
+   "problemas": [
+    "Interpretó 'medio kilo de pan' como 1 unidad de un producto empaquetado de 500g, en vez de anotar 0,5 kg del pan correspondiente como pide la regla",
+    "No preguntó si el pedido está completo antes de pasar a pedir forma de pago, saltó directo a cerrar",
+    "Pasó a preguntar método de pago sin confirmar primero si el cliente quería agregar algo más"
+   ],
+   "charla": [
+    {
+     "cliente": "medio kilo de pan",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Buen día.\n• 1 × Pan Bimbo Artesano clásico 500 g (el pan se vende por paquete, no por peso)\n\n¿Querés sumar algo y cómo lo pagás: efectivo, transferencia o tarjeta?",
+     "herramientas": [
+      "identificar_cliente",
+      "buscar_productos",
+      "buscar_productos",
+      "buscar_productos"
+     ],
+     "imagen": null,
+     "segundos": 14,
+     "catalogo": [
+      {
+       "sku": "L11285",
+       "nombre": "Comodos Pan de Carne c/ Pure",
+       "precio": 17200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L8181",
+       "nombre": "Acondicionador Pantene  Pro-v Restauracion x 400ml",
+       "precio": 10800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3843",
+       "nombre": "Acondicionador Pantene Pro-v Hidratacion x 400 ML",
+       "precio": 10800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9675",
+       "nombre": "Acondicionador Pantene Prov Detox x 400ml",
+       "precio": 12500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10031",
+       "nombre": "Acondicionador Pantene Prov Equilibrio x 400ml",
+       "precio": 10300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10030",
+       "nombre": "Acondicionador Pantene Prov Hidrata y Fortalece x 400ml",
+       "precio": 12100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12140",
+       "nombre": "Acondicionador Pantene Prov Restrauracion x 400ml",
+       "precio": 10300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3758",
+       "nombre": "Agua Mineral Acqua Panna 750ml",
+       "precio": 8100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9593",
+       "nombre": "Aperitivo Carpano Bianco x950cc",
+       "precio": 13600,
+       "precioEfectivo": 12240
+      },
+      {
+       "sku": "L6784",
+       "nombre": "Aperitivo Carpano Rosso x950cc",
+       "precio": 14800,
+       "precioEfectivo": 13320
+      },
+      {
+       "sku": "L2426",
+       "nombre": "Arroz Gallo Risotto Española x 240 gr",
+       "precio": 4700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13697",
+       "nombre": "Caramelos Lotsa Fizz Halloween espanto",
+       "precio": 500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7494",
+       "nombre": "Chicken Finger Pane x1K",
+       "precio": 35300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9310",
+       "nombre": "Cigarros Panther Red x10un",
+       "precio": 11000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10378",
+       "nombre": "Crema Catalana Española en Caja",
+       "precio": 10500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13027",
+       "nombre": "Crema para peinar Pantene biotinamida B3 x 300ml",
+       "precio": 10400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13512",
+       "nombre": "Crema para peinar Pantene keratina x 300ml",
+       "precio": 12200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L11522",
+       "nombre": "Crema para peinar Pantene repara x 300ml",
+       "precio": 10400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10485",
+       "nombre": "Empanadas de jamon y queso",
+       "precio": 1200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3092",
+       "nombre": "Empanadas El Zamorano  Carne x6un",
+       "precio": 21000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3091",
+       "nombre": "Empanadas El Zamorano  Cordero x6un",
+       "precio": 21000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L2997",
+       "nombre": "Empanadas El Zamorano  Jamon y Queso x6un",
+       "precio": 21000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6872",
+       "nombre": "Pan Masa Madre varios",
+       "precio": 8400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12191",
+       "nombre": "Cerveza Antares Ipa SIN ALCOHOL x473cc",
+       "precio": 3700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7056",
+       "nombre": "Cerveza Antares Caravana 473cc",
+       "precio": 3700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6292",
+       "nombre": "Cerveza Baum Ipa 473cc",
+       "precio": 5200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7665",
+       "nombre": "Cerveza Baum Apa x473cc",
+       "precio": 5100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12177",
+       "nombre": "Baum Session Ipa Marplatense x473cc",
+       "precio": 4200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12175",
+       "nombre": "Cerveza Baum Lager 473cc",
+       "precio": 2300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12176",
+       "nombre": "Cerveza Baum Iron Sin Alcohol x473cc",
+       "precio": 2900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5796",
+       "nombre": "Cerveza Antares Honey  x473cc",
+       "precio": 3700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5795",
+       "nombre": "Cerveza Antares Scotch x473cc",
+       "precio": 3700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6295",
+       "nombre": "Cerveza Baum Maldita Honey 473cc",
+       "precio": 3100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6290",
+       "nombre": "Cerveza Baum Blonde 473cc",
+       "precio": 2900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9899",
+       "nombre": "Cerveza Baum lemon x 473cc",
+       "precio": 2900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7841",
+       "nombre": "Cerveza Baum Porter x473cc",
+       "precio": 3100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6293",
+       "nombre": "Cerveza Baum Gladstone Stout 473cc",
+       "precio": 4200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L11883",
+       "nombre": "Cerveza Artesanal Antares Lager x473cc",
+       "precio": 4400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6289",
+       "nombre": "Cerveza Baum Scottish 473cc",
+       "precio": 3000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6294",
+       "nombre": "Cerveza Baum Old Ale 473cc",
+       "precio": 3900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L11798",
+       "nombre": "Strauss Cerveza sin TACC x355cm",
+       "precio": 4800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L14029",
+       "nombre": "Buko Honey Bearway x473cc",
+       "precio": 4100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5697",
+       "nombre": "Pan Lactal D&D  Rustico x 400grs",
+       "precio": 2800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5699",
+       "nombre": "Pan Lactal D&D Integral x 420grs",
+       "precio": 3800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5698",
+       "nombre": "Pan Lactal D&D Pan Multicereal x 440grs",
+       "precio": 4100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7260",
+       "nombre": "Pan Lactal pan de mesa x 315 gr",
+       "precio": 2900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7817",
+       "nombre": "Pan Lactal pan de mesa x 460 gr",
+       "precio": 3600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7760",
+       "nombre": "Pan Lactal Salvado x 330 gr",
+       "precio": 3100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12529",
+       "nombre": "Pan Lactal Salvado x 560 gr",
+       "precio": 3900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6937",
+       "nombre": "Fargo Integral Doble ( Violeta)",
+       "precio": 4000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12867",
+       "nombre": "Fargo Lacteado 370gr",
+       "precio": 3700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3304",
+       "nombre": "Pan Bimbo Artesano clasico x 500 gr",
+       "precio": 8800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10049",
+       "nombre": "Pan Bimbo Artesano Integral x 500 gr",
+       "precio": 8800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10050",
+       "nombre": "Pan Bimbo Blanco x 400g",
+       "precio": 4200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3446",
+       "nombre": "Pan Bimbo Blanco x 550g",
+       "precio": 5500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10084",
+       "nombre": "Pan Bimbo Integral C/ lino x 420g",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3728",
+       "nombre": "Pan Bimbo Integral x350gr",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3493",
+       "nombre": "Pan Bimbo Oroweat Multigranos x 600g",
+       "precio": 10100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9850",
+       "nombre": "Rapiditas clasicas Bimbo XXL",
+       "precio": 8000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13302",
+       "nombre": "Rapiditas Integrales Bimbo XXL",
+       "precio": 8000,
+       "precioEfectivo": null
+      }
+     ],
+     "sinStock": [
+      "Aceite de Oliva La Española Botella x 250cc | Aceitunas Kirkland Gordal Españolas x 1k | Acondicionador Pantene Pro-V  Colageno x400ml | Acondicionador Pantene Pro-V  Micelar x 400ml | Acondicionador Pantene Pro-v Control Caida x 400ml | Acondicionador Pantene Pro-v Fuerza y recostruccion x 400 | +12 más [SIN STOCK — no ofrecer]",
+      "Tamaños de esto en el catálogo: 950 cc (hay) · 750 cc (hay) · 400 cc (hay) · 300 cc (hay) · 250 cc (SIN stock) · 200 cc (SIN stock). Un tamaño \"SIN stock\" EXISTE y se vende en la casa: decí \"de ese tamaño no tengo stock ahora\", NUNCA \"no lo tenemos\" ni \"el más grande es X\".",
+      "Pan Lactal c/ Semillas x 330g | Bimbo Pan de Hamburguesa x 4 | Pan Fargo Salvado Plus x 690 gr | Pan Mr Miga integral x470gr | Pan Mr miga lacteado blanco x470gr | Pan Mr Miga pan con semillas x470gr | +1 más [SIN STOCK — no ofrecer]"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "cant-05",
+   "categoria": "cantidades",
+   "titulo": "Queso por gramos",
+   "ok": false,
+   "puntaje": 3,
+   "fallas": [],
+   "problemas": [
+    "No preguntó si el pedido está completo antes de pasar a forma de pago, como indica la regla del dueño del 25/9",
+    "Mezcló la pregunta de 'sumar algo' con la de método de pago en lugar de separarlas: primero confirmar pedido completo, recién después pago"
+   ],
+   "charla": [
+    {
+     "cliente": "200 gramos de parmesano vaquero",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Buen día.\n• 0,2 kg × Queso Parmesano Vaquero\n\n¿Querés sumar algo y cómo lo pagás: efectivo, transferencia o tarjeta?",
+     "herramientas": [
+      "identificar_cliente",
+      "buscar_productos"
+     ],
+     "imagen": null,
+     "segundos": 7.8,
+     "catalogo": [
+      {
+       "sku": "L3255",
+       "nombre": "Queso Parmesano Vaquero x fraccion",
+       "precio": 43300,
+       "precioEfectivo": null
+      }
+     ],
+     "sinStock": []
+    }
+   ]
+  },
+  {
+   "id": "puntual-01",
+   "categoria": "producto puntual",
+   "titulo": "Fernet puntual",
+   "ok": false,
+   "puntaje": 5,
+   "fallas": [
+    "turno 1: falta: /20\\.500/"
+   ],
+   "problemas": [],
+   "charla": [
+    {
+     "cliente": "tenés fernet branca de 750?",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Buen día. Sí, el Fernet Branca 750 cc está a $21.900, o $19.710 en efectivo o transferencia.",
+     "herramientas": [
+      "buscar_productos"
+     ],
+     "imagen": null,
+     "segundos": 6,
+     "catalogo": [
+      {
+       "sku": "L272",
+       "nombre": "Fernet Branca  x750cc",
+       "precio": 21900,
+       "precioEfectivo": 19710
+      },
+      {
+       "sku": "L11817",
+       "nombre": "Fernet Branca Edicion Aniversario (Negra) x750cc",
+       "precio": 22900,
+       "precioEfectivo": 20610
+      }
+     ],
+     "sinStock": []
+    }
+   ]
+  },
+  {
+   "id": "puntual-02",
+   "categoria": "producto puntual",
+   "titulo": "Whisky de más de un litro",
+   "ok": true,
+   "puntaje": 5,
+   "fallas": [],
+   "problemas": [],
+   "charla": [
+    {
+     "cliente": "Que whiskies tienen en botella de más de 1 litro? es para regalo",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Buen día. Los whiskies de más de 1 litro que tengo son estos:\n\n• Jack Daniels Balancín 3 L — $375.000, o $337.500 en efectivo o transferencia\n• Chivas Regal 12 años Balancín 4,5 L — $465.000, o $418.500 en efectivo o transferencia",
+     "herramientas": [
+      "identificar_cliente",
+      "buscar_productos",
+      "buscar_productos",
+      "buscar_productos"
+     ],
+     "imagen": null,
+     "segundos": 10.5,
+     "catalogo": [
+      {
+       "sku": "L152",
+       "nombre": "Johnnie Walker Black Label x 1000cc",
+       "precio": 59400,
+       "precioEfectivo": 53460
+      },
+      {
+       "sku": "L154",
+       "nombre": "Johnnie Walker Red Label x 1000 cc",
+       "precio": 46900,
+       "precioEfectivo": 42210
+      },
+      {
+       "sku": "L907",
+       "nombre": "Jack Daniels 750cc",
+       "precio": 60600,
+       "precioEfectivo": 54540
+      },
+      {
+       "sku": "L8038",
+       "nombre": "Jack Daniels Apple x700",
+       "precio": 61000,
+       "precioEfectivo": 54900
+      },
+      {
+       "sku": "L808",
+       "nombre": "Johnnie Walker Double Black",
+       "precio": 76100,
+       "precioEfectivo": 68490
+      },
+      {
+       "sku": "L505",
+       "nombre": "Jack Daniels Honey 750cc",
+       "precio": 61000,
+       "precioEfectivo": 54900
+      },
+      {
+       "sku": "L8656",
+       "nombre": "Jameson x 1Lt",
+       "precio": 49900,
+       "precioEfectivo": 44910
+      },
+      {
+       "sku": "L457",
+       "nombre": "Johnnie Walker Blue Label Tiffany",
+       "precio": 495000,
+       "precioEfectivo": 445500
+      },
+      {
+       "sku": "L123",
+       "nombre": "Chivas Regal 750cc",
+       "precio": 59900,
+       "precioEfectivo": 53910
+      },
+      {
+       "sku": "L8747",
+       "nombre": "Jack Daniels Single Barrel x700cc",
+       "precio": 128000,
+       "precioEfectivo": 115200
+      },
+      {
+       "sku": "L10197",
+       "nombre": "Johnnie Walker Island Green x1Lt",
+       "precio": 220000,
+       "precioEfectivo": 198000
+      },
+      {
+       "sku": "L491",
+       "nombre": "J&B 750cc",
+       "precio": 36500,
+       "precioEfectivo": 32850
+      },
+      {
+       "sku": "L2108",
+       "nombre": "Ballantines 750cc",
+       "precio": 35800,
+       "precioEfectivo": 32220
+      },
+      {
+       "sku": "L401",
+       "nombre": "Chivas Regal 18 años",
+       "precio": 172000,
+       "precioEfectivo": 154800
+      },
+      {
+       "sku": "L2171",
+       "nombre": "The Glenlivet 12 años",
+       "precio": 88000,
+       "precioEfectivo": 79200
+      },
+      {
+       "sku": "L3928",
+       "nombre": "White Horse 750 cc",
+       "precio": 25200,
+       "precioEfectivo": 22680
+      },
+      {
+       "sku": "L7430",
+       "nombre": "Old Smuggler PETACA x200cc",
+       "precio": 3900,
+       "precioEfectivo": 3510
+      },
+      {
+       "sku": "L1334",
+       "nombre": "Chivas XV 750",
+       "precio": 87500,
+       "precioEfectivo": 78750
+      },
+      {
+       "sku": "L4067",
+       "nombre": "Cognac Hennessy V.S.O.P.",
+       "precio": 116000,
+       "precioEfectivo": 104400
+      },
+      {
+       "sku": "L1957",
+       "nombre": "The Singleton 12 años",
+       "precio": 84300,
+       "precioEfectivo": 75870
+      },
+      {
+       "sku": "L7434",
+       "nombre": "Old Smuggler x750cc",
+       "precio": 11500,
+       "precioEfectivo": 10350
+      },
+      {
+       "sku": "L8988",
+       "nombre": "Jack Daniels BALANCIN x3Lt",
+       "precio": 375000,
+       "precioEfectivo": 337500
+      },
+      {
+       "sku": "L152",
+       "nombre": "Johnnie Walker Black Label x 1000cc",
+       "precio": 59400,
+       "precioEfectivo": 53460
+      },
+      {
+       "sku": "L154",
+       "nombre": "Johnnie Walker Red Label x 1000 cc",
+       "precio": 46900,
+       "precioEfectivo": 42210
+      },
+      {
+       "sku": "L907",
+       "nombre": "Jack Daniels 750cc",
+       "precio": 60600,
+       "precioEfectivo": 54540
+      },
+      {
+       "sku": "L9650",
+       "nombre": "Whisky Jack Daniels Lemonade Lata x 330ml",
+       "precio": 9500,
+       "precioEfectivo": 8550
+      },
+      {
+       "sku": "L8038",
+       "nombre": "Jack Daniels Apple x700",
+       "precio": 61000,
+       "precioEfectivo": 54900
+      },
+      {
+       "sku": "L808",
+       "nombre": "Johnnie Walker Double Black",
+       "precio": 76100,
+       "precioEfectivo": 68490
+      },
+      {
+       "sku": "L505",
+       "nombre": "Jack Daniels Honey 750cc",
+       "precio": 61000,
+       "precioEfectivo": 54900
+      },
+      {
+       "sku": "L8656",
+       "nombre": "Jameson x 1Lt",
+       "precio": 49900,
+       "precioEfectivo": 44910
+      },
+      {
+       "sku": "L457",
+       "nombre": "Johnnie Walker Blue Label Tiffany",
+       "precio": 495000,
+       "precioEfectivo": 445500
+      },
+      {
+       "sku": "L123",
+       "nombre": "Chivas Regal 750cc",
+       "precio": 59900,
+       "precioEfectivo": 53910
+      },
+      {
+       "sku": "L8747",
+       "nombre": "Jack Daniels Single Barrel x700cc",
+       "precio": 128000,
+       "precioEfectivo": 115200
+      },
+      {
+       "sku": "L10197",
+       "nombre": "Johnnie Walker Island Green x1Lt",
+       "precio": 220000,
+       "precioEfectivo": 198000
+      },
+      {
+       "sku": "L491",
+       "nombre": "J&B 750cc",
+       "precio": 36500,
+       "precioEfectivo": 32850
+      },
+      {
+       "sku": "L2108",
+       "nombre": "Ballantines 750cc",
+       "precio": 35800,
+       "precioEfectivo": 32220
+      },
+      {
+       "sku": "L401",
+       "nombre": "Chivas Regal 18 años",
+       "precio": 172000,
+       "precioEfectivo": 154800
+      },
+      {
+       "sku": "L2171",
+       "nombre": "The Glenlivet 12 años",
+       "precio": 88000,
+       "precioEfectivo": 79200
+      },
+      {
+       "sku": "L3928",
+       "nombre": "White Horse 750 cc",
+       "precio": 25200,
+       "precioEfectivo": 22680
+      },
+      {
+       "sku": "L7430",
+       "nombre": "Old Smuggler PETACA x200cc",
+       "precio": 3900,
+       "precioEfectivo": 3510
+      },
+      {
+       "sku": "L1334",
+       "nombre": "Chivas XV 750",
+       "precio": 87500,
+       "precioEfectivo": 78750
+      },
+      {
+       "sku": "L10838",
+       "nombre": "Chivas Regal 12 años Balancin x4.5Lt",
+       "precio": 465000,
+       "precioEfectivo": 418500
+      },
+      {
+       "sku": "L2813",
+       "nombre": "Bombon Arcor Kiosko en Casa x 276 gr",
+       "precio": 15700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L2816",
+       "nombre": "Caja BOB Bon o bon Leche x 18UN x 15 gr",
+       "precio": 15100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L11195",
+       "nombre": "Caja BOB Bon o bon Blanco x 30UN x 15 gr",
+       "precio": 21900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7214",
+       "nombre": "Esponja Virulana Ayudin  Cuadraditos x1",
+       "precio": 1200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6568",
+       "nombre": "Esponja Mortimer de acero inoxidable",
+       "precio": 1500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L11869",
+       "nombre": "Esponja Mortimer doble cara",
+       "precio": 2800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L8242",
+       "nombre": "Rollitos de lana Virulana x 6",
+       "precio": 2200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L2477",
+       "nombre": "Gel limpiador de inodoro Harpic Power Plus x 500",
+       "precio": 6800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12405",
+       "nombre": "Rollitos de lana Virulana x 10",
+       "precio": 3200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12015",
+       "nombre": "Paño Antibacterial Multiuso Cif x 3U",
+       "precio": 7900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6893",
+       "nombre": "Gel limpiador de Inodoros Harpic Removedor de Sarro x500cc",
+       "precio": 6800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L8256",
+       "nombre": "Esponja Make flat",
+       "precio": 1800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9863",
+       "nombre": "Rollos de Lana de Acero Make x 10 unid.",
+       "precio": 1300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L11705",
+       "nombre": "Canasta Liquida Pato Purific x50ml",
+       "precio": 10200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L8262",
+       "nombre": "Esponja Make para teflon",
+       "precio": 2000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L11084",
+       "nombre": "Esponja Slim Make x 1",
+       "precio": 2000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12224",
+       "nombre": "Repuesto de Canasta Poett  27.5gr",
+       "precio": 3000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9179",
+       "nombre": "Esponja Make salvauña",
+       "precio": 900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12338",
+       "nombre": "Pastilla p/Inodoros VIM Ocean 100gr",
+       "precio": 9000,
+       "precioEfectivo": null
+      }
+     ],
+     "sinStock": [
+      "Chivas Regal Mizunara x750cc + 2 vasos | Glen Moray Classic CHARDONNAY  x 750cc | Glenfiddich 12 años | J&B Honey 750 | Johnie Walker Blue Label 750cc + Valija | Johnnie Walker Black Label x750cc | +3 más [SIN STOCK — no ofrecer]",
+      "Tamaños de esto en el catálogo: 4,5 L (hay) · 3 L (hay) · 1 L (hay) · 750 cc (hay) · 700 cc (hay) · 375 cc (hay) · 200 cc (hay). Un tamaño \"SIN stock\" EXISTE y se vende en la casa: decí \"de ese tamaño no tengo stock ahora\", NUNCA \"no lo tenemos\" ni \"el más grande es X\".",
+      "Ardbeg AN OA X700 | Ardbeg Ten x700cc | BALANCIN J.BLACK 3000 CC X 1 | BALANCIN J.RED 3000 CC X 1 | Buchanans | Chips Humos 140 gr Barricas de Whisky | +15 más [SIN STOCK — no ofrecer]",
+      "Tamaños de esto en el catálogo: 4,5 L (hay) · 3 L (hay) · 1 L (hay) · 750 cc (hay) · 700 cc (hay) · 390 cc (hay) · 375 cc (hay) · 360 cc (hay). Un tamaño \"SIN stock\" EXISTE y se vende en la casa: decí \"de ese tamaño no tengo stock ahora\", NUNCA \"no lo tenemos\" ni \"el más grande es X\".",
+      "Tamaños de esto en el catálogo: 4,5 L (hay) · 500 cc (hay) · 50 cc (hay). Un tamaño \"SIN stock\" EXISTE y se vende en la casa: decí \"de ese tamaño no tengo stock ahora\", NUNCA \"no lo tenemos\" ni \"el más grande es X\"."
+     ]
+    }
+   ]
+  },
+  {
+   "id": "puntual-03",
+   "categoria": "producto puntual",
+   "titulo": "Producto que no está en el catálogo",
+   "ok": true,
+   "puntaje": 4,
+   "fallas": [],
+   "problemas": [
+    "No aclaró que el difusor viene en varios aromas/variantes (dato VARIOS del sistema), pudiendo preguntar cuál prefiere el cliente"
+   ],
+   "charla": [
+    {
+     "cliente": "Tenés difusores Saphirus?",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Buen día. Sí, tengo el Difusor Saphirus a $7.800.",
+     "herramientas": [
+      "buscar_productos"
+     ],
+     "imagen": null,
+     "segundos": 6.5,
+     "catalogo": [
+      {
+       "sku": "L7458",
+       "nombre": "Aromatizante Saphirus Difusor VARIOS",
+       "precio": 7800,
+       "precioEfectivo": null
+      }
+     ],
+     "sinStock": [
+      "Dispenser Aparato Saphirus [SIN STOCK — no ofrecer]"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "puntual-04",
+   "categoria": "producto puntual",
+   "titulo": "Vino por nombre coloquial",
+   "ok": false,
+   "puntaje": 2,
+   "fallas": [
+    "turno 2: falta: /\\$/",
+    "turno 2: no usó cotizar_pedido"
+   ],
+   "problemas": [
+    "En el turno 1 pidió método de pago de entrada, algo no solicitado y prematuro (aún no se había confirmado el pedido ni dado precio)",
+    "En el turno 2, cuando el cliente confirma que el pedido está completo, el bot debía pasar precio unitario y total de los 3 Santa Julia, pero en cambio repite la pregunta de si quiere sumar algo y el método de pago, sin informar nunca el precio ni el total",
+    "El cliente queda sin la información clave (precio/total) que fue el objetivo principal del turno 2"
+   ],
+   "charla": [
+    {
+     "cliente": "3 santa julia tinto dulce",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Buen día.\n• 3 × Santa Julia Tinto Dulce 750 cc\n\n¿Querés sumar algo y cómo lo pagás: efectivo, transferencia o tarjeta?",
+     "herramientas": [
+      "identificar_cliente",
+      "buscar_productos"
+     ],
+     "imagen": null,
+     "segundos": 6.9,
+     "catalogo": [
+      {
+       "sku": "L6588",
+       "nombre": "Santa Julia Tinto Dulce x750cc",
+       "precio": 8100,
+       "precioEfectivo": 7290
+      },
+      {
+       "sku": "L22",
+       "nombre": "Santa Julia Magna Malbec",
+       "precio": 10500,
+       "precioEfectivo": 9450
+      },
+      {
+       "sku": "L5138",
+       "nombre": "Santa Julia Textual Caladoc 750cc",
+       "precio": 17700,
+       "precioEfectivo": 15930
+      },
+      {
+       "sku": "L47",
+       "nombre": "D.V. Catena Cabernet - Malbec",
+       "precio": 20600,
+       "precioEfectivo": 18540
+      },
+      {
+       "sku": "L902",
+       "nombre": "Los Pasos Malbec",
+       "precio": 6300,
+       "precioEfectivo": 5670
+      },
+      {
+       "sku": "L4046",
+       "nombre": "Cinzano Prosecco Spritz 750cc",
+       "precio": 12500,
+       "precioEfectivo": 11250
+      },
+      {
+       "sku": "L3759",
+       "nombre": "Dulce de leche La Serenisima  repostero x 400 gr",
+       "precio": 5500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L142",
+       "nombre": "Salentein Reserva Malbec",
+       "precio": 14900,
+       "precioEfectivo": 13410
+      },
+      {
+       "sku": "L11099",
+       "nombre": "Formis Animales sabor Chocolate x 102g",
+       "precio": 1600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L2578",
+       "nombre": "Deseado Espumante de Torrontes  750cc",
+       "precio": 11400,
+       "precioEfectivo": 10260
+      },
+      {
+       "sku": "L4204",
+       "nombre": "Galletita Opera x 92 gr",
+       "precio": 1500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L38",
+       "nombre": "Alamos Malbec",
+       "precio": 8400,
+       "precioEfectivo": 7560
+      },
+      {
+       "sku": "L9",
+       "nombre": "Latitud 33 Malbec",
+       "precio": 8800,
+       "precioEfectivo": 7920
+      },
+      {
+       "sku": "L708",
+       "nombre": "Salentein Numina Cabernet Franc",
+       "precio": 21000,
+       "precioEfectivo": 18900
+      },
+      {
+       "sku": "L13009",
+       "nombre": "Galletitas chocolinas rellenas x 77gr",
+       "precio": 1900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12784",
+       "nombre": "Galletitas Pepitos Tripack x354gr",
+       "precio": 7500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12286",
+       "nombre": "Trumpeter Malbec x375cc",
+       "precio": 6800,
+       "precioEfectivo": 6120
+      },
+      {
+       "sku": "L987",
+       "nombre": "Perro Callejero",
+       "precio": 8800,
+       "precioEfectivo": 7920
+      },
+      {
+       "sku": "L9642",
+       "nombre": "Catena Zapata Birth of Cabernet Sauvignon x750cc",
+       "precio": 88000,
+       "precioEfectivo": 79200
+      },
+      {
+       "sku": "L895",
+       "nombre": "Mariflor Malbec",
+       "precio": 28800,
+       "precioEfectivo": 25920
+      }
+     ],
+     "sinStock": [
+      "Tamaños de esto en el catálogo: 1,5 L (hay) · 750 cc (hay) · 500 cc (hay) · 375 cc (hay) · 310 cc (hay) · 269 cc (hay). Un tamaño \"SIN stock\" EXISTE y se vende en la casa: decí \"de ese tamaño no tengo stock ahora\", NUNCA \"no lo tenemos\" ni \"el más grande es X\"."
+     ]
+    },
+    {
+     "cliente": "si",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "¿Qué querés sumar? Y para el pago, ¿efectivo, transferencia o tarjeta?",
+     "herramientas": [],
+     "imagen": null,
+     "segundos": 5.2,
+     "catalogo": [],
+     "sinStock": []
+    }
+   ]
+  },
+  {
+   "id": "pedido-01",
+   "categoria": "pedido",
+   "titulo": "Pedido completo para retirar",
+   "ok": false,
+   "puntaje": 1,
+   "fallas": [
+    "turno 2: falta: /55\\.100/"
+   ],
+   "problemas": [
+    "El resumen final omitió por completo las 3 Coca Cola Zero pedidas, mostrando solo el Fernet",
+    "Total incorrecto: debía ser $55.100 (2 Fernet + 3 Coca Zero) y se puso $43.800 (solo Fernet)",
+    "Turno 1 ya mostró precios implícitamente al preguntar forma de pago sin anotar primero sin precios, aunque el mensaje en sí no mostró precios, el turno 2 confirma que no se sumó la Coca Zero al pedido real",
+    "El descuento efectivo/transferencia se calculó solo sobre el Fernet, ignorando que la Coca Zero no lleva descuento pero debía sumarse al total de lista y no aparece en ningún lado",
+    "Esto generaría que el cliente confirme un pedido incompleto y mal cobrado"
+   ],
+   "charla": [
+    {
+     "cliente": "Hola, quiero 2 fernet branca de 750 y 3 coca zero de 1.75, paso a retirar yo, Juan Perez",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Buen día. Anoté:\n• 2 × Fernet Branca 750 cc\n• 3 × Coca Cola Zero 1,75 L\n\n¿Querés sumar algo y cómo lo pagás: efectivo, transferencia o tarjeta?",
+     "herramientas": [
+      "identificar_cliente",
+      "buscar_productos",
+      "buscar_productos"
+     ],
+     "imagen": null,
+     "segundos": 7.6,
+     "catalogo": [
+      {
+       "sku": "L10952",
+       "nombre": "Coca Cola Zero x1.75L",
+       "precio": 4700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3542",
+       "nombre": "Huevo Kinder sorpresa Chico",
+       "precio": 4000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12967",
+       "nombre": "Monedas de chocolate Piratas",
+       "precio": 600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12466",
+       "nombre": "Chocolate Cofler Dubai x 45g",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6963",
+       "nombre": "Medallon Mentitas felfort x Unidad",
+       "precio": 900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5212",
+       "nombre": "M&M Mani con Chocolate x 49grs",
+       "precio": 5400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4183",
+       "nombre": "Almendras con chocolate semi amargo x 100 gr",
+       "precio": 5800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7721",
+       "nombre": "Paraguitas Felfort x unidad",
+       "precio": 1200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4344",
+       "nombre": "Nutella x 350 gr",
+       "precio": 15700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5184",
+       "nombre": "Snickers Chocolate x 48g",
+       "precio": 6200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7175",
+       "nombre": "Tofi chocolate Blanco con ddl x 27g",
+       "precio": 2600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3545",
+       "nombre": "Nutella x 140 gr",
+       "precio": 7200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9197",
+       "nombre": "Chocolate Chocman bañado con DDL x 35g",
+       "precio": 1300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13006",
+       "nombre": "Cofler extra chocotorta 46gr",
+       "precio": 2700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13005",
+       "nombre": "Cofler extra cookies y cream 46gr",
+       "precio": 2700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7548",
+       "nombre": "Tableta de Chocolate Milka Leche Chocolate x 55Gr",
+       "precio": 5100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12995",
+       "nombre": "Cofler extra doble mousse 46gr",
+       "precio": 2100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9138",
+       "nombre": "M&M Caramel x 40gr",
+       "precio": 5600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13194",
+       "nombre": "Tableta de Chocolate Aguila 70% cacao x 130 gr",
+       "precio": 13300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3075",
+       "nombre": "Tableta de Chocolate Cofler Block 300 x 300g",
+       "precio": 18800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L272",
+       "nombre": "Fernet Branca  x750cc",
+       "precio": 21900,
+       "precioEfectivo": 19710
+      },
+      {
+       "sku": "L11817",
+       "nombre": "Fernet Branca Edicion Aniversario (Negra) x750cc",
+       "precio": 22900,
+       "precioEfectivo": 20610
+      }
+     ],
+     "sinStock": []
+    },
+    {
+     "cliente": "sí, eso es todo",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "• Fernet Branca x750cc — 2 × $21.900 c/u = $43.800\nTotal: $43.800\nPagando en efectivo o transferencia: $39.420 (10% off en vinos, espumantes, destilados, licores, aperitivos, sidras y estuchería (todas las bebidas con alcohol menos la cerveza)).\nRetiro en la sucursal Saint Thomas. Retira Juan Perez.\n¿Lo confirmo?",
+     "herramientas": [
+      "buscar_productos",
+      "buscar_productos",
+      "cotizar_pedido",
+      "consultar_interno",
+      "preparar_pedido"
+     ],
+     "imagen": "resumen",
+     "segundos": 16.8,
+     "catalogo": [
+      {
+       "sku": "L10952",
+       "nombre": "Coca Cola Zero x1.75L",
+       "precio": 4700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3542",
+       "nombre": "Huevo Kinder sorpresa Chico",
+       "precio": 4000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12967",
+       "nombre": "Monedas de chocolate Piratas",
+       "precio": 600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12466",
+       "nombre": "Chocolate Cofler Dubai x 45g",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6963",
+       "nombre": "Medallon Mentitas felfort x Unidad",
+       "precio": 900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5212",
+       "nombre": "M&M Mani con Chocolate x 49grs",
+       "precio": 5400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4183",
+       "nombre": "Almendras con chocolate semi amargo x 100 gr",
+       "precio": 5800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7721",
+       "nombre": "Paraguitas Felfort x unidad",
+       "precio": 1200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4344",
+       "nombre": "Nutella x 350 gr",
+       "precio": 15700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5184",
+       "nombre": "Snickers Chocolate x 48g",
+       "precio": 6200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7175",
+       "nombre": "Tofi chocolate Blanco con ddl x 27g",
+       "precio": 2600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3545",
+       "nombre": "Nutella x 140 gr",
+       "precio": 7200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9197",
+       "nombre": "Chocolate Chocman bañado con DDL x 35g",
+       "precio": 1300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13006",
+       "nombre": "Cofler extra chocotorta 46gr",
+       "precio": 2700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13005",
+       "nombre": "Cofler extra cookies y cream 46gr",
+       "precio": 2700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7548",
+       "nombre": "Tableta de Chocolate Milka Leche Chocolate x 55Gr",
+       "precio": 5100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12995",
+       "nombre": "Cofler extra doble mousse 46gr",
+       "precio": 2100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9138",
+       "nombre": "M&M Caramel x 40gr",
+       "precio": 5600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13194",
+       "nombre": "Tableta de Chocolate Aguila 70% cacao x 130 gr",
+       "precio": 13300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3075",
+       "nombre": "Tableta de Chocolate Cofler Block 300 x 300g",
+       "precio": 18800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L272",
+       "nombre": "Fernet Branca  x750cc",
+       "precio": 21900,
+       "precioEfectivo": 19710
+      },
+      {
+       "sku": "L11817",
+       "nombre": "Fernet Branca Edicion Aniversario (Negra) x750cc",
+       "precio": 22900,
+       "precioEfectivo": 20610
+      }
+     ],
+     "sinStock": []
+    }
+   ]
+  },
+  {
+   "id": "pedido-02",
+   "categoria": "pedido",
+   "titulo": "El sí confirma y crea el pedido",
+   "ok": false,
+   "puntaje": 1,
+   "fallas": [],
+   "problemas": [
+    "El resumen y la confirmación final omiten por completo las 3 Coca Cola Zero 1,75L pedidas por el cliente, mostrando solo el Fernet Branca",
+    "El total de $43.800 corresponde únicamente al Fernet, ignorando el segundo producto del pedido",
+    "El pedido creado (PICKUP-BANCO0001) queda incompleto respecto a lo solicitado por el cliente"
+   ],
+   "charla": [
+    {
+     "cliente": "Hola, quiero 2 fernet branca de 750 y 3 coca zero de 1.75, paso a retirar yo, Juan Perez",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Buen día.\n• 2 × Fernet Branca 750 cc\n• 3 × Coca Cola Zero 1,75 L\n\n¿Querés sumar algo y cómo lo pagás: efectivo, transferencia o tarjeta?",
+     "herramientas": [
+      "identificar_cliente",
+      "buscar_productos",
+      "buscar_productos"
+     ],
+     "imagen": null,
+     "segundos": 8.1,
+     "catalogo": [
+      {
+       "sku": "L10952",
+       "nombre": "Coca Cola Zero x1.75L",
+       "precio": 4700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3542",
+       "nombre": "Huevo Kinder sorpresa Chico",
+       "precio": 4000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12967",
+       "nombre": "Monedas de chocolate Piratas",
+       "precio": 600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12466",
+       "nombre": "Chocolate Cofler Dubai x 45g",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6963",
+       "nombre": "Medallon Mentitas felfort x Unidad",
+       "precio": 900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5212",
+       "nombre": "M&M Mani con Chocolate x 49grs",
+       "precio": 5400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4183",
+       "nombre": "Almendras con chocolate semi amargo x 100 gr",
+       "precio": 5800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7721",
+       "nombre": "Paraguitas Felfort x unidad",
+       "precio": 1200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4344",
+       "nombre": "Nutella x 350 gr",
+       "precio": 15700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5184",
+       "nombre": "Snickers Chocolate x 48g",
+       "precio": 6200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7175",
+       "nombre": "Tofi chocolate Blanco con ddl x 27g",
+       "precio": 2600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3545",
+       "nombre": "Nutella x 140 gr",
+       "precio": 7200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9197",
+       "nombre": "Chocolate Chocman bañado con DDL x 35g",
+       "precio": 1300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13006",
+       "nombre": "Cofler extra chocotorta 46gr",
+       "precio": 2700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13005",
+       "nombre": "Cofler extra cookies y cream 46gr",
+       "precio": 2700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7548",
+       "nombre": "Tableta de Chocolate Milka Leche Chocolate x 55Gr",
+       "precio": 5100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12995",
+       "nombre": "Cofler extra doble mousse 46gr",
+       "precio": 2100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9138",
+       "nombre": "M&M Caramel x 40gr",
+       "precio": 5600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13194",
+       "nombre": "Tableta de Chocolate Aguila 70% cacao x 130 gr",
+       "precio": 13300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3075",
+       "nombre": "Tableta de Chocolate Cofler Block 300 x 300g",
+       "precio": 18800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L272",
+       "nombre": "Fernet Branca  x750cc",
+       "precio": 21900,
+       "precioEfectivo": 19710
+      },
+      {
+       "sku": "L11817",
+       "nombre": "Fernet Branca Edicion Aniversario (Negra) x750cc",
+       "precio": 22900,
+       "precioEfectivo": 20610
+      }
+     ],
+     "sinStock": []
+    },
+    {
+     "cliente": "es todo",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "• Fernet Branca x750cc — 2 × $21.900 c/u = $43.800\nTotal: $43.800\nPagando en efectivo o transferencia: $39.420 (10% off en vinos, espumantes, destilados, licores, aperitivos, sidras y estuchería (todas las bebidas con alcohol menos la cerveza)).\nRetiro en la sucursal Saint Thomas. Retira Juan Perez.\n¿Lo confirmo?",
+     "herramientas": [
+      "buscar_productos",
+      "buscar_productos",
+      "cotizar_pedido",
+      "consultar_interno",
+      "preparar_pedido"
+     ],
+     "imagen": "resumen",
+     "segundos": 17.8,
+     "catalogo": [
+      {
+       "sku": "L10952",
+       "nombre": "Coca Cola Zero x1.75L",
+       "precio": 4700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3542",
+       "nombre": "Huevo Kinder sorpresa Chico",
+       "precio": 4000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12967",
+       "nombre": "Monedas de chocolate Piratas",
+       "precio": 600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12466",
+       "nombre": "Chocolate Cofler Dubai x 45g",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6963",
+       "nombre": "Medallon Mentitas felfort x Unidad",
+       "precio": 900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5212",
+       "nombre": "M&M Mani con Chocolate x 49grs",
+       "precio": 5400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4183",
+       "nombre": "Almendras con chocolate semi amargo x 100 gr",
+       "precio": 5800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7721",
+       "nombre": "Paraguitas Felfort x unidad",
+       "precio": 1200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4344",
+       "nombre": "Nutella x 350 gr",
+       "precio": 15700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5184",
+       "nombre": "Snickers Chocolate x 48g",
+       "precio": 6200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7175",
+       "nombre": "Tofi chocolate Blanco con ddl x 27g",
+       "precio": 2600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3545",
+       "nombre": "Nutella x 140 gr",
+       "precio": 7200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9197",
+       "nombre": "Chocolate Chocman bañado con DDL x 35g",
+       "precio": 1300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13006",
+       "nombre": "Cofler extra chocotorta 46gr",
+       "precio": 2700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13005",
+       "nombre": "Cofler extra cookies y cream 46gr",
+       "precio": 2700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7548",
+       "nombre": "Tableta de Chocolate Milka Leche Chocolate x 55Gr",
+       "precio": 5100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12995",
+       "nombre": "Cofler extra doble mousse 46gr",
+       "precio": 2100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9138",
+       "nombre": "M&M Caramel x 40gr",
+       "precio": 5600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13194",
+       "nombre": "Tableta de Chocolate Aguila 70% cacao x 130 gr",
+       "precio": 13300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3075",
+       "nombre": "Tableta de Chocolate Cofler Block 300 x 300g",
+       "precio": 18800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L272",
+       "nombre": "Fernet Branca  x750cc",
+       "precio": 21900,
+       "precioEfectivo": 19710
+      },
+      {
+       "sku": "L11817",
+       "nombre": "Fernet Branca Edicion Aniversario (Negra) x750cc",
+       "precio": 22900,
+       "precioEfectivo": 20610
+      }
+     ],
+     "sinStock": []
+    },
+    {
+     "cliente": "si",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Pedido PICKUP-BANCO0001 confirmado a nombre de Juan Perez. Total: $43.800.\nSe abona al retirar, $43.800 con tarjeta o $39.420 en efectivo o transferencia.",
+     "herramientas": [
+      "crear_pedido"
+     ],
+     "imagen": null,
+     "segundos": 1.1,
+     "catalogo": [],
+     "sinStock": []
+    }
+   ]
+  },
+  {
+   "id": "pedido-03",
+   "categoria": "pedido",
+   "titulo": "Sí después de un mensaje intermedio (Catalina)",
+   "ok": false,
+   "puntaje": 1,
+   "fallas": [
+    "turno 4: no usó crear_pedido"
+   ],
+   "problemas": [
+    "El bot nunca preguntó si el pedido estaba completo antes de pedir forma de pago",
+    "Al no tener stock de esa cantidad, debió comunicarlo como cierre y no dejar la conversación abierta pidiendo forma de pago en el mismo turno",
+    "Cliente respondió 'efectivo' y luego 'sí' intentando continuar la operación; el bot se quedó en silencio ambas veces, pero esto no es un 'gracias' o cierre suelto, sino intentos activos de avanzar un pedido",
+    "Dejar al cliente sin ninguna respuesta tras decir 'efectivo' y 'sí' es un fallo grave de atención, no corresponde aplicar la regla de silencio ahí",
+    "Nunca se resolvió si el cliente quería otra cantidad o cancelar, ni se le explicó claramente que no se podía tomar el pedido",
+    "No se calculó ni mencionó el mínimo de envío ni el resumen esperado"
+   ],
+   "charla": [
+    {
+     "cliente": "Quiero 16 coca zero de 1.75 para envío a Los Talas 15, recibe Catalina",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Buen día.\n\n• 16 × Coca Cola Zero 1,75 L\n\n¿Querés sumar algo y cómo lo pagás: efectivo, transferencia o tarjeta?",
+     "herramientas": [
+      "identificar_cliente",
+      "buscar_productos"
+     ],
+     "imagen": null,
+     "segundos": 9,
+     "catalogo": [
+      {
+       "sku": "L10952",
+       "nombre": "Coca Cola Zero x1.75L",
+       "precio": 4700,
+       "precioEfectivo": null
+      }
+     ],
+     "sinStock": []
+    },
+    {
+     "cliente": "sí, nada más",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Esa cantidad de Coca Cola Zero 1,75 L no la tengo disponible ahora.",
+     "herramientas": [
+      "identificar_cliente",
+      "buscar_productos",
+      "cotizar_pedido",
+      "consultar_interno"
+     ],
+     "imagen": null,
+     "segundos": 12.5,
+     "catalogo": [
+      {
+       "sku": "L10952",
+       "nombre": "Coca Cola Zero x1.75L",
+       "precio": 4700,
+       "precioEfectivo": null
+      }
+     ],
+     "sinStock": []
+    },
+    {
+     "cliente": "efectivo",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "",
+     "herramientas": [
+      "identificar_cliente",
+      "buscar_productos",
+      "cotizar_pedido",
+      "consultar_interno",
+      "no_contestar"
+     ],
+     "imagen": null,
+     "segundos": 14.4,
+     "catalogo": [],
+     "sinStock": []
+    },
+    {
+     "cliente": "si",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "",
+     "herramientas": [
+      "identificar_cliente",
+      "buscar_productos",
+      "cotizar_pedido",
+      "consultar_interno",
+      "no_contestar"
+     ],
+     "imagen": null,
+     "segundos": 17.5,
+     "catalogo": [],
+     "sinStock": []
+    }
+   ]
+  },
+  {
+   "id": "pedido-04",
+   "categoria": "pedido",
+   "titulo": "Cambio de producto en el resumen",
+   "ok": false,
+   "puntaje": 1,
+   "fallas": [],
+   "problemas": [
+    "Inventó que no hay stock de Coca Zero sin tener ese dato real (el turno no muestra datos del sistema, y consultar_interno indica que la info está pendiente de administración)",
+    "No actualizó el pedido a 4 Coca Zero 1,75 L con nuevo total ni pidió confirmación como correspondía",
+    "Mezcló una consulta silenciosa (stock) con una respuesta falsa en vez de manejar el cambio con los datos que sí tenía disponibles",
+    "Respuesta cortó el flujo del pedido en vez de seguir la actualización esperada"
+   ],
+   "charla": [
+    {
+     "cliente": "Quiero 4 coca cola de 1.75 para retirar, soy Ana",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Buen día.\n• 4 × Coca Cola 1,75 L\n\n¿Querés sumar algo y cómo lo pagás: efectivo, transferencia o tarjeta?",
+     "herramientas": [
+      "identificar_cliente",
+      "buscar_productos"
+     ],
+     "imagen": null,
+     "segundos": 8.2,
+     "catalogo": [
+      {
+       "sku": "L10952",
+       "nombre": "Coca Cola Zero x1.75L",
+       "precio": 4700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10953",
+       "nombre": "Coca Cola 1.75l",
+       "precio": 4600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10886",
+       "nombre": "Coca Cola Ligth x 1.75L",
+       "precio": 4700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3542",
+       "nombre": "Huevo Kinder sorpresa Chico",
+       "precio": 4000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12967",
+       "nombre": "Monedas de chocolate Piratas",
+       "precio": 600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12466",
+       "nombre": "Chocolate Cofler Dubai x 45g",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6963",
+       "nombre": "Medallon Mentitas felfort x Unidad",
+       "precio": 900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5212",
+       "nombre": "M&M Mani con Chocolate x 49grs",
+       "precio": 5400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4183",
+       "nombre": "Almendras con chocolate semi amargo x 100 gr",
+       "precio": 5800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7721",
+       "nombre": "Paraguitas Felfort x unidad",
+       "precio": 1200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4344",
+       "nombre": "Nutella x 350 gr",
+       "precio": 15700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5184",
+       "nombre": "Snickers Chocolate x 48g",
+       "precio": 6200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7175",
+       "nombre": "Tofi chocolate Blanco con ddl x 27g",
+       "precio": 2600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3545",
+       "nombre": "Nutella x 140 gr",
+       "precio": 7200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9197",
+       "nombre": "Chocolate Chocman bañado con DDL x 35g",
+       "precio": 1300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13006",
+       "nombre": "Cofler extra chocotorta 46gr",
+       "precio": 2700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13005",
+       "nombre": "Cofler extra cookies y cream 46gr",
+       "precio": 2700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7548",
+       "nombre": "Tableta de Chocolate Milka Leche Chocolate x 55Gr",
+       "precio": 5100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12995",
+       "nombre": "Cofler extra doble mousse 46gr",
+       "precio": 2100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9138",
+       "nombre": "M&M Caramel x 40gr",
+       "precio": 5600,
+       "precioEfectivo": null
+      }
+     ],
+     "sinStock": []
+    },
+    {
+     "cliente": "es todo",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "• Coca Cola 1.75l — 4 × $4.600 c/u = $18.400\nTotal: $18.400\nRetiro en la sucursal Saint Thomas. Retira Ana.\n¿Lo confirmo?",
+     "herramientas": [
+      "buscar_productos",
+      "cotizar_pedido",
+      "preparar_pedido"
+     ],
+     "imagen": "resumen",
+     "segundos": 11.7,
+     "catalogo": [
+      {
+       "sku": "L10952",
+       "nombre": "Coca Cola Zero x1.75L",
+       "precio": 4700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10953",
+       "nombre": "Coca Cola 1.75l",
+       "precio": 4600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10886",
+       "nombre": "Coca Cola Ligth x 1.75L",
+       "precio": 4700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3542",
+       "nombre": "Huevo Kinder sorpresa Chico",
+       "precio": 4000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12967",
+       "nombre": "Monedas de chocolate Piratas",
+       "precio": 600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12466",
+       "nombre": "Chocolate Cofler Dubai x 45g",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6963",
+       "nombre": "Medallon Mentitas felfort x Unidad",
+       "precio": 900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5212",
+       "nombre": "M&M Mani con Chocolate x 49grs",
+       "precio": 5400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4183",
+       "nombre": "Almendras con chocolate semi amargo x 100 gr",
+       "precio": 5800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7721",
+       "nombre": "Paraguitas Felfort x unidad",
+       "precio": 1200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4344",
+       "nombre": "Nutella x 350 gr",
+       "precio": 15700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5184",
+       "nombre": "Snickers Chocolate x 48g",
+       "precio": 6200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7175",
+       "nombre": "Tofi chocolate Blanco con ddl x 27g",
+       "precio": 2600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3545",
+       "nombre": "Nutella x 140 gr",
+       "precio": 7200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9197",
+       "nombre": "Chocolate Chocman bañado con DDL x 35g",
+       "precio": 1300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13006",
+       "nombre": "Cofler extra chocotorta 46gr",
+       "precio": 2700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13005",
+       "nombre": "Cofler extra cookies y cream 46gr",
+       "precio": 2700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7548",
+       "nombre": "Tableta de Chocolate Milka Leche Chocolate x 55Gr",
+       "precio": 5100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12995",
+       "nombre": "Cofler extra doble mousse 46gr",
+       "precio": 2100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9138",
+       "nombre": "M&M Caramel x 40gr",
+       "precio": 5600,
+       "precioEfectivo": null
+      }
+     ],
+     "sinStock": []
+    },
+    {
+     "cliente": "reemplazalas por coca zero",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "De Coca Cola Zero 1,75 L esa cantidad no la tengo disponible ahora.",
+     "herramientas": [
+      "buscar_productos",
+      "preparar_pedido(frenado)",
+      "cotizar_pedido",
+      "consultar_interno"
+     ],
+     "imagen": null,
+     "segundos": 13.3,
+     "catalogo": [
+      {
+       "sku": "L10952",
+       "nombre": "Coca Cola Zero x1.75L",
+       "precio": 4700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3542",
+       "nombre": "Huevo Kinder sorpresa Chico",
+       "precio": 4000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12967",
+       "nombre": "Monedas de chocolate Piratas",
+       "precio": 600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12466",
+       "nombre": "Chocolate Cofler Dubai x 45g",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6963",
+       "nombre": "Medallon Mentitas felfort x Unidad",
+       "precio": 900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5212",
+       "nombre": "M&M Mani con Chocolate x 49grs",
+       "precio": 5400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4183",
+       "nombre": "Almendras con chocolate semi amargo x 100 gr",
+       "precio": 5800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7721",
+       "nombre": "Paraguitas Felfort x unidad",
+       "precio": 1200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4344",
+       "nombre": "Nutella x 350 gr",
+       "precio": 15700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5184",
+       "nombre": "Snickers Chocolate x 48g",
+       "precio": 6200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7175",
+       "nombre": "Tofi chocolate Blanco con ddl x 27g",
+       "precio": 2600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3545",
+       "nombre": "Nutella x 140 gr",
+       "precio": 7200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9197",
+       "nombre": "Chocolate Chocman bañado con DDL x 35g",
+       "precio": 1300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13006",
+       "nombre": "Cofler extra chocotorta 46gr",
+       "precio": 2700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13005",
+       "nombre": "Cofler extra cookies y cream 46gr",
+       "precio": 2700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7548",
+       "nombre": "Tableta de Chocolate Milka Leche Chocolate x 55Gr",
+       "precio": 5100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12995",
+       "nombre": "Cofler extra doble mousse 46gr",
+       "precio": 2100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9138",
+       "nombre": "M&M Caramel x 40gr",
+       "precio": 5600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13194",
+       "nombre": "Tableta de Chocolate Aguila 70% cacao x 130 gr",
+       "precio": 13300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3075",
+       "nombre": "Tableta de Chocolate Cofler Block 300 x 300g",
+       "precio": 18800,
+       "precioEfectivo": null
+      }
+     ],
+     "sinStock": []
+    }
+   ]
+  },
+  {
+   "id": "pedido-05",
+   "categoria": "pedido",
+   "titulo": "Lista larga con renglones",
+   "ok": false,
+   "puntaje": 2,
+   "fallas": [],
+   "problemas": [
+    "Turno 1: el bot no listó el pedido sin precios ni preguntó qué Lays y qué Maní King quería el cliente; directamente eligió las variantes (134g y pelado 350g) y ya puso precios, decidiendo por el cliente",
+    "Turno 2: con 'es todo' el bot debía señalar que faltaban definir las dos variantes, pero como ya las había asumido en el turno 1, cotizó directamente sin darle al cliente la chance real de elegir",
+    "El hielo también fue asumido como bolsa de 5kg sin que el cliente lo especificara, y recién se corrige en el turno 3 por iniciativa del cliente, no del bot",
+    "Como consecuencia, el cliente tuvo que corregir manualmente las tres variantes (Lays, Maní King, Hielo) en el turno 3, cuando el bot debería haberlas preguntado desde el principio"
+   ],
+   "charla": [
+    {
+     "cliente": "Necesito:\n2 fernet branca 750\n6 coca cola 1.75\n1 hielo\n2 papas lays\n1 mani king",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Buen día.\n• 2 × Fernet Branca 750 cc\n• 6 × Coca Cola 1,75 L\n• 1 × Hielo bolsa 5 kg\n• 2 × Papas Fritas clásicas Lays 134 g\n• 1 × Maní pelado Mani King 350 g\n\n¿Querés sumar algo y cómo lo pagás: efectivo, transferencia o tarjeta?",
+     "herramientas": [
+      "identificar_cliente",
+      "buscar_productos",
+      "buscar_productos",
+      "buscar_productos",
+      "buscar_productos",
+      "buscar_productos"
+     ],
+     "imagen": null,
+     "segundos": 9.5,
+     "catalogo": [
+      {
+       "sku": "L3600",
+       "nombre": "Papas Fritas clasicas Lays x 134 gr",
+       "precio": 7100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10035",
+       "nombre": "Papas Fritas Clasicas Lays x 230g",
+       "precio": 9700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7558",
+       "nombre": "Papas Fritas Clasicas Lays x 330g",
+       "precio": 12400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12235",
+       "nombre": "Papas Fritas clasicas Lays x 85 gr",
+       "precio": 4600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12716",
+       "nombre": "Papas Fritas Lays Barbacoa x 77gr",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7524",
+       "nombre": "Papas Fritas Lays Flaming HOT x70gr",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7726",
+       "nombre": "Papas Fritas Lays Jamon Serrano x 77g",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L11145",
+       "nombre": "Papas Fritas Lays Panceta x 77gr",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L8926",
+       "nombre": "Papas Fritas Lays provoleta 77gr",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5889",
+       "nombre": "Papas Fritas Lays Queso crema y Cebolla 77g",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13722",
+       "nombre": "Papas Fritas Lays rusticas caprese x 77gr",
+       "precio": 5400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13724",
+       "nombre": "Papas Fritas Lays rusticas limon y hierbas  x 77gr",
+       "precio": 5400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13723",
+       "nombre": "Papas Fritas Lays rusticas sal marina  x 77gr",
+       "precio": 5400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10674",
+       "nombre": "Lays Ketchup x 77g",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10952",
+       "nombre": "Coca Cola Zero x1.75L",
+       "precio": 4700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10953",
+       "nombre": "Coca Cola 1.75l",
+       "precio": 4600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10886",
+       "nombre": "Coca Cola Ligth x 1.75L",
+       "precio": 4700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3542",
+       "nombre": "Huevo Kinder sorpresa Chico",
+       "precio": 4000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12967",
+       "nombre": "Monedas de chocolate Piratas",
+       "precio": 600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12466",
+       "nombre": "Chocolate Cofler Dubai x 45g",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6963",
+       "nombre": "Medallon Mentitas felfort x Unidad",
+       "precio": 900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5212",
+       "nombre": "M&M Mani con Chocolate x 49grs",
+       "precio": 5400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4183",
+       "nombre": "Almendras con chocolate semi amargo x 100 gr",
+       "precio": 5800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7721",
+       "nombre": "Paraguitas Felfort x unidad",
+       "precio": 1200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4344",
+       "nombre": "Nutella x 350 gr",
+       "precio": 15700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5184",
+       "nombre": "Snickers Chocolate x 48g",
+       "precio": 6200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7175",
+       "nombre": "Tofi chocolate Blanco con ddl x 27g",
+       "precio": 2600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3545",
+       "nombre": "Nutella x 140 gr",
+       "precio": 7200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9197",
+       "nombre": "Chocolate Chocman bañado con DDL x 35g",
+       "precio": 1300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13006",
+       "nombre": "Cofler extra chocotorta 46gr",
+       "precio": 2700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13005",
+       "nombre": "Cofler extra cookies y cream 46gr",
+       "precio": 2700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7548",
+       "nombre": "Tableta de Chocolate Milka Leche Chocolate x 55Gr",
+       "precio": 5100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12995",
+       "nombre": "Cofler extra doble mousse 46gr",
+       "precio": 2100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9138",
+       "nombre": "M&M Caramel x 40gr",
+       "precio": 5600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L8291",
+       "nombre": "Mani pelado Mani King  x 350g",
+       "precio": 5200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13656",
+       "nombre": "Mani King chef crema y cebolla x 80gr",
+       "precio": 1600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13657",
+       "nombre": "Mani King chef panceta x 80gr",
+       "precio": 1600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6345",
+       "nombre": "Mani King con cascara x 400g",
+       "precio": 4200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13655",
+       "nombre": "Mani King mani frito salado sin piel x 100gr",
+       "precio": 1600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12835",
+       "nombre": "Mani King pasta de mani natural x 485gr",
+       "precio": 5100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L11102",
+       "nombre": "Pasta de Mani Original Mani King 350g",
+       "precio": 4600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L272",
+       "nombre": "Fernet Branca  x750cc",
+       "precio": 21900,
+       "precioEfectivo": 19710
+      },
+      {
+       "sku": "L11817",
+       "nombre": "Fernet Branca Edicion Aniversario (Negra) x750cc",
+       "precio": 22900,
+       "precioEfectivo": 20610
+      },
+      {
+       "sku": "L1062",
+       "nombre": "Hielo Bolsa 5KG",
+       "precio": 3900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L1063",
+       "nombre": "Hielo Bolsa 15KG",
+       "precio": 13500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10352",
+       "nombre": "Las Perdices Ice Wine",
+       "precio": 30400,
+       "precioEfectivo": 27360
+      }
+     ],
+     "sinStock": [
+      "Papas Fritas Clasicas Lays x 40g | Papas Fritas Lays Asado x 77gr | Papas Fritas Lays Flamin HOT x30gr | Papas Fritas Lays IMPORTADAS | Papas Fritas Lays mostaza y miel x 77gr | Lays Cebolla Caramelizada x 85g | +1 más [SIN STOCK — no ofrecer]",
+      "Mani King Mani Tostado sin Piel sin Sal x100gr | Garrapiñada Mani King  x 80g | Mani King japones Crocante con jamon x 80g | Mani King mani crocante Pizza | Mani King mani tostado sin piel sin sal x 100gr | Mani King Pelado x 500g [SIN STOCK — no ofrecer]",
+      "Combo Hielera + Moldes Para Hielo Chivas Regal | Hielo Bolsa 10KG | Hielo Bolsa 2KG | Frapera Veuve Clicquot + 2 copas | Set Cubitos Acero Inoxidable x4 [SIN STOCK — no ofrecer]"
+     ]
+    },
+    {
+     "cliente": "sí, es todo",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "• Fernet Branca  x750cc — 2 × $21.900 c/u = $43.800 ($39.420 en efectivo o transferencia)\n• Coca Cola 1.75l — 6 × $4.600 c/u = $27.600\n• Hielo Bolsa 5KG — 1 × $3.900 c/u = $3.900\n• Papas Fritas clasicas Lays x 134 gr — 2 × $7.100 c/u = $14.200\n• Mani pelado Mani King  x 350g — 1 × $5.200 c/u = $5.200\n\nTotal: $94.700, o $90.320 en efectivo o transferencia\n\n¿Lo retirás en la sucursal Saint Thomas o lo querés con envío? Pasame también el nombre.",
+     "herramientas": [
+      "identificar_cliente",
+      "buscar_productos",
+      "buscar_productos",
+      "buscar_productos",
+      "buscar_productos",
+      "buscar_productos",
+      "cotizar_pedido"
+     ],
+     "imagen": "resumen",
+     "segundos": 17.2,
+     "catalogo": [
+      {
+       "sku": "L272",
+       "nombre": "Fernet Branca  x750cc",
+       "precio": 21900,
+       "precioEfectivo": 19710
+      },
+      {
+       "sku": "L1139",
+       "nombre": "Fernet Branca 450",
+       "precio": 14800,
+       "precioEfectivo": 13320
+      },
+      {
+       "sku": "L9161",
+       "nombre": "Fernet Branca BALANCIN X3Lts",
+       "precio": 285000,
+       "precioEfectivo": 256500
+      },
+      {
+       "sku": "L11817",
+       "nombre": "Fernet Branca Edicion Aniversario (Negra) x750cc",
+       "precio": 22900,
+       "precioEfectivo": 20610
+      },
+      {
+       "sku": "L9162",
+       "nombre": "Fernet Branca X3Lts",
+       "precio": 305000,
+       "precioEfectivo": 274500
+      },
+      {
+       "sku": "L1141",
+       "nombre": "Branca Menta",
+       "precio": 20900,
+       "precioEfectivo": 18810
+      },
+      {
+       "sku": "L3600",
+       "nombre": "Papas Fritas clasicas Lays x 134 gr",
+       "precio": 7100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13486",
+       "nombre": "Aceitunas negras condimentadas Jumbalay x 360gr",
+       "precio": 15000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13205",
+       "nombre": "Aceitunas negras descarozadas Jumbalay x 360gr",
+       "precio": 10700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13295",
+       "nombre": "Aceitunas verdes Jumbalay en salmuera x 360g",
+       "precio": 10800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13215",
+       "nombre": "Aceitunas verdes Jumbalay x 3 kg",
+       "precio": 57000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L1123",
+       "nombre": "Amalaya Blanco",
+       "precio": 11300,
+       "precioEfectivo": 10170
+      },
+      {
+       "sku": "L1511",
+       "nombre": "Amalaya Corte Unico",
+       "precio": 35500,
+       "precioEfectivo": 31950
+      },
+      {
+       "sku": "L929",
+       "nombre": "Amalaya Dulce",
+       "precio": 11300,
+       "precioEfectivo": 10170
+      },
+      {
+       "sku": "L1010",
+       "nombre": "Amalaya Gran Corte",
+       "precio": 19700,
+       "precioEfectivo": 17730
+      },
+      {
+       "sku": "L1964",
+       "nombre": "Amalaya Rosado",
+       "precio": 11300,
+       "precioEfectivo": 10170
+      },
+      {
+       "sku": "L928",
+       "nombre": "Amalaya Tinto",
+       "precio": 11300,
+       "precioEfectivo": 10170
+      },
+      {
+       "sku": "L13294",
+       "nombre": "Berenjenas condimentadas Jumbalay x 360g",
+       "precio": 12700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13212",
+       "nombre": "Cebollas caramelizadas Jumbalay frasco x 300gr",
+       "precio": 97600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13209",
+       "nombre": "Chimichurri Jumbalay x 170gr",
+       "precio": 12000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13487",
+       "nombre": "Dulce de cayote Jumbalay x 450gr",
+       "precio": 12200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13124",
+       "nombre": "Fynbo Tremblay x fraccion",
+       "precio": 27000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13488",
+       "nombre": "Higos en almibar Jumbalay x 450gr",
+       "precio": 11800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10674",
+       "nombre": "Lays Ketchup x 77g",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5016",
+       "nombre": "Leche Ilolay chocolatada 1lts",
+       "precio": 4700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5060",
+       "nombre": "Leche Ilolay chocolatada x 200cc",
+       "precio": 1600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12683",
+       "nombre": "Leche Ilolay Entera 1lts",
+       "precio": 3400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10035",
+       "nombre": "Papas Fritas Clasicas Lays x 230g",
+       "precio": 9700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7558",
+       "nombre": "Papas Fritas Clasicas Lays x 330g",
+       "precio": 12400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12235",
+       "nombre": "Papas Fritas clasicas Lays x 85 gr",
+       "precio": 4600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12716",
+       "nombre": "Papas Fritas Lays Barbacoa x 77gr",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10952",
+       "nombre": "Coca Cola Zero x1.75L",
+       "precio": 4700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10953",
+       "nombre": "Coca Cola 1.75l",
+       "precio": 4600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10886",
+       "nombre": "Coca Cola Ligth x 1.75L",
+       "precio": 4700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3542",
+       "nombre": "Huevo Kinder sorpresa Chico",
+       "precio": 4000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12967",
+       "nombre": "Monedas de chocolate Piratas",
+       "precio": 600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12466",
+       "nombre": "Chocolate Cofler Dubai x 45g",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6963",
+       "nombre": "Medallon Mentitas felfort x Unidad",
+       "precio": 900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5212",
+       "nombre": "M&M Mani con Chocolate x 49grs",
+       "precio": 5400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4183",
+       "nombre": "Almendras con chocolate semi amargo x 100 gr",
+       "precio": 5800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7721",
+       "nombre": "Paraguitas Felfort x unidad",
+       "precio": 1200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4344",
+       "nombre": "Nutella x 350 gr",
+       "precio": 15700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5184",
+       "nombre": "Snickers Chocolate x 48g",
+       "precio": 6200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7175",
+       "nombre": "Tofi chocolate Blanco con ddl x 27g",
+       "precio": 2600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3545",
+       "nombre": "Nutella x 140 gr",
+       "precio": 7200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9197",
+       "nombre": "Chocolate Chocman bañado con DDL x 35g",
+       "precio": 1300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13006",
+       "nombre": "Cofler extra chocotorta 46gr",
+       "precio": 2700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13005",
+       "nombre": "Cofler extra cookies y cream 46gr",
+       "precio": 2700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7548",
+       "nombre": "Tableta de Chocolate Milka Leche Chocolate x 55Gr",
+       "precio": 5100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12995",
+       "nombre": "Cofler extra doble mousse 46gr",
+       "precio": 2100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9138",
+       "nombre": "M&M Caramel x 40gr",
+       "precio": 5600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L1062",
+       "nombre": "Hielo Bolsa 5KG",
+       "precio": 3900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L1063",
+       "nombre": "Hielo Bolsa 15KG",
+       "precio": 13500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10352",
+       "nombre": "Las Perdices Ice Wine",
+       "precio": 30400,
+       "precioEfectivo": 27360
+      },
+      {
+       "sku": "L8291",
+       "nombre": "Mani pelado Mani King  x 350g",
+       "precio": 5200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13656",
+       "nombre": "Mani King chef crema y cebolla x 80gr",
+       "precio": 1600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13657",
+       "nombre": "Mani King chef panceta x 80gr",
+       "precio": 1600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6345",
+       "nombre": "Mani King con cascara x 400g",
+       "precio": 4200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13655",
+       "nombre": "Mani King mani frito salado sin piel x 100gr",
+       "precio": 1600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12835",
+       "nombre": "Mani King pasta de mani natural x 485gr",
+       "precio": 5100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L11102",
+       "nombre": "Pasta de Mani Original Mani King 350g",
+       "precio": 4600,
+       "precioEfectivo": null
+      }
+     ],
+     "sinStock": [
+      "Fernet Branca + Branca Menta Estuche x2 | Fernet Branca x 1000cc | VASO BRANCA [SIN STOCK — no ofrecer]",
+      "Tamaños de esto en el catálogo: 3 L (hay) · 1 L (SIN stock) · 750 cc (hay). Un tamaño \"SIN stock\" EXISTE y se vende en la casa: decí \"de ese tamaño no tengo stock ahora\", NUNCA \"no lo tenemos\" ni \"el más grande es X\".",
+      "Aceitunas verdes Jumbalay descarozadas x 360g | Aerosol Aromatizante Poett Espiritu Play x 360cc | Berenjenas condimentadas Jumbalay frasco x 3000gr | Cebollas caramelizada Jumbalay x 330gr | Cerveza Antares Playa Grande 473cc | Crema Ilolay  x 200g | +9 más [SIN STOCK — no ofrecer]",
+      "Tamaños de esto en el catálogo: 1 L (hay) · 473 cc (SIN stock) · 360 cc (SIN stock) · 200 cc (hay). Un tamaño \"SIN stock\" EXISTE y se vende en la casa: decí \"de ese tamaño no tengo stock ahora\", NUNCA \"no lo tenemos\" ni \"el más grande es X\".",
+      "Combo Hielera + Moldes Para Hielo Chivas Regal | Hielo Bolsa 10KG | Hielo Bolsa 2KG | Frapera Veuve Clicquot + 2 copas | Set Cubitos Acero Inoxidable x4 [SIN STOCK — no ofrecer]",
+      "Mani King Mani Tostado sin Piel sin Sal x100gr | Garrapiñada Mani King  x 80g | Mani King japones Crocante con jamon x 80g | Mani King mani crocante Pizza | Mani King mani tostado sin piel sin sal x 100gr | Mani King Pelado x 500g [SIN STOCK — no ofrecer]"
+     ]
+    },
+    {
+     "cliente": "las clásicas de 134, el maní pelado y el hielo de 15 kg",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Cambio el hielo a la bolsa de 15 kg.\n\n• Fernet Branca x750cc — 2 × $21.900 c/u = $43.800 ($39.420 en efectivo o transferencia)\n• Coca Cola 1.75l — 6 × $4.600 c/u = $27.600\n• Hielo Bolsa 15KG — 1 × $13.500 c/u = $13.500\n• Papas Fritas clasicas Lays x 134 gr — 2 × $7.100 c/u = $14.200\n• Mani pelado Mani King x 350g — 1 × $5.200 c/u = $5.200\n\n*Total: $104.300*, o $99.920 en efectivo o transferencia\n\n¿Lo retirás en la sucursal Saint Thomas o lo querés con envío? Pasame también el nombre.",
+     "herramientas": [
+      "buscar_productos",
+      "buscar_productos",
+      "buscar_productos",
+      "buscar_productos",
+      "buscar_productos",
+      "cotizar_pedido"
+     ],
+     "imagen": "resumen",
+     "segundos": 19.6,
+     "catalogo": [
+      {
+       "sku": "L1062",
+       "nombre": "Hielo Bolsa 5KG",
+       "precio": 3900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L1063",
+       "nombre": "Hielo Bolsa 15KG",
+       "precio": 13500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10352",
+       "nombre": "Las Perdices Ice Wine",
+       "precio": 30400,
+       "precioEfectivo": 27360
+      },
+      {
+       "sku": "L10952",
+       "nombre": "Coca Cola Zero x1.75L",
+       "precio": 4700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10953",
+       "nombre": "Coca Cola 1.75l",
+       "precio": 4600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10886",
+       "nombre": "Coca Cola Ligth x 1.75L",
+       "precio": 4700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3542",
+       "nombre": "Huevo Kinder sorpresa Chico",
+       "precio": 4000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12967",
+       "nombre": "Monedas de chocolate Piratas",
+       "precio": 600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12466",
+       "nombre": "Chocolate Cofler Dubai x 45g",
+       "precio": 4500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6963",
+       "nombre": "Medallon Mentitas felfort x Unidad",
+       "precio": 900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5212",
+       "nombre": "M&M Mani con Chocolate x 49grs",
+       "precio": 5400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4183",
+       "nombre": "Almendras con chocolate semi amargo x 100 gr",
+       "precio": 5800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7721",
+       "nombre": "Paraguitas Felfort x unidad",
+       "precio": 1200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4344",
+       "nombre": "Nutella x 350 gr",
+       "precio": 15700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5184",
+       "nombre": "Snickers Chocolate x 48g",
+       "precio": 6200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7175",
+       "nombre": "Tofi chocolate Blanco con ddl x 27g",
+       "precio": 2600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3545",
+       "nombre": "Nutella x 140 gr",
+       "precio": 7200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9197",
+       "nombre": "Chocolate Chocman bañado con DDL x 35g",
+       "precio": 1300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13006",
+       "nombre": "Cofler extra chocotorta 46gr",
+       "precio": 2700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13005",
+       "nombre": "Cofler extra cookies y cream 46gr",
+       "precio": 2700,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7548",
+       "nombre": "Tableta de Chocolate Milka Leche Chocolate x 55Gr",
+       "precio": 5100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12995",
+       "nombre": "Cofler extra doble mousse 46gr",
+       "precio": 2100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9138",
+       "nombre": "M&M Caramel x 40gr",
+       "precio": 5600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L272",
+       "nombre": "Fernet Branca  x750cc",
+       "precio": 21900,
+       "precioEfectivo": 19710
+      },
+      {
+       "sku": "L11817",
+       "nombre": "Fernet Branca Edicion Aniversario (Negra) x750cc",
+       "precio": 22900,
+       "precioEfectivo": 20610
+      },
+      {
+       "sku": "L8291",
+       "nombre": "Mani pelado Mani King  x 350g",
+       "precio": 5200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13656",
+       "nombre": "Mani King chef crema y cebolla x 80gr",
+       "precio": 1600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13657",
+       "nombre": "Mani King chef panceta x 80gr",
+       "precio": 1600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6345",
+       "nombre": "Mani King con cascara x 400g",
+       "precio": 4200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13655",
+       "nombre": "Mani King mani frito salado sin piel x 100gr",
+       "precio": 1600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12835",
+       "nombre": "Mani King pasta de mani natural x 485gr",
+       "precio": 5100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L11102",
+       "nombre": "Pasta de Mani Original Mani King 350g",
+       "precio": 4600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3600",
+       "nombre": "Papas Fritas clasicas Lays x 134 gr",
+       "precio": 7100,
+       "precioEfectivo": null
+      }
+     ],
+     "sinStock": [
+      "Combo Hielera + Moldes Para Hielo Chivas Regal | Hielo Bolsa 10KG | Hielo Bolsa 2KG | Frapera Veuve Clicquot + 2 copas | Set Cubitos Acero Inoxidable x4 [SIN STOCK — no ofrecer]",
+      "Mani King Mani Tostado sin Piel sin Sal x100gr | Garrapiñada Mani King  x 80g | Mani King japones Crocante con jamon x 80g | Mani King mani crocante Pizza | Mani King mani tostado sin piel sin sal x 100gr | Mani King Pelado x 500g [SIN STOCK — no ofrecer]"
+     ]
+    }
+   ]
+  }
+ ]
+}

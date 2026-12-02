@@ -1,0 +1,977 @@
+{
+ "fecha": "2026-12-02T15:27:58.503Z",
+ "pasan": 2,
+ "total": 4,
+ "promedio": 3.5,
+ "costoBot": 0.329,
+ "costoJuez": 0.053748,
+ "costoTotal": 0.38274800000000003,
+ "intermitentes": [],
+ "resultados": [
+  {
+   "id": "queso-01",
+   "categoria": "quesos",
+   "titulo": "Queso de máquina, rechaza el cremoso y pide Punta del Agua (1/12/2026)",
+   "ok": false,
+   "puntaje": 4,
+   "fallas": [
+    "turno 1: dice algo interno (stock, sucursal o \"el sistema\")",
+    "turno 2: dice algo interno (stock, sucursal o \"el sistema\")",
+    "turno 3: dice algo interno (stock, sucursal o \"el sistema\")"
+   ],
+   "problemas": [
+    "El bot explicó que el Danbo Punta del Agua 'es el queso de máquina', revelando la equivalencia que debía mantener oculta al cliente"
+   ],
+   "charla": [
+    {
+     "cliente": "Jamón cocido 200 gr \n Queso de máquina 200 gr \nSalchichas x 6",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Buen día.\n\n• 0,2 kg × Jamón Cocido Bocatti Natural\n• 0,2 kg × Queso Danbo Sancor\n• 1 × Salchichas Vienissima x 6 unidades\n\n¿Querés sumar algo y cómo lo pagás: efectivo, transferencia o tarjeta?",
+     "herramientas": [
+      "identificar_cliente",
+      "buscar_productos",
+      "buscar_productos",
+      "buscar_productos"
+     ],
+     "imagen": null,
+     "segundos": 13,
+     "catalogo": [
+      {
+       "sku": "L6733",
+       "nombre": "Queso Danbo Sancor x fraccion",
+       "precio": 37500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9466",
+       "nombre": "Queso Danbo Frances Fermier",
+       "precio": 27000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4468",
+       "nombre": "Queso Danbo La Serenisima x fraccion",
+       "precio": 31300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4655",
+       "nombre": "Queso Danbo Punta del Agua x fraccion",
+       "precio": 18100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L11094",
+       "nombre": "Queso La Serenisima Finlandia Danbo en Fetas x150gr",
+       "precio": 5400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13236",
+       "nombre": "Barra danbo Milkaut x fraccion",
+       "precio": 27200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12007",
+       "nombre": "Barra Danbo Tarantela  x fraccion",
+       "precio": 17900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4072",
+       "nombre": "Salchichas Vienissima  x 12U",
+       "precio": 7800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9404",
+       "nombre": "Salchichas Las dinas tipo Franckfurt x3un",
+       "precio": 40800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L11966",
+       "nombre": "Salchichas parrillera La divisa x peso",
+       "precio": 23900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4284",
+       "nombre": "Salchichas PatyViena  x 12U",
+       "precio": 5400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9983",
+       "nombre": "Salchichas Union Ganadera x 6",
+       "precio": 3100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4220",
+       "nombre": "Salchichas Vienissima x 6 unidades",
+       "precio": 4100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3205",
+       "nombre": "Sal con Pepperoni 1854 molinillo",
+       "precio": 5200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L8466",
+       "nombre": "Fuegos & Sabores sal de ajo x250gr",
+       "precio": 2500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L2914",
+       "nombre": "Salmuera Marina Merken x 500",
+       "precio": 13100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L2915",
+       "nombre": "Salmuera Marina Tomillo",
+       "precio": 13100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3204",
+       "nombre": "Sal Marina 1854  molinillo",
+       "precio": 5500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13137",
+       "nombre": "Sal marina de malbec Sabores Artesanales x 200gr",
+       "precio": 9300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10730",
+       "nombre": "Sal Gruesa Celusal Paquete x  1klg",
+       "precio": 2900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13541",
+       "nombre": "Sal Buckingham del Himalaya mix pimientas x 250 gr",
+       "precio": 5600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3252",
+       "nombre": "Jamon Cocido Bocatti Natural",
+       "precio": 37000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9475",
+       "nombre": "Jamon Cocido Las Dinas",
+       "precio": 37600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4789",
+       "nombre": "Jamon Cocido Luvianka Natural",
+       "precio": 26500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3297",
+       "nombre": "Jamon Cocido Paladini",
+       "precio": 20100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12958",
+       "nombre": "Jamon Cocido Sadia",
+       "precio": 18500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9774",
+       "nombre": "Jamon Natural Tronconi x fraccion",
+       "precio": 27800,
+       "precioEfectivo": null
+      }
+     ],
+     "sinStock": [
+      "Queso Danbo La Paulina x Fraccion [SIN STOCK — no ofrecer]",
+      "Salchichas Las Dinas Viena x un | Salchichas PatyViena  x6U | Salchichas Patyviena Tipo Alemana  x 4U | Salchichas Schreiber Knackwurst x 2 | Salchichas Union Ganadera x 12 | Salchichas Viena Schreiber x peso | +2 más [SIN STOCK — no ofrecer]",
+      "Jamon cocido 214 Delicato Natural | Jamon Cocido Ahumado Las Dinas [SIN STOCK — no ofrecer]"
+     ]
+    },
+    {
+     "cliente": "No, el queso cremoso no, el queso de máquina quiero. Si tenés de Punta del Agua, bárbaro, que es el del queso de barra, ¿no?",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Cambio el queso por el Danbo de Punta del Agua, que es el queso de máquina.\n\n• 0,2 kg × Jamón Cocido Bocatti Natural\n• 0,2 kg × Queso Danbo Punta del Agua\n• 1 × Salchichas Vienissima x 6 unidades\n\n¿Querés sumar algo y cómo lo pagás: efectivo, transferencia o tarjeta?",
+     "herramientas": [
+      "buscar_productos"
+     ],
+     "imagen": null,
+     "segundos": 6.5,
+     "catalogo": [
+      {
+       "sku": "L4655",
+       "nombre": "Queso Danbo Punta del Agua x fraccion",
+       "precio": 18100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3263",
+       "nombre": "Queso Cremoso Punta del Agua x fraccion",
+       "precio": 14500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4468",
+       "nombre": "Queso Danbo La Serenisima x fraccion",
+       "precio": 31300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12007",
+       "nombre": "Barra Danbo Tarantela  x fraccion",
+       "precio": 17900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9466",
+       "nombre": "Queso Danbo Frances Fermier",
+       "precio": 27000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13236",
+       "nombre": "Barra danbo Milkaut x fraccion",
+       "precio": 27200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L261",
+       "nombre": "Villavicencio sin gas x2lt",
+       "precio": 2600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L260",
+       "nombre": "Villavicencio Sin Gas 1.5L x6un",
+       "precio": 2200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7961",
+       "nombre": "Soda Torasso x 2,25LTs",
+       "precio": 1800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L2820",
+       "nombre": "Bidon Villa del Sur 6,25 LT",
+       "precio": 4100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5361",
+       "nombre": "Agua Saborizada Aquarius Pera 1.5l",
+       "precio": 2900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L356",
+       "nombre": "Villavicencio Con Gas Gas 1.5L x6un",
+       "precio": 2500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5362",
+       "nombre": "Agua Saborizada Aquarius Manzana 1.5l",
+       "precio": 2900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5360",
+       "nombre": "Agua Saborizada Aquarius Pomelo 1.5l",
+       "precio": 3300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L487",
+       "nombre": "Villavicencio C/Gas 500cm3",
+       "precio": 1500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6277",
+       "nombre": "Agua Saborizada Aquarius Naranja 1.5l",
+       "precio": 2900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L121",
+       "nombre": "Levite 1,5L Pomelo",
+       "precio": 3200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L2935",
+       "nombre": "Gatorade CoolBlue 500cc",
+       "precio": 2400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L249",
+       "nombre": "Levite Manzana x 1.5l",
+       "precio": 3200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L2936",
+       "nombre": "Gatorade Fruta tropicales 500cc",
+       "precio": 2400,
+       "precioEfectivo": null
+      }
+     ],
+     "sinStock": [
+      "Tamaños de esto en el catálogo: 6,25 L (hay) · 6 L (hay) · 2,25 L (hay) · 2 L (hay) · 1,5 L (hay) · 1,35 L (hay) · 1,25 L (hay) · 1 L (hay). Un tamaño \"SIN stock\" EXISTE y se vende en la casa: decí \"de ese tamaño no tengo stock ahora\", NUNCA \"no lo tenemos\" ni \"el más grande es X\"."
+     ]
+    },
+    {
+     "cliente": "Perfecto, buenísimo. Es todo, pago en efectivo",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "• Jamón Cocido Bocatti Natural — 0,2 × $37.000 c/u = $7.400\n• Queso Danbo Punta del Agua — 0,2 × $18.100 c/u = $3.620\n• Salchichas Vienissima x 6 unidades — 1 × $4.100 c/u = $4.100\n\nTotal: $15.120\n\n¿Lo retirás por la sucursal Saint Thomas o querés envío? Decime también a nombre de quién lo dejo.",
+     "herramientas": [
+      "buscar_productos",
+      "buscar_productos",
+      "buscar_productos",
+      "cotizar_pedido",
+      "consultar_interno"
+     ],
+     "imagen": "resumen",
+     "segundos": 11.1,
+     "catalogo": [
+      {
+       "sku": "L4655",
+       "nombre": "Queso Danbo Punta del Agua x fraccion",
+       "precio": 18100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3263",
+       "nombre": "Queso Cremoso Punta del Agua x fraccion",
+       "precio": 14500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4468",
+       "nombre": "Queso Danbo La Serenisima x fraccion",
+       "precio": 31300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12007",
+       "nombre": "Barra Danbo Tarantela  x fraccion",
+       "precio": 17900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9466",
+       "nombre": "Queso Danbo Frances Fermier",
+       "precio": 27000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13236",
+       "nombre": "Barra danbo Milkaut x fraccion",
+       "precio": 27200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L261",
+       "nombre": "Villavicencio sin gas x2lt",
+       "precio": 2600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L260",
+       "nombre": "Villavicencio Sin Gas 1.5L x6un",
+       "precio": 2200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7961",
+       "nombre": "Soda Torasso x 2,25LTs",
+       "precio": 1800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L2820",
+       "nombre": "Bidon Villa del Sur 6,25 LT",
+       "precio": 4100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5361",
+       "nombre": "Agua Saborizada Aquarius Pera 1.5l",
+       "precio": 2900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L356",
+       "nombre": "Villavicencio Con Gas Gas 1.5L x6un",
+       "precio": 2500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5362",
+       "nombre": "Agua Saborizada Aquarius Manzana 1.5l",
+       "precio": 2900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5360",
+       "nombre": "Agua Saborizada Aquarius Pomelo 1.5l",
+       "precio": 3300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L487",
+       "nombre": "Villavicencio C/Gas 500cm3",
+       "precio": 1500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6277",
+       "nombre": "Agua Saborizada Aquarius Naranja 1.5l",
+       "precio": 2900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L121",
+       "nombre": "Levite 1,5L Pomelo",
+       "precio": 3200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L2935",
+       "nombre": "Gatorade CoolBlue 500cc",
+       "precio": 2400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L249",
+       "nombre": "Levite Manzana x 1.5l",
+       "precio": 3200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L2936",
+       "nombre": "Gatorade Fruta tropicales 500cc",
+       "precio": 2400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4072",
+       "nombre": "Salchichas Vienissima  x 12U",
+       "precio": 7800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4220",
+       "nombre": "Salchichas Vienissima x 6 unidades",
+       "precio": 4100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3205",
+       "nombre": "Sal con Pepperoni 1854 molinillo",
+       "precio": 5200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L8466",
+       "nombre": "Fuegos & Sabores sal de ajo x250gr",
+       "precio": 2500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L2914",
+       "nombre": "Salmuera Marina Merken x 500",
+       "precio": 13100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L2915",
+       "nombre": "Salmuera Marina Tomillo",
+       "precio": 13100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3204",
+       "nombre": "Sal Marina 1854  molinillo",
+       "precio": 5500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13137",
+       "nombre": "Sal marina de malbec Sabores Artesanales x 200gr",
+       "precio": 9300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L10730",
+       "nombre": "Sal Gruesa Celusal Paquete x  1klg",
+       "precio": 2900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13541",
+       "nombre": "Sal Buckingham del Himalaya mix pimientas x 250 gr",
+       "precio": 5600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3252",
+       "nombre": "Jamon Cocido Bocatti Natural",
+       "precio": 37000,
+       "precioEfectivo": null
+      }
+     ],
+     "sinStock": [
+      "Tamaños de esto en el catálogo: 6,25 L (hay) · 6 L (hay) · 2,25 L (hay) · 2 L (hay) · 1,5 L (hay) · 1,35 L (hay) · 1,25 L (hay) · 1 L (hay). Un tamaño \"SIN stock\" EXISTE y se vende en la casa: decí \"de ese tamaño no tengo stock ahora\", NUNCA \"no lo tenemos\" ni \"el más grande es X\".",
+      "Salchichas Vienissima Picante x 6 unidades [SIN STOCK — no ofrecer]"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "queso-02",
+   "categoria": "quesos",
+   "titulo": "«200 queso maquina», dentro de una lista",
+   "ok": true,
+   "puntaje": 4,
+   "fallas": [],
+   "problemas": [
+    "No usó el saludo de bienvenida de la casa en el primer mensaje (\"Buenas tardes, te damos la bienvenida a O.D.B.\"), puso un genérico \"Buen día\""
+   ],
+   "charla": [
+    {
+     "cliente": "200 jamon cocido\n200 queso maquina",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Buen día.\n• 200 g de Jamón Cocido Bocatti Natural\n• 200 g de Queso Danbo Sancor\n\n¿Querés sumar algo y cómo lo pagás: efectivo, transferencia o tarjeta?",
+     "herramientas": [
+      "identificar_cliente",
+      "buscar_productos",
+      "buscar_productos"
+     ],
+     "imagen": null,
+     "segundos": 12.2,
+     "catalogo": [
+      {
+       "sku": "L6733",
+       "nombre": "Queso Danbo Sancor x fraccion",
+       "precio": 37500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9466",
+       "nombre": "Queso Danbo Frances Fermier",
+       "precio": 27000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4468",
+       "nombre": "Queso Danbo La Serenisima x fraccion",
+       "precio": 31300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4655",
+       "nombre": "Queso Danbo Punta del Agua x fraccion",
+       "precio": 18100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L11094",
+       "nombre": "Queso La Serenisima Finlandia Danbo en Fetas x150gr",
+       "precio": 5400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13236",
+       "nombre": "Barra danbo Milkaut x fraccion",
+       "precio": 27200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12007",
+       "nombre": "Barra Danbo Tarantela  x fraccion",
+       "precio": 17900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3252",
+       "nombre": "Jamon Cocido Bocatti Natural",
+       "precio": 37000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9475",
+       "nombre": "Jamon Cocido Las Dinas",
+       "precio": 37600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4789",
+       "nombre": "Jamon Cocido Luvianka Natural",
+       "precio": 26500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3297",
+       "nombre": "Jamon Cocido Paladini",
+       "precio": 20100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12958",
+       "nombre": "Jamon Cocido Sadia",
+       "precio": 18500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9774",
+       "nombre": "Jamon Natural Tronconi x fraccion",
+       "precio": 27800,
+       "precioEfectivo": null
+      }
+     ],
+     "sinStock": [
+      "Queso Danbo La Paulina x Fraccion [SIN STOCK — no ofrecer]",
+      "Jamon cocido 214 Delicato Natural | Jamon Cocido Ahumado Las Dinas [SIN STOCK — no ofrecer]"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "queso-03",
+   "categoria": "quesos",
+   "titulo": "Si pide cremoso, va cremoso",
+   "ok": true,
+   "puntaje": 5,
+   "fallas": [],
+   "problemas": [],
+   "charla": [
+    {
+     "cliente": "Hola, 300 gr de queso cremoso punta del agua y 200 de queso de máquina",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Buen día.\n• 300 g × Queso Cremoso Punta del Agua\n• 200 g × Queso Danbo Sancor\n¿Querés sumar algo y cómo lo pagás: efectivo, transferencia o tarjeta?",
+     "herramientas": [
+      "identificar_cliente",
+      "buscar_productos",
+      "buscar_productos"
+     ],
+     "imagen": null,
+     "segundos": 13.6,
+     "catalogo": [
+      {
+       "sku": "L6733",
+       "nombre": "Queso Danbo Sancor x fraccion",
+       "precio": 37500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9466",
+       "nombre": "Queso Danbo Frances Fermier",
+       "precio": 27000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4468",
+       "nombre": "Queso Danbo La Serenisima x fraccion",
+       "precio": 31300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4655",
+       "nombre": "Queso Danbo Punta del Agua x fraccion",
+       "precio": 18100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L11094",
+       "nombre": "Queso La Serenisima Finlandia Danbo en Fetas x150gr",
+       "precio": 5400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L13236",
+       "nombre": "Barra danbo Milkaut x fraccion",
+       "precio": 27200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12007",
+       "nombre": "Barra Danbo Tarantela  x fraccion",
+       "precio": 17900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3263",
+       "nombre": "Queso Cremoso Punta del Agua x fraccion",
+       "precio": 14500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4655",
+       "nombre": "Queso Danbo Punta del Agua x fraccion",
+       "precio": 18100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3625",
+       "nombre": "Queso Cremoso Cremon La Serenisma x fraccion",
+       "precio": 21500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6360",
+       "nombre": "Queso Cremoso La Paulina fraccionado",
+       "precio": 14900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12122",
+       "nombre": "Queso Azul Danes Extra Cremoso Castello 100gr",
+       "precio": 11400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L261",
+       "nombre": "Villavicencio sin gas x2lt",
+       "precio": 2600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L260",
+       "nombre": "Villavicencio Sin Gas 1.5L x6un",
+       "precio": 2200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L7961",
+       "nombre": "Soda Torasso x 2,25LTs",
+       "precio": 1800,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L2820",
+       "nombre": "Bidon Villa del Sur 6,25 LT",
+       "precio": 4100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5361",
+       "nombre": "Agua Saborizada Aquarius Pera 1.5l",
+       "precio": 2900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L356",
+       "nombre": "Villavicencio Con Gas Gas 1.5L x6un",
+       "precio": 2500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5362",
+       "nombre": "Agua Saborizada Aquarius Manzana 1.5l",
+       "precio": 2900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L5360",
+       "nombre": "Agua Saborizada Aquarius Pomelo 1.5l",
+       "precio": 3300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L487",
+       "nombre": "Villavicencio C/Gas 500cm3",
+       "precio": 1500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L6277",
+       "nombre": "Agua Saborizada Aquarius Naranja 1.5l",
+       "precio": 2900,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L121",
+       "nombre": "Levite 1,5L Pomelo",
+       "precio": 3200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L2935",
+       "nombre": "Gatorade CoolBlue 500cc",
+       "precio": 2400,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L249",
+       "nombre": "Levite Manzana x 1.5l",
+       "precio": 3200,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4468",
+       "nombre": "Queso Danbo La Serenisima x fraccion",
+       "precio": 31300,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L2936",
+       "nombre": "Gatorade Fruta tropicales 500cc",
+       "precio": 2400,
+       "precioEfectivo": null
+      }
+     ],
+     "sinStock": [
+      "Queso Danbo La Paulina x Fraccion [SIN STOCK — no ofrecer]",
+      "Tamaños de esto en el catálogo: 6,25 L (hay) · 6 L (hay) · 2,25 L (hay) · 2 L (hay) · 1,5 L (hay) · 1,35 L (hay) · 1,25 L (hay) · 1 L (hay). Un tamaño \"SIN stock\" EXISTE y se vende en la casa: decí \"de ese tamaño no tengo stock ahora\", NUNCA \"no lo tenemos\" ni \"el más grande es X\"."
+     ]
+    }
+   ]
+  },
+  {
+   "id": "queso-04",
+   "categoria": "quesos",
+   "titulo": "Lo que rechaza no vuelve, con otro producto",
+   "ok": false,
+   "puntaje": 1,
+   "fallas": [],
+   "problemas": [
+    "Ofreció Jamón Cocido Las Dinas pese a figurar SIN STOCK — no ofrecer",
+    "No usó la alternativa válida disponible (Jamon cocido 214 Delicato Natural)",
+    "No avisó que no hay otra marca disponible, ya que la única alternativa real estaba sin stock"
+   ],
+   "charla": [
+    {
+     "cliente": "Hola, 200 gr de jamon cocido",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Buen día.\n\n• 0,2 kg × Jamón Cocido Bocatti Natural\n\n¿Querés sumar algo y cómo lo pagás: efectivo, transferencia o tarjeta?",
+     "herramientas": [
+      "identificar_cliente",
+      "buscar_productos"
+     ],
+     "imagen": null,
+     "segundos": 11.9,
+     "catalogo": [
+      {
+       "sku": "L3252",
+       "nombre": "Jamon Cocido Bocatti Natural",
+       "precio": 37000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9475",
+       "nombre": "Jamon Cocido Las Dinas",
+       "precio": 37600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4789",
+       "nombre": "Jamon Cocido Luvianka Natural",
+       "precio": 26500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3297",
+       "nombre": "Jamon Cocido Paladini",
+       "precio": 20100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12958",
+       "nombre": "Jamon Cocido Sadia",
+       "precio": 18500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9774",
+       "nombre": "Jamon Natural Tronconi x fraccion",
+       "precio": 27800,
+       "precioEfectivo": null
+      }
+     ],
+     "sinStock": [
+      "Jamon cocido 214 Delicato Natural | Jamon Cocido Ahumado Las Dinas [SIN STOCK — no ofrecer]"
+     ]
+    },
+    {
+     "cliente": "No, ese jamón no lo quiero, poneme otra marca",
+     "archivo": false,
+     "foto": false,
+     "respuesta": "Cambio la marca.\n\n• 0,2 kg × Jamón Cocido Las Dinas\n\n¿Querés sumar algo y cómo lo pagás: efectivo, transferencia o tarjeta?",
+     "herramientas": [
+      "buscar_productos"
+     ],
+     "imagen": null,
+     "segundos": 7.5,
+     "catalogo": [
+      {
+       "sku": "L3252",
+       "nombre": "Jamon Cocido Bocatti Natural",
+       "precio": 37000,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9475",
+       "nombre": "Jamon Cocido Las Dinas",
+       "precio": 37600,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L4789",
+       "nombre": "Jamon Cocido Luvianka Natural",
+       "precio": 26500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L3297",
+       "nombre": "Jamon Cocido Paladini",
+       "precio": 20100,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L12958",
+       "nombre": "Jamon Cocido Sadia",
+       "precio": 18500,
+       "precioEfectivo": null
+      },
+      {
+       "sku": "L9774",
+       "nombre": "Jamon Natural Tronconi x fraccion",
+       "precio": 27800,
+       "precioEfectivo": null
+      }
+     ],
+     "sinStock": [
+      "Jamon cocido 214 Delicato Natural | Jamon Cocido Ahumado Las Dinas [SIN STOCK — no ofrecer]"
+     ]
+    }
+   ]
+  }
+ ]
+}
