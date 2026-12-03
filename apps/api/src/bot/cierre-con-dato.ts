@@ -194,8 +194,9 @@ export function soloElDato(textoCliente: string, q: { tipo?: string; nombre?: st
 // «Hola, soy Leandro», «Dale, envialo a casa») lo decide el modelo.
 // ============================================================
 
-const SI_SOLO = String.raw`(?:si|dale|ok|listo|confirmo|confirmalo|confirmame|confirma|confirmado|de acuerdo|hacelo|armalo|cerralo|perfecto|joya|genial|barbaro|de una|buenisimo|claro|correcto|es correcto|exacto|esta bien|👍|👌)`;
-const CORTESIA = String.raw`(?:si|dale|ok|listo|confirmo|confirmalo|confirmame|confirma|confirmado|de acuerdo|hacelo|armalo|cerralo|perfecto|joya|genial|barbaro|de una|buenisimo|claro|correcto|es correcto|exacto|esta bien|👍|👌|bueno|gracias+|muchas gracias|mil gracias|porfa|por favor|nomas|el pedido|(?:en )?efectivo|con tarjeta|(?:por |con )?transferencia)`;
+// (3/12/2026) «va» también es OK (el pedido en cuatro pasos: proceso-pedido.ts)
+const SI_SOLO = String.raw`(?:si|dale|ok|va|listo|confirmo|confirmalo|confirmame|confirma|confirmado|de acuerdo|hacelo|armalo|cerralo|perfecto|joya|genial|barbaro|de una|buenisimo|claro|correcto|es correcto|exacto|esta bien|👍|👌)`;
+const CORTESIA = String.raw`(?:si|dale|ok|va|listo|confirmo|confirmalo|confirmame|confirma|confirmado|de acuerdo|hacelo|armalo|cerralo|perfecto|joya|genial|barbaro|de una|buenisimo|claro|correcto|es correcto|exacto|esta bien|👍|👌|bueno|gracias+|muchas gracias|mil gracias|porfa|por favor|nomas|el pedido|(?:en )?efectivo|con tarjeta|(?:por |con )?transferencia)`;
 const RE_SI_LIMPIO = new RegExp(String.raw`^(?:bueno[\s,.!]+)?${SI_SOLO}(?:[\s,.!]+${CORTESIA})*[\s,.!]*$`, 'u');
 // «para retirar» repite lo que el resumen de un retiro ya dice
 const RE_COLA_RETIRO = /[\s,]+(?:es\s+)?para\s+(?:retirar|retiro|pasar\s+a\s+buscar)(?:\s+(?:en\s+)?(?:la\s+)?(?:sucursal|el\s+local)(?:\s+saint\s+thomas)?)?[\s.!]*$/;

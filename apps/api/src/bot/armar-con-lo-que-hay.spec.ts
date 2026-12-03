@@ -31,13 +31,14 @@ describe('preparar_pedido arma el resumen con lo que hay', () => {
     const out = await s.prepararPedido('111', 'pedidos', { tipo: 'pickup', nombre: 'Leandro', items: [{ sku: 'a', cantidad: 1 }] }, undefined, undefined, undefined, ['El té verde Twinings no lo tengo disponible ahora en esa cantidad.']);
     expect(out.total).toBe(17200);
     expect(out.renglones.map((x: any) => x.nombre)).toEqual(['Yerba La Mañanita 1 kg', 'Manteca La Serenísima 200 g']);
-    expect(out.resumen).not.toMatch(/Twinings/);
+    // (3/12/2026) lo que no hay va arriba, de entrada (proceso-pedido.ts)
+    expect(out.resumen.split('\n')[0]).toBe('De esto no tengo: 10 × Té verde Twinings x 10.');
     expect(out.resumen).toMatch(/Total: \$17\.200/);
     expect(out.sinIncluir).toEqual(['Té verde Twinings x 10']);
     expect(inserts[0].total).toBe(17200);
   });
-  it('si no queda nada para armar, como antes: no se puede confirmar', async () => {
+  it('si no queda nada para armar, no hay resumen: solo lo que no hay', async () => {
     const { s } = armar([r('Té verde Twinings x 10', 10, 1500, { alcanzaElStock: false })]);
-    await expect(s.prepararPedido('111', 'pedidos', { tipo: 'pickup', nombre: 'Leandro', items: [{ sku: 'a', cantidad: 1 }] })).rejects.toThrow(/No se puede confirmar/);
+    await expect(s.prepararPedido('111', 'pedidos', { tipo: 'pickup', nombre: 'Leandro', items: [{ sku: 'a', cantidad: 1 }] })).rejects.toThrow(/De esto no tengo: 10 × Té verde Twinings x 10\./);
   });
 });

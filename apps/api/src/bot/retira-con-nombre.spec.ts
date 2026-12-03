@@ -26,17 +26,22 @@ function armar() {
 }
 
 describe('retiro: el nombre de quien lo pasa a buscar', () => {
-  it('sin nombre no se arma el resumen: se pregunta solo eso', async () => {
+  // (3/12/2026, el pedido en cuatro pasos: proceso-pedido.ts) el nombre ya no se pregunta: va el de su
+  // ficha, el de su último envío o el de su WhatsApp; si no hay ninguno, el resumen va sin nombre
+  it('sin nombre no se pregunta: va el de su WhatsApp', async () => {
     const { s, inserts } = armar();
-    await expect(s.prepararPedido('111', 'pedidos', { tipo: 'pickup', nombre: '', items: [{ sku: 'picada', cantidad: 3 }] }))
-      .rejects.toThrow(/¿A nombre de quién lo retiran\?/);
-    expect(inserts).toHaveLength(0);
+    s.nombreDeContacto = jest.fn(async () => 'Vany Providencia');
+    const out = await s.prepararPedido('111', 'pedidos', { tipo: 'pickup', nombre: '', items: [{ sku: 'picada', cantidad: 3 }] });
+    expect(out.resumen).toMatch(/^Retiro en la sucursal Saint Thomas\. Retira Vany Providencia\.$/m);
+    expect(inserts[0].nombre).toBe('Vany Providencia');
   });
 
-  it('el relleno del modelo no cuenta como nombre', async () => {
+  it('el relleno del modelo no cuenta como nombre, y sin ninguno el resumen va igual, sin nombre', async () => {
     const { s } = armar();
-    await expect(s.prepararPedido('111', 'pedidos', { tipo: 'pickup', nombre: 'N/A', items: [{ sku: 'picada', cantidad: 3 }] }))
-      .rejects.toThrow(/falta el nombre de quien lo pasa a buscar/);
+    s.nombreDeContacto = jest.fn(async () => 'Cliente sin identificar');
+    const out = await s.prepararPedido('111', 'pedidos', { tipo: 'pickup', nombre: 'N/A', items: [{ sku: 'picada', cantidad: 3 }] });
+    expect(out.resumen).toMatch(/^Retiro en la sucursal Saint Thomas\.\n¿Lo confirmo\?$/m);
+    expect(out.resumen).not.toMatch(/N\/A|¿A nombre/);
   });
 
   it('con nombre, el resumen dice quién retira y la cotización lo guarda', async () => {

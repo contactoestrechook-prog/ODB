@@ -61,12 +61,12 @@ describe('el último envío de quien ya compró (Mari Santa Rita 1903)', () => {
 });
 
 describe('las reglas en el prompt', () => {
-  test('el pago contesta la pregunta del cierre y la lista nunca va sola', () => {
-    expect(SYSTEM_PEDIDOS).toMatch(/si junto con eso \(o ya antes\) dijo cómo paga, contestó la pregunta del cierre/);
-    expect(SYSTEM_PEDIDOS).toMatch(/Nunca mandes la lista sin precios y sin una pregunta/);
-    expect(SYSTEM_PEDIDOS).toMatch(/o cuando contesta cómo paga a la pregunta del paso 1\), cotizar_pedido/);
+  // (3/12/2026) el pedido en cuatro pasos (proceso-pedido.ts): la lista va siempre con precios, y
+  // a quien ya compró no se le pregunta la entrega: va su último envío
+  test('la lista nunca va sin precios', () => {
+    expect(SYSTEM_PEDIDOS).toMatch(/Nunca mandes una lista sin precios/);
   });
-  test('a quien ya compró se le propone el último envío', () => {
-    expect(SYSTEM_PEDIDOS).toMatch(/si identificar_cliente trae ultimoEnvio, no le pidas la dirección ni el nombre de cero/);
+  test('a quien ya compró, su último envío, sin preguntar', () => {
+    expect(SYSTEM_PEDIDOS).toMatch(/Si no dijo nada, el ultimoEnvio de identificar_cliente/);
   });
 });

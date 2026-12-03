@@ -2,7 +2,7 @@ import { bajarMediaMeta } from '../comun/meta';
 import { transcribirAudio } from '../comun/transcribir';
 import { aceptoLaDireccionPropuesta, envioGuardado, esperaRetiroOEnvio, eligeRetiroOEnvio, eligioModalidad } from './entrega';
 import { esContestadorAutomatico } from './contestador';
-import { elegirPorDefecto, puedeCotizar } from './completo';
+import { elegirPorDefecto } from './completo';
 import { conDescuentoEfectivo, porcentajeEfectivo, RUBROS_DESCUENTO_EFECTIVO, tieneDescuentoEfectivo } from './descuento-efectivo';
 import { esProbador, esSilenciado, loQueQuedoSinContestar, MOTIVO_PANEL, MOTIVO_TELEFONO, minutosPausaTelefono, motivoAlVolver, vencePausaSinEscribir, vencePausaTelefono } from './pausa';
 import { enHorarioDeMensajes } from '../reemplazos/reemplazos';
@@ -26,6 +26,7 @@ import { avisoDeLaBusqueda, avisoDeQuesoDeMaquina, comoEstaEnElCatalogo, noVaPor
 import { recortarBusqueda, topeDeBusqueda } from './tope-busqueda';
 import { audioDeclarado, estadoOgg } from './ogg';
 import { separarDelDia } from './dia';
+import { entregaPorDefecto, lineaNoTengo, renglonNoTengo, respuestaPedidoConfirmado } from './proceso-pedido';
 import { atiendeUnaPersona, avisoEsperaPorWhatsapp, decisionSesion, esperasParaAvisar, motivoDeSilencio, pideRespuesta } from './pausa';
 import { type ArchivoDelTurno, comprobanteYaRegistrado, conDatosDePago, datosDePagoParaResumen, leerImporteDelComprobante, type MensajeDeCharla, notasSinPagado, pedidoPorComprobante, respuestaAlComprobanteRepetido, respuestaPedidoPorComprobante, RE_LO_CONFIRMO, totalEfectivoDe } from './pago-confirma';
 import { aliasAlListo, bloqueDeAlias, datosParaTransferir, ESTADOS_ANTES_DE_LISTO, ESTADOS_LISTO, formaDePagoDeNotas, totalPorTransferencia } from '../pedidos/alias-al-listo';
@@ -125,7 +126,6 @@ const PREFIJO_VIVO_MS = 60 * 60_000;
 function marcaDelPrefijo(): Anthropic.CacheControlEphemeral {
   return process.env.ODB_BOT_CACHE_PREFIJO === '1h' ? { type: 'ephemeral', ttl: '1h' } : { type: 'ephemeral' };
 }
-const TODAVIA_SIN_PRECIOS = 'TODAVÍA NO PASES PRECIOS (regla del dueño): primero confirmá que el pedido está completo. Respondé con la lista de lo que anotaste, un renglón por producto «• cantidad × producto puntual», SIN precios ni total, y una sola pregunta: «¿Querés sumar algo y cómo lo pagás: efectivo, transferencia o tarjeta?» (si ya dijo cómo paga, solo «¿Querés sumar algo?»). Si algo no tiene stock o hay que elegir variante, decilo en esa lista. Recién cuando el cliente confirme que está completo, cotizar_pedido.';
 
 
 /**
@@ -166,7 +166,8 @@ function sinOraciones(texto: string, dice: (oracion: string) => boolean): string
 }
 
 // el mensaje con que el bot confirma un pedido: por el «sí» o por el comprobante
-export const RE_PEDIDO_CONFIRMADO = /^(?:Pedido \S+ confirmado(?: a nombre de [^.\n]+)?\.|Recibido\.\s+Tu pedido \S+ quedó confirmado)/;
+// (3/12/2026) también «Listo, pedido X confirmado.», la confirmación de una línea (proceso-pedido.ts)
+export const RE_PEDIDO_CONFIRMADO = /^(?:(?:Listo, p|P)edido \S+ confirmado(?: a nombre de [^.\n]+)?\.|Recibido\.\s+Tu pedido \S+ quedó confirmado)/;
 
 // LOS TEMAS DE LAS CONSULTAS DEL TURNO (5/10/2026). Desde el 6/10/2026 al cliente
 // no se le avisa nada (consulta silenciosa): sirven para decirle al modelo qué
@@ -2508,8 +2509,6 @@ export class BotService {
         case 'preparar_pedido': {
           // el comprobante ya creó el pedido en este turno: otro resumen armaría un segundo pedido
           if (ctx.fallos?.get('__pedido_creado__') === 1) { out = { error: 'El pedido ya quedó confirmado en este turno: no prepares otro. La respuesta al cliente la arma el sistema.' }; break; }
-          // con la indicación de la caja («Al bot», 28/11/2026) el precio ya está autorizado: se cotiza
-          if (!ctx.deLaCaja && !puedeCotizar(ctx.textoCliente ?? '', ctx.ultimosBot ?? [], (ctx.ultimosCliente ?? []).slice(0, -1))) { out = { error: TODAVIA_SIN_PRECIOS }; break; }
           // las notas salen en el resumen que lee el cliente: nunca «pagado» (5/10/2026)
           if (input && typeof input.notas === 'string') input.notas = notasSinPagado(input.notas);
           out = await this.prepararPedido(telefono, linea, input, ctx.textoCliente, ctx.ultimoBot, ctx.ultimosCliente, ctx.ultimosBot);
@@ -2618,17 +2617,7 @@ export class BotService {
           break;
         }
         case 'cotizar_pedido': {
-          if (!ctx.deLaCaja && !puedeCotizar(ctx.textoCliente ?? '', ctx.ultimosBot ?? [], (ctx.ultimosCliente ?? []).slice(0, -1))) {
-            // frena los precios, pero avisa lo que no alcanza: sin cantidades de
-            // stock a la vista, el bot no tenía cómo saberlo (500 Fernet, 1/10/2026)
-            let faltan = '';
-            try {
-              const prueba: any = await this.cotizarPedido((input.items ?? []).map((i: any) => ({ sku: String(i.sku), cantidad: Number(i.cantidad) })), telefono);
-              const cortos = (prueba?.renglones ?? []).filter((r: any) => r.alcanzaElStock === false).map((r: any) => r.nombre);
-              if (cortos.length) faltan = ` OJO: de ${cortos.join(', ')} NO hay disponible la cantidad que pide. En esa misma lista decile que esa cantidad no la tenés disponible ahora (sin decir cuántas hay) y llamá consultar_interno (area administracion), sin decirle nada de eso al cliente.`;
-            } catch { /* sin datos de stock: sigue la guarda */ }
-            out = { error: TODAVIA_SIN_PRECIOS + faltan }; break;
-          }
+          // (3/12/2026) sin «todavía no pases precios»: el pedido se cotiza entero al llegar (proceso-pedido.ts)
           out = await this.cotizarPedido(
             (input.items ?? []).map((i: any) => ({ sku: String(i.sku), cantidad: Number(i.cantidad) })),
             telefono,
@@ -3344,17 +3333,15 @@ export class BotService {
       const unidadesPorVenta = Number(prod.unidades_pack ?? 1);
       const cantidades = cantidadesIndividuales(String(ctxCliente?.textoCliente ?? ''));
       if (!prod.vendido_por_peso && !Number.isInteger(cantidad)) {
-        renglones.push({ sku, cantidad, error: 'Este producto se vende por unidades enteras; no se puede fraccionar.' }); hayFaltantes = true; continue;
+        renglones.push({ sku, nombre: prod.nombre, cantidad, error: 'Este producto se vende por unidades enteras; no se puede fraccionar.' }); hayFaltantes = true; continue;
       }
-      if (cantidades.length && this.presentacionAmbigua(prod.nombre, prod.unidades_pack)) {
-        renglones.push({ sku, cantidad, error: 'Contenido del envase no verificado. Consultá al local antes de cotizar unidades individuales de este artículo.' });
-        hayFaltantes = true;
-        continue;
-      }
+      // (3/12/2026, el pedido en cuatro pasos) el contenido del envase sin verificar ya no frena el
+      // renglón: va con la cantidad que pidió, en la unidad del SKU, y lo verifica quien arma. Antes
+      // el «3 botellas sueltas» de un renglón dejaba afuera la manzanilla del renglón de al lado.
       if (items.length === 1 && cantidades.length === 1 && !/\b(packs?|cajas?|bultos?)\b/i.test(ctxCliente?.textoCliente ?? '')) {
         const solicitadas = cantidades[0];
         if (cantidad * unidadesPorVenta !== solicitadas) {
-          renglones.push({ sku, cantidad, unidadesPorVenta, error: `El cliente pidió ${solicitadas} unidades individuales; cada unidad de venta contiene ${unidadesPorVenta}. No cambies la cantidad solicitada. Si no se puede vender esa cantidad exacta, preguntá antes de redondear o sustituir.` });
+          renglones.push({ sku, nombre: prod.nombre, cantidad, unidadesPorVenta, error: `El cliente pidió ${solicitadas} unidades individuales; cada unidad de venta contiene ${unidadesPorVenta}. No cambies la cantidad solicitada. Si no se puede vender esa cantidad exacta, preguntá antes de redondear o sustituir.` });
           hayFaltantes = true;
           continue;
         }
@@ -3457,25 +3444,23 @@ export class BotService {
   }
 
   async prepararPedido(telefono: string, linea: string, input: any, textoCliente?: string, ultimoBot?: string, dichoPorElCliente?: string[], ultimosDichos?: string[]) {
-    const tipo = input.tipo;
-    if (!['pickup', 'domicilio'].includes(tipo)) throw new BadRequestException('Falta elegir retiro o envío');
-    // RETIRO O ENVÍO LO ELIGE EL CLIENTE (23/9/2026). Si el bot acaba de
-    // preguntarlo y el cliente contestó otra cosa ("sumale 1 smirnoff"), el
-    // modelo ponía "Retiro en la sucursal Saint Thomas" por su cuenta.
-    // (2/12/2026) a quien ya compró se le propone la dirección del último envío: su «sí» la elige
-    const aceptoLaGuardada = tipo === 'domicilio' && aceptoLaDireccionPropuesta(String(input.direccion ?? ''), ultimoBot ?? '', textoCliente ?? '');
-    if (!aceptoLaGuardada && ((esperaRetiroOEnvio(ultimoBot ?? '') && !eligeRetiroOEnvio(textoCliente ?? '')) || (dichoPorElCliente && !eligioModalidad(tipo, String(input.direccion ?? ''), dichoPorElCliente)))) {
-      throw new BadRequestException('El cliente todavía NO eligió retiro o envío: cotizá lo nuevo con cotizar_pedido y volvé a preguntarle si lo retira por la sucursal Saint Thomas o se lo enviamos.');
-    }
-    // el modelo llena los campos obligatorios con basura cuando no tiene el dato
+    // EL PEDIDO EN CUATRO PASOS (Leandro, 3/12/2026, con candado: «llega el pedido, lo analiza, si
+    // hay un faltante lo dice de entrada, después pasa el pedido, y con el OK lo pasa adentro; basta
+    // de tanta charla»). Al cliente no se le pregunta nada antes del resumen: lo que no dijo lo
+    // completa el sistema. Entrega: la que pidió; si no, la de su último envío; si no, retiro en la
+    // sucursal Saint Thomas. Nombre: el que dijo, el de su ficha, el del último envío o el de su
+    // WhatsApp. Si lo quiere distinto, lo corrige al contestar el resumen. (Antes se preguntaba
+    // retiro o envío, el nombre y la dirección, uno por uno: proceso-pedido.spec.ts.)
     for (const k of ['nombre', 'direccion', 'notas', 'entrega_fecha', 'entrega_franja']) input[k] = campoLimpio(input[k]);
-    const nombre = nombreLimpio(input.nombre);
-    const direccion = String(input.direccion ?? '').trim();
-    if (tipo === 'domicilio' && (!nombre || !/[a-záéíóúñ]/i.test(direccion) || !/\d/.test(direccion))) throw new BadRequestException('Para envío faltan nombre y dirección con calle y número');
-    // QUIÉN LO PASA A BUSCAR (Leandro, 12/10/2026: «siempre que piden picadas o pedidos a retirar
-    // por el local necesitamos el nombre de quien retira»). Una sola pregunta y, si ya vio la
-    // lista con el total, el nombre solo confirma (paso 3a, cierre-con-dato.ts).
-    if (tipo === 'pickup' && !nombre) throw new BadRequestException('Para retiro falta el nombre de quien lo pasa a buscar. Preguntale SOLO eso, en una línea: «¿A nombre de quién lo retiran?», sin volver a mostrar la lista ni preguntar otra cosa. Con el nombre, llamá preparar_pedido con ese nombre.');
+    const ident = await this.identificarCliente(telefono);
+    const completo = entregaPorDefecto({
+      tipo: input.tipo, nombre: nombreLimpio(input.nombre), direccion: String(input.direccion ?? '').trim(),
+      ultimoEnvio: ident.ultimoEnvio ?? null, nombreFicha: ident.nombre ?? null,
+      nombreWhatsapp: await this.nombreDeContacto(telefono).catch(() => ''),
+    });
+    let tipo = completo.tipo;
+    const nombre = completo.nombre;
+    const direccion = completo.direccion;
     const items = agruparItems(input.items ?? []);
     if (items.length > maxRenglonesBot() || items.reduce((n, i) => n + i.cantidad, 0) > maxUnidadesBot()) throw new BadRequestException('El pedido supera el máximo del canal WhatsApp; debe tomarlo el equipo');
     // la aclaración de cada renglón («limón» del Saphirus VARIOS) llega a quien arma (20/11/2026)
@@ -3492,25 +3477,21 @@ export class BotService {
     const sirve = (r: any) => !r.error && r.alcanzaElStock !== false;
     const quedan = todo.renglones.filter(sirve);
     const afuera = todo.renglones.filter((r: any) => !sirve(r)).map((r: any) => String(r.nombre ?? r.sku));
-    if (!quedan.length || !todo.sucursalId) throw new BadRequestException('No se puede confirmar: falta stock, precio o un dato de la presentación');
+    // lo que no hay, con lo que pidió: «De esto no tengo: 8 × Coca Cola Zero 1,75 L» (3/12/2026)
+    const noTengo = todo.renglones.filter((r: any) => !sirve(r) && r.nombre).map((r: any) => renglonNoTengo(r.cantidad, String(r.nombre)));
+    // lo que pidió y no está en el catálogo, como lo pidió (lo pasa el modelo en no_tengo)
+    for (const x of Array.isArray(input.no_tengo) ? input.no_tengo : []) { const n = String(x ?? '').trim().slice(0, 80); if (n && !noTengo.includes(n)) noTengo.push(n); }
+    if (!quedan.length || !todo.sucursalId) throw new BadRequestException(`No hay nada de lo pedido: contestá SOLO «${lineaNoTengo(noTengo.length ? noTengo : afuera)}», sin ofrecer otra cosa.`);
     const redondo = (n: number) => Math.round(n * 100) / 100;
     const totalQuedan = redondo(quedan.reduce((t: number, r: any) => t + Number(r.subtotal ?? 0), 0));
     const efectivoQuedan = redondo(quedan.reduce((t: number, r: any) => t + Number(r.subtotalEfectivo ?? r.subtotal ?? 0), 0));
-    // lo que queda afuera y el cliente no sabe: se dice una vez en el resumen (lo que ya se le dijo, no)
-    const dicho = (ultimosDichos ?? []).join('\n').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    const yaLoSabe = (nombre: string) => {
-      const palabras = nombre.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !/^\d/.test(w));
-      return palabras.slice(0, 2).every((w) => dicho.includes(w)) && /no (?:lo |la |los |las )?tengo|no hay|sin stock|no .{0,20}disponible/.test(dicho);
-    };
-    const sinDecir = afuera.filter((n: string) => !yaLoSabe(n));
     const cot: any = afuera.length
       ? { ...todo, renglones: quedan, hayFaltantes: false, total: totalQuedan, ...(Math.round(efectivoQuedan) < Math.round(totalQuedan) ? { totalEfectivo: efectivoQuedan } : { totalEfectivo: undefined }) }
       : todo;
-    // PEDIDO MÍNIMO PARA ENVÍO (Leandro, 25/9/2026): $70.000. El retiro no tiene mínimo.
-    if (tipo === 'domicilio' && cot.total < envioMinimo()) {
-      throw new BadRequestException(`El envío a domicilio es para pedidos desde $${pesos(envioMinimo())} y este suma $${pesos(cot.total)}. Decíselo al cliente con esos números y ofrecé sumar productos o retirarlo sin mínimo en la sucursal Saint Thomas. No lo prepares como envío.`);
-    }
-    const ident = await this.identificarCliente(telefono);
+    // PEDIDO MÍNIMO PARA ENVÍO (Leandro, 25/9/2026): $70.000. El retiro no tiene mínimo. (3/12/2026)
+    // Sin vueltas: si no llega, el resumen va para retirar y lo dice en una línea.
+    const noLlegaAlEnvio = tipo === 'domicilio' && cot.total < envioMinimo();
+    if (noLlegaAlEnvio) tipo = 'pickup';
     // La fecha NO tumba el pedido (22/9/2026): el modelo no sabe qué día es y
     // llenaba entrega_fecha con una fecha pasada; preparar_pedido fallaba dos
     // veces y el pedido nunca se guardaba. Una fecha inválida o pasada se
@@ -3525,29 +3506,32 @@ export class BotService {
     }
     const franja = ['mañana','tarde'].includes(input.entrega_franja) ? input.entrega_franja : null;
     const resumen = [
+      // lo que falta, de entrada (3/12/2026)
+      noTengo.length ? lineaNoTengo(noTengo) : null,
       // las personas van acá y no al final: crear_pedido compara este texto, letra por letra, con el que vio el cliente
       ...cot.renglones.map((r: any) => `• ${nombreConPersonas(String(r.nombre), r.picanPersonas)}${r.aclaracion ? ` (${r.aclaracion})` : ''} — ${r.renglon}`),
       `Total: $${pesos(cot.total)}`,
-      (cot as any).totalEfectivo ? `Pagando en efectivo o transferencia: $${pesos((cot as any).totalEfectivo)} (${porcentajeEfectivo()}% off en ${RUBROS_DESCUENTO_EFECTIVO}).` : null,
-      tipo === 'domicilio' ? `Envío sin cargo a ${direccion}. Recibe ${nombre}.` : `Retiro en la sucursal Saint Thomas. Retira ${nombre}.`,
+      // (3/12/2026) corto: el detalle de los rubros del descuento no va en el pedido
+      (cot as any).totalEfectivo ? `En efectivo o transferencia: $${pesos((cot as any).totalEfectivo)}.` : null,
+      tipo === 'domicilio' ? `Envío sin cargo a ${direccion}.${nombre ? ` Recibe ${nombre}.` : ''}` : `Retiro en la sucursal Saint Thomas.${nombre ? ` Retira ${nombre}.` : ''}`,
+      noLlegaAlEnvio ? `El envío es para pedidos desde $${pesos(envioMinimo())}: queda para retirar.` : null,
       fecha ? `Entrega: ${fecha}${franja ? ' por la ' + franja : ''}.` : null,
       // la forma de pago queda en las notas para el local, pero no se le repite al cliente (10/10/2026)
       notasParaElCliente(sinAclaraciones(input.notas)) ? `Indicaciones: ${notasParaElCliente(sinAclaraciones(input.notas))}` : null,
-      sinDecir.length ? `Sin: ${sinDecir.join(', ')} (no hay ahora).` : null,
       '¿Lo confirmo?',
     ].filter(Boolean).join('\n');
     const { data, error } = await this.db.from('bot_cotizaciones').insert({
       linea, telefono, cliente_id: ident.clienteId ?? null, sucursal_id: cot.sucursalId,
       items: cot.renglones, total: cot.total, tipo, direccion: tipo === 'domicilio' ? direccion : null,
       // las aclaraciones van primero: las notas se cortan a 300
-      nombre, notas: notasConAclaraciones(input.notas, cot.renglones.filter((r: any) => r.aclaracion).map((r: any) => ({ nombre: String(r.nombre), texto: String(r.aclaracion) }))).slice(0,300) || null,
+      nombre: nombre || null, notas: notasConAclaraciones(input.notas, cot.renglones.filter((r: any) => r.aclaracion).map((r: any) => ({ nombre: String(r.nombre), texto: String(r.aclaracion) }))).slice(0,300) || null,
       entrega_fecha: fecha || null, entrega_franja: franja, resumen,
     }).select('id').single();
     if (error || !data?.id) {
       this.log.error(`preparar_pedido: no se pudo guardar la cotización de ${telefono}: ${error?.message ?? 'sin id'} · input=${JSON.stringify(input).slice(0, 300)}`);
       throw new BadRequestException('No se pudo guardar el resumen: no pidas confirmación todavía');
     }
-    return { cotizacionId: data.id, resumen, total: cot.total, renglones: cot.renglones, ...((cot as any).totalEfectivo ? { totalEfectivo: (cot as any).totalEfectivo } : {}), ...(avisoFecha ? { avisoFecha } : {}), ...(afuera.length ? { sinIncluir: afuera, aviso: `Quedaron afuera del resumen (no hay en esa cantidad o no se pueden vender por acá): ${afuera.join(', ')}. Si ya se lo dijiste, no lo repitas.` } : {}) };
+    return { cotizacionId: data.id, resumen, total: cot.total, renglones: cot.renglones, ...((cot as any).totalEfectivo ? { totalEfectivo: (cot as any).totalEfectivo } : {}), ...(avisoFecha ? { avisoFecha } : {}), ...(afuera.length ? { sinIncluir: afuera, aviso: 'El resumen ya dice arriba lo que no hay («De esto no tengo»): devolvelo tal cual, sin nombrarlo de nuevo.' } : {}) };
   }
 
   async crearPedido(
@@ -3722,9 +3706,13 @@ export class BotService {
         ? `${envio}Se abona por transferencia${hayDescuento ? `: $${pesos(totalEfectivo)}` : ''}. ${aliasAlListo(ped.qr_retiro)}`
         : `${envio}${q.tipo === 'domicilio' ? 'Se abona al recibir' : 'Se abona al retirar'}, ${cobro}.`;
     // por comprobante: «Recibido. Tu pedido X quedó confirmado…», sin «se abona» (ya transfirió)
+    // EL OK = ADENTRO, EN UNA LÍNEA (Leandro, 3/12/2026: «basta de tanta charla»; proceso-pedido.ts).
+    // El total, la entrega y el cobro ya estaban en el resumen que aceptó: solo va lo que cambia
+    // algo (el alias llega con el pedido listo, o va a su cuenta corriente).
+    void cierre; void cobro;
     const respuesta = porComprobante
       ? respuestaPedidoPorComprobante({ codigo: ped.qr_retiro, tipo: q.tipo, direccion: q.direccion })
-      : `Pedido ${ped.qr_retiro} confirmado${q.tipo !== 'domicilio' && q.nombre ? ` a nombre de ${q.nombre}` : ''}. Total: $${pesos(totalLista)}.${cierre ? `\n${cierre}` : ''}`;
+      : respuestaPedidoConfirmado(ped.qr_retiro, cuenta ? cierreCuentaCorriente(cuenta, '') : paga === 'transferencia' ? aliasAlListo(null) : null);
     return { ped, respuesta };
   }
 

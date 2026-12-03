@@ -80,7 +80,7 @@ describe('preparar_pedido con el dato que faltaba', () => {
     expect(llamadasDato(db)[0][1]).toMatchObject({ p_id: 'cot-dato', p_confirmacion: 'A nombre de leandro', p_modo: 'dato' });
     expect(c.fallos.get('__pedido_creado__')).toBe(1);
     expect(c.fija.operacion).toBe(true);
-    expect(c.fija.texto).toMatch(/^Pedido PICKUP-0C1E9A12B3D4 confirmado a nombre de Leandro\. Total: \$128\.200\./);
+    expect(c.fija.texto).toBe('Listo, pedido PICKUP-0C1E9A12B3D4 confirmado.'); // (3/12/2026) una línea
     expect(c.fija.texto).not.toMatch(/¿Lo confirmo\?/);
   });
 
@@ -120,12 +120,13 @@ describe('preparar_pedido con el dato que faltaba', () => {
     const c = ctx('Mitre 1234, Canning', { ultimoBot: conEnvio, ultimosBot: [conEnvio] });
     await (s as any).ejecutarHerramienta(tu('p', 'preparar_pedido', { tipo: 'domicilio', nombre: 'Leandro', direccion: 'Mitre 1234, Canning', items: [], notas: '', entrega_fecha: '', entrega_franja: '' }), TEL, 'pedidos', c);
     expect(llamadasDato(db)).toHaveLength(1);
-    expect(c.fija.texto).toMatch(/^Pedido DOM-0C1E9A12B3D4 confirmado\. Total: \$128\.200\.\nEnvío sin cargo a Mitre 1234, Canning\. Se abona al recibir/);
+    expect(c.fija.texto).toBe('Listo, pedido DOM-0C1E9A12B3D4 confirmado.'); // (3/12/2026) la entrega ya estaba en el resumen
   });
 
   it('el freno del «sí» de más después de confirmar reconoce «confirmado a nombre de X»', () => {
     expect(RE_PEDIDO_CONFIRMADO.test('Pedido PICKUP-0C1E9A12B3D4 confirmado a nombre de Leandro. Total: $128.200.')).toBe(true);
     expect(RE_PEDIDO_CONFIRMADO.test('Pedido DOM-0C1E9A12B3D4 confirmado. Total: $128.200.')).toBe(true);
+    expect(RE_PEDIDO_CONFIRMADO.test('Listo, pedido DOM-0C1E9A12B3D4 confirmado.')).toBe(true);
     expect(RE_PEDIDO_CONFIRMADO.test('Recibido. Tu pedido DOM-0C1E9A12B3D4 quedó confirmado.')).toBe(true);
     expect(RE_PEDIDO_CONFIRMADO.test('• Absolut — 1 × $33.500\nTotal: $128.200\n¿Lo confirmo?')).toBe(false);
   });

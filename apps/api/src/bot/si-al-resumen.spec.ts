@@ -133,7 +133,7 @@ describe('crearPedido: el «sí» al «¿Lo confirmo?» confirma si nada cambió
     expect(preparar).toHaveBeenCalledTimes(1);
     expect(preparar.mock.calls[0][2]).toMatchObject({ tipo: 'pickup', nombre: 'Leandro', items: renglones.map((x) => ({ sku: x.sku, cantidad: x.cantidad })) });
     expect(confirmaciones(db)).toEqual([{ p_id: 'cot-nueva', p_telefono: TEL, p_linea: 'pedidos', p_confirmacion: 'Sí' }]);
-    expect(r.respuesta).toMatch(/^Pedido PICKUP-E9D52964B0BA confirmado a nombre de Leandro\. Total: \$128\.200\./);
+    expect(r.respuesta).toBe('Listo, pedido PICKUP-E9D52964B0BA confirmado.'); // (3/12/2026) una línea
     expect(r.respuesta).not.toMatch(/¿Lo confirmo\?/);
   });
 
@@ -141,7 +141,7 @@ describe('crearPedido: el «sí» al «¿Lo confirmo?» confirma si nada cambió
     const { s, db } = armar();
     const r = await s.crearPedido({ telefono: TEL, linea: 'pedidos', confirmacion: 'A nombre de leandro', resumenPresentado: M24 }, { recienPreguntado: true });
     expect(confirmaciones(db)).toEqual([{ p_id: 'cot-nueva', p_telefono: TEL, p_linea: 'pedidos', p_confirmacion: 'A nombre de leandro', p_modo: 'dato' }]);
-    expect(r.respuesta).toMatch(/^Pedido PICKUP-E9D52964B0BA confirmado a nombre de Leandro\./);
+    expect(r.respuesta).toMatch(/^Listo, pedido PICKUP-E9D52964B0BA confirmado\./);
   });
 
   it('si al recotizar cambió el precio, va el resumen nuevo (una vez) y no se crea nada', async () => {
@@ -200,7 +200,7 @@ describe('charla de Leandro (22:43): sin el modelo', () => {
     const r = await s.charla({ linea: 'pedidos', telefono: TEL, mensaje: 'Sí' });
     expect(create).not.toHaveBeenCalled();
     expect(confirmaciones(db)).toHaveLength(1);
-    expect(r.respuesta).toMatch(/^Pedido PICKUP-E9D52964B0BA confirmado a nombre de Leandro\./);
+    expect(r.respuesta).toMatch(/^Listo, pedido PICKUP-E9D52964B0BA confirmado\./);
   });
 
   it('«A nombre de Leandro» al mensaje 24: el pedido queda confirmado', async () => {
@@ -208,7 +208,7 @@ describe('charla de Leandro (22:43): sin el modelo', () => {
     const r = await s.charla({ linea: 'pedidos', telefono: TEL, mensaje: 'A nombre de Leandro' });
     expect(create).not.toHaveBeenCalled();
     expect(confirmaciones(db)[0]).toMatchObject({ p_modo: 'dato' });
-    expect(r.respuesta).toMatch(/^Pedido PICKUP-E9D52964B0BA confirmado a nombre de Leandro\./);
+    expect(r.respuesta).toMatch(/^Listo, pedido PICKUP-E9D52964B0BA confirmado\./);
   });
 
   it('«Hola» después de horas: el saludo y nada más, sin retomar el pedido de la tarde', async () => {
@@ -330,7 +330,7 @@ describe('revisión del 9/10: los «sí» que el bot no entendía', () => {
       const { s, db, create } = armar({ cotizaciones: [FRESCA], hist: HIST_FRESCA });
       const r = await s.charla({ linea: 'pedidos', telefono: TEL, mensaje: t });
       expect([t, create.mock.calls.length, confirmaciones(db).length]).toEqual([t, 0, 1]);
-      expect(r.respuesta).toMatch(/^Pedido PICKUP-E9D52964B0BA confirmado/);
+      expect(r.respuesta).toMatch(/^Listo, pedido PICKUP-E9D52964B0BA confirmado/);
     }
   });
 
@@ -340,7 +340,7 @@ describe('revisión del 9/10: los «sí» que el bot no entendía', () => {
     const r = await s.charla({ linea: 'pedidos', telefono: TEL, mensaje: 'Dale, confirmalo' });
     expect(create).not.toHaveBeenCalled();
     expect(confirmaciones(db)).toHaveLength(1);
-    expect(r.respuesta).toMatch(/^Pedido PICKUP-E9D52964B0BA confirmado/);
+    expect(r.respuesta).toMatch(/^Listo, pedido PICKUP-E9D52964B0BA confirmado/);
   });
 
   it('pasado el saludo de charla nueva, solo «confirmalo» vuelve al resumen; un «Sí» suelto va al modelo', async () => {
@@ -491,7 +491,7 @@ describe('segunda revisión: los sí que faltaban y el saludo con «¿qué tal?�
       const { s, db, create } = armar({ cotizaciones: [FRESCA], hist: HIST_FRESCA });
       const r = await s.charla({ linea: 'pedidos', telefono: TEL, mensaje: t });
       expect([t, create.mock.calls.length, confirmaciones(db).length]).toEqual([t, 0, 1]);
-      expect(r.respuesta).toMatch(/^Pedido PICKUP-E9D52964B0BA confirmado/);
+      expect(r.respuesta).toMatch(/^Listo, pedido PICKUP-E9D52964B0BA confirmado/);
       // a la base le llega lo que escribió, con un sí que ella conoce adelante
       expect(confirmaciones(db)[0].p_confirmacion).toMatch(/^(?:dale · |s[ií]|ok|listo|perfecto|confirm)/i);
     }
@@ -523,7 +523,7 @@ describe('segunda revisión: cuando el modelo pide crear el pedido (herramienta 
   it('«Sí, confirmo. ¿Hay estacionamiento?»: el modelo lo leyó, se crea (la pregunta la contesta aparte)', async () => {
     const { db, ctx } = await herramienta('Sí, confirmo. ¿Hay estacionamiento?');
     expect(confirmaciones(db)).toHaveLength(1);
-    expect(ctx.fija.texto).toMatch(/^Pedido PICKUP-E9D52964B0BA confirmado/);
+    expect(ctx.fija.texto).toMatch(/^Listo, pedido PICKUP-E9D52964B0BA confirmado/);
   });
   it('aunque el modelo lo pida, no se crea con «Sí, mañana te confirmo», «Sí, con hielo», «Dale, envialo a casa», «Sí, más una coca»', async () => {
     for (const t of ['Sí, mañana te confirmo', 'Sí, con hielo', 'Dale, envialo a casa', 'Sí, más una coca', 'Sí, x2']) {

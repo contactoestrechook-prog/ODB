@@ -21,14 +21,16 @@ describe('el resumen no pierde lo que el cliente vio con precio', () => {
     const out = await s.prepararPedido('111', 'pedidos', { tipo: 'pickup', nombre: 'Leandro', items: [{ sku: 'a', cantidad: 1 }], notas: 'Paga en efectivo' }, undefined, undefined, undefined, ['El café La Planta de Cabrales no lo tengo disponible ahora.']);
     expect(out.renglones.map((x: any) => x.nombre)).toEqual(['Yerba Mañanita 1 kg', 'Galletitas Criollitas pack x 3']);
     expect(out.total).toBe(9800);
-    // ya se le había dicho lo del café: no se repite; y la forma de pago no se le repite al cliente
-    expect(out.resumen).not.toMatch(/Cabrales/);
+    // (3/12/2026) lo que no hay va arriba, de entrada, aunque se haya dicho antes; la forma de pago no se le repite
+    expect(out.resumen.split('\n')[0]).toBe('De esto no tengo: 1 × Café La Planta de Cabrales 250 g.');
+    expect(out.resumen.match(/Cabrales/g)).toHaveLength(1);
     expect(out.resumen).not.toMatch(/Paga en efectivo/);
   });
-  it('lo que queda afuera y no se le dijo, se dice una vez en el resumen', async () => {
+  it('lo que queda afuera se dice una vez, arriba del resumen', async () => {
     const { s } = armar([r('Yerba Mañanita 1 kg', 1, 7200), r('Té verde Twinings x 10', 2, 7200, { alcanzaElStock: false })]);
     const out = await s.prepararPedido('111', 'pedidos', { tipo: 'pickup', nombre: 'Leandro', items: [{ sku: 'a', cantidad: 1 }] }, undefined, undefined, undefined, ['Te paso la lista.']);
-    expect(out.resumen).toMatch(/Sin: Té verde Twinings x 10 \(no hay ahora\)\./);
+    expect(out.resumen).toMatch(/^De esto no tengo: 2 × Té verde Twinings x 10\.\n• Yerba/);
+    expect(out.resumen).not.toMatch(/Sin: /);
   });
   it('el nombre cierra aunque la lista que vio tuviera además un renglón sin stock', () => {
     const vista = '• Yerba Mañanita 1 kg — 1 × $7200 c/u = $7200\n• Té verde Twinings x 10 — 2 × $7200 c/u = $14400 (no lo tengo disponible ahora)\n\nTotal: $7.200\n¿A nombre de quién lo preparo?';

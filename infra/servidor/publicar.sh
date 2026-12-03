@@ -25,6 +25,14 @@ echo "Candado de la alarma: ok."
 echo "Candado de las pantallas prolijas…"
 ( cd apps/api && npx jest src/comun/texto-claro --silent ) >/tmp/candado-pantallas-$$.log 2>&1 || { cat /tmp/candado-pantallas-$$.log | tail -60; echo "CANDADO: hay pantallas o avisos que no cumplen la regla del 1/12/2026 (CLAUDE.md). No se publica."; exit 1; }
 echo "Candado de las pantallas: ok."
+# CANDADO DEL PEDIDO EN CUATRO PASOS (Leandro, 3/12/2026: «Llega el pedido, lo analiza. Si hay un
+# faltante, lo dice de entrada: de esto no tengo. Después pasa el pedido. Cuando el cliente dice OK,
+# lo da por listo y lo pasa adentro. Basta de tanta charla. Más corto, más conciso. Candado.»).
+# Si el bot vuelve a mandar listas sin precios, a preguntar de más o a no cargar el pedido con el OK,
+# no se publica (apps/api/src/bot/proceso-pedido.spec.ts).
+echo "Candado del pedido en cuatro pasos…"
+( cd apps/api && npx jest src/bot/proceso-pedido.spec.ts --silent ) >/tmp/candado-pedido-$$.log 2>&1 || { cat /tmp/candado-pedido-$$.log | tail -60; echo "CANDADO: el pedido por WhatsApp no cumple los cuatro pasos del 3/12/2026. No se publica."; exit 1; }
+echo "Candado del pedido: ok."
 # ServerAliveInterval: la compilación tarda minutos sin escribir nada y la red de la
 # Mac a veces se corta (21/10/2026 se colgó el primer envío)
 ssh_() { ssh -i "$LLAVE" -o IdentitiesOnly=yes -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=8 "$SERVIDOR" "$@"; }
