@@ -37,6 +37,25 @@ describe('Avisos de consultas y pedidos con una ventana abierta', () => {
     expect(f).not.toMatch(/esconder\s*\?\s*null|esconder\s*&&\s*children|!esconder\s*&&/);
   });
 
+  // 3/12/2026, Leandro: «los carteles emergentes no se pueden minimizar. corregir». «Achicar»
+  // salía solo con una ventana abierta: con la pantalla libre no había cómo correrlos.
+  it('los avisos se achican siempre que haya alguno, con ventana abierta o sin ella', () => {
+    const f = leer('ui/PilaAvisos.tsx');
+    expect(f).toMatch(/\{hayAvisos && \(achicada \?/);
+    expect(f).toMatch(/const hayAvisos = avisos\.length > 0;/);
+    expect(f).not.toMatch(/modalAbierto ===|conVentana/);
+  });
+
+  it('la franja roja de avisos que no salieron se achica, pero la alarma suena igual', () => {
+    const f = leer('ui/AvisoPedidosSinAviso.tsx');
+    expect(f).toContain('Achicar');
+    // la alarma se pide antes de decidir si se muestra abierta o achicada
+    expect(f.indexOf('useAlarmaHastaQueSeAtienda(problemas.length > 0)')).toBeGreaterThan(-1);
+    expect(f.indexOf('useAlarmaHastaQueSeAtienda(problemas.length > 0)')).toBeLessThan(f.indexOf('if (achicada)'));
+    // lo nuevo la vuelve a abrir: achicada solo si todo lo de ahora ya estaba al achicarla
+    expect(f).toMatch(/const achicada = achicadaCon !== null && claves\.every\(\(c\) => achicadaCon\.includes\(c\)\)/);
+  });
+
   it('Esc escribiendo en un aviso no cierra la ventana de abajo', () => {
     expect(leer('ui/kit/Modal.tsx')).toMatch(/closest\('\.pila-avisos'\)\) return;/);
   });

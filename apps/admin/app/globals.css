@@ -10,6 +10,9 @@
      usan los elementos `sticky` que tienen que quedar DEBAJO de esa barra:
      `top-(--alto-barra-movil) lg:top-0`. En escritorio no hay barra. */
   --alto-barra-movil: calc(3.5rem + env(safe-area-inset-top, 0px));
+  /* Lo que ocupa arriba la franja roja de avisos que no salieron (AvisoPedidosSinAviso la
+     mide). La pila de avisos del celular baja eso, así no tapa el menú (3/12/2026). */
+  --alto-franja-avisos: 0px;
 }
 
 @media (min-width: 1024px) {

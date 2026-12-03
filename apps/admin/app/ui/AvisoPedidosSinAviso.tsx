@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAlarmaHastaQueSeAtienda } from '../lib/usar-alarma';
 import { cuantos } from '../lib/texto-claro';
 import { TextoClaro } from './kit';
@@ -15,6 +15,10 @@ import { TextoClaro } from './kit';
 //
 // 21/11/2026 — REGLA CON CANDADO (ver lib/alarma-pedido.ts): mientras haya un pedido cuyo
 // aviso no salió o no llegó, la alarma suena al máximo y sin parar hasta «Ya avisé al local».
+//
+// 3/12/2026 (Leandro: «los carteles emergentes no se pueden minimizar. corregir»): la franja
+// se achica a un renglón («Ver» la abre). Achicada sigue sonando: no se atiende nada achicándola.
+// Si aparece algo que no estaba cuando se achicó, se abre sola.
 type Problema = { avisoId: string; pedidoId: string | null; tipo: string; codigo: string; problema: 'no_salio' | 'no_llego'; minutos: number; motivo: string | null };
 type Respuesta = { problemas?: Problema[]; whatsapp?: string | null; error?: string };
 
@@ -23,6 +27,20 @@ const NOMBRE: Record<string, string> = { pedido_nuevo: 'del pedido', pedido_canc
 export function AvisoPedidosSinAviso() {
   const [estado, setEstado] = useState<Respuesta>({});
   const [fallas, setFallas] = useState(0);
+  // lo que había a la vista cuando se achicó (null: abierta)
+  const [achicadaCon, setAchicadaCon] = useState<string[] | null>(null);
+  // cuánto ocupa la franja: la pila de avisos del celular se ubica debajo y no tapa el menú (3/12/2026)
+  const franja = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const raiz = document.documentElement;
+    const el = franja.current;
+    if (!el) { raiz.style.setProperty('--alto-franja-avisos', '0px'); return; }
+    const poner = () => raiz.style.setProperty('--alto-franja-avisos', `${el.offsetHeight}px`);
+    poner();
+    const ro = new ResizeObserver(poner);
+    ro.observe(el);
+    return () => { ro.disconnect(); raiz.style.setProperty('--alto-franja-avisos', '0px'); };
+  });
 
   const mirar = useCallback(async () => {
     try {
@@ -52,8 +70,28 @@ export function AvisoPedidosSinAviso() {
   const sinVerificar = fallas >= 2;
   useAlarmaHastaQueSeAtienda(problemas.length > 0);
   if (!problemas.length && !whatsappCaido && !sinVerificar) return null;
+  const claves = [...problemas.map((p) => p.avisoId), ...(whatsappCaido ? ['whatsapp'] : []), ...(sinVerificar ? ['sin-verificar'] : [])];
+  const achicada = achicadaCon !== null && claves.every((c) => achicadaCon.includes(c));
+  if (achicada) {
+    const resumen = problemas.length
+      ? `${cuantos(problemas.length, 'aviso')} de pedidos sin llegar a administración`
+      : whatsappCaido ? 'El WhatsApp de la casa está desconectado' : 'No se pudo verificar si los avisos de pedidos salieron';
+    return (
+      <div ref={franja} role="alert" className="sticky top-0 z-[60] w-full bg-marca text-white shadow-md" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
+        <button type="button" onClick={() => setAchicadaCon(null)}
+          className="mx-auto flex min-h-11 w-full max-w-5xl items-center gap-2 px-4 py-1.5 text-left text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-white">
+          <span className="relative flex size-2.5 shrink-0" aria-hidden="true">
+            <span className="absolute inline-flex size-full animate-ping rounded-full bg-white/70 motion-reduce:animate-none" />
+            <span className="relative inline-flex size-2.5 rounded-full bg-white" />
+          </span>
+          <span className="min-w-0 flex-1 truncate">{resumen}</span>
+          <span className="shrink-0 underline underline-offset-2">Ver</span>
+        </button>
+      </div>
+    );
+  }
   return (
-    <div role="alert" className="sticky top-0 z-[60] w-full bg-marca px-4 py-3 text-white shadow-md" style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}>
+    <div ref={franja} role="alert" className="sticky top-0 z-[60] w-full bg-marca px-4 py-3 text-white shadow-md" style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}>
       <div className="mx-auto flex max-w-5xl min-w-0 flex-col gap-2">
         {whatsappCaido && (
           <p className="min-w-0 break-words text-sm leading-snug">
@@ -80,7 +118,10 @@ export function AvisoPedidosSinAviso() {
           </div>
         ))}
         {problemas.length > 3 && <p className="text-sm text-white/90">Y {cuantos(problemas.length - 3, 'aviso')} más.</p>}
-        <Link href="/pedidos" className="self-start rounded-lg bg-white/15 px-3 py-1.5 text-sm font-semibold hover:bg-white/25">Ver pedidos</Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/pedidos" className="rounded-lg bg-white/15 px-3 py-1.5 text-sm font-semibold hover:bg-white/25">Ver pedidos</Link>
+          <button type="button" onClick={() => setAchicadaCon(claves)} className="rounded-lg bg-white/15 px-3 py-1.5 text-sm font-semibold hover:bg-white/25">Achicar</button>
+        </div>
       </div>
     </div>
   );

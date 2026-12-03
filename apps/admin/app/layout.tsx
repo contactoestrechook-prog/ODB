@@ -88,8 +88,9 @@ export default async function RootLayout({
             de cada pantalla). La caja vacía no se ve ni frena los toques.
             Con una ventana abierta (una factura, un cobro) NO se esconde: sale encima y
             se achica a una solapa (26/11/2026, Juan Pablo: «que la consulta o pedido
-            salga, esté donde esté»). Ver ui/PilaAvisos.tsx. */}
-        <PilaAvisos className="pila-avisos pointer-events-none fixed inset-x-0 top-(--alto-barra-movil) z-aviso flex flex-col gap-2 px-3 pt-2 *:pointer-events-auto lg:inset-x-auto lg:bottom-4 lg:right-4 lg:top-auto lg:w-[21rem] lg:px-0 lg:pt-0">
+            salga, esté donde esté»). Desde el 3/12/2026 se achica siempre, haya ventana
+            o no. Ver ui/PilaAvisos.tsx. */}
+        <PilaAvisos className="pila-avisos pointer-events-none fixed inset-x-0 top-[calc(var(--alto-barra-movil)+var(--alto-franja-avisos))] z-aviso flex flex-col gap-2 px-3 pt-2 *:pointer-events-auto lg:inset-x-auto lg:bottom-4 lg:right-4 lg:top-auto lg:w-[21rem] lg:px-0 lg:pt-0">
           {/* lo que un cliente preguntó y el bot no sabe: suena en la caja hasta que alguien lo contesta (21/11/2026) */}
           {!encerrado && roles.some((r) => CONTESTAN_PREGUNTAS.includes(r)) && <AvisoPreguntaCliente sucursalId={sucursalDesdeToken(token)} />}
           {/* el cliente dijo que sí y a los 5 minutos el pedido no entró: se carga ahí mismo (28/11/2026) */}
