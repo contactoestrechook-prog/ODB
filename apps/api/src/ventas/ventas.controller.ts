@@ -110,11 +110,18 @@ export class VentasController {
     return this.ventas.clientePorDni(dni);
   }
 
+  // el cliente que el cajero eligió de la lista (por nombre o por CUIT), tenga DNI o no
+  @Roles('cajero', 'gerente', 'dueno')
+  @Get('cliente-id/:id')
+  clientePorId(@Param('id') id: string) {
+    return this.ventas.clientePorId(id);
+  }
+
   // El cajero suma el WhatsApp del cliente y su consentimiento en el momento de
   // cobrar. Es el único camino para construir la lista de difusión con permiso.
   @Roles('cajero', 'gerente', 'dueno')
   @Post('cliente/:dni/whatsapp')
-  sumarWhatsapp(@Param('dni') dni: string, @Body() dto: { telefono?: string; acepta: boolean }, @Req() req: any) {
+  sumarWhatsapp(@Param('dni') dni: string, @Body() dto: { telefono?: string; acepta: boolean; clienteId?: string }, @Req() req: any) {
     return this.ventas.sumarContactoWhatsapp(dni, dto, req.usuario?.sub);
   }
 
