@@ -178,6 +178,7 @@ const ESCRITAS: Seccion[] = [
           ['Mercado Pago (QR)', 'Al tocar Cobrar, el importe viaja al QR de tu caja: el cliente escanea el mismo QR de siempre, ve el monto ya cargado y solo confirma. La venta se registra y el ticket se imprime solos cuando Mercado Pago aprueba el pago; "Cancelar cobro" no registra nada. Si el cliente ya pagó por fuera o Mercado Pago no responde, "registrar igual". La primera vez, la caja te pide elegir cuál de los QR de la cuenta es el que está en tu mostrador (queda guardado).'],
           ['Tarjeta (posnet)', 'Elegí la terminal que usaste. El sistema después cruza contra lo que liquida la tarjeta.'],
           ['Cuenta corriente', 'Solo si el cliente la tiene habilitada y le queda disponible. No baja plata: sube la deuda.'],
+          ['PedidosYa', 'Para todo lo que sale por PedidosYa. Lo cobra PedidosYa: no entra plata a la caja y no hace falta el DNI. Esas ventas se ven aparte en Mi turno, en el cierre y en Ventas › Medios de pago.'],
           ['Cheque', 'Queda en cartera y se ve en la pantalla de Cheques.'],
         ],
       },
@@ -221,6 +222,7 @@ const ESCRITAS: Seccion[] = [
           'La pantalla dice qué hacer con la plata: devolverla en efectivo, anularla en el posnet o avisarle a administración.',
           'Los tickets pagados con Mercado Pago los anula un dueño con su usuario. Primero vuelve la plata y después se anula. Si Mercado Pago no confirma, el ticket no se anula.',
           'También los anula un dueño si son de otra caja, si la caja ya se cerró, si se pagaron con cuenta corriente o si ya tuvieron una devolución.',
+          'Si se cobró por PedidosYa, la plata la devuelve PedidosYa: la caja no saca efectivo. Al devolver, queda elegido «Otro medio».',
         ],
       },
       {
@@ -307,7 +309,7 @@ const ESCRITAS: Seccion[] = [
         tipo: 'pasos',
         pasos: [
           '"Cerrar caja · arqueo" al terminar el turno.',
-          'Aparece la planilla de cierre: cuántas ventas hubo, cuánto se cobró por cada medio (efectivo, Mercado Pago, tarjeta por posnet, transferencia, cuenta corriente) y el efectivo que tiene que haber en el cajón: base inicial más ventas en efectivo, más ingresos, menos retiros.',
+          'Aparece la planilla de cierre: cuántas ventas hubo, cuánto se cobró por cada medio (efectivo, Mercado Pago, tarjeta por posnet, transferencia, cuenta corriente, PedidosYa) y el efectivo que tiene que haber en el cajón: base inicial más ventas en efectivo, más ingresos, menos retiros.',
           'Contá el cajón y cargá lo que hay de verdad.',
           'Al cerrar queda la planilla final con la diferencia. Se imprime con el botón "Imprimir cierre" y queda guardada en Cierres → Histórico (botón Ver).',
           'Si hay diferencia, se registra. No la ajustes para que dé cero: la diferencia sirve justamente para encontrar el error.',

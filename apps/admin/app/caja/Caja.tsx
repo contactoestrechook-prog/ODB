@@ -137,6 +137,11 @@ const MEDIOS = [
   // para la prueba en paralelo y la caja no la tenía; la base ya la aceptaba)
   { id: 'transferencia', label: 'Transferencia' },
   { id: 'cta_cte', label: 'Cta. cte.' },
+  // Lo que se vende por PedidosYa queda aparte de todo lo demás: en el turno, en
+  // el cierre y en Ventas › Medios de pago (Leandro, 3/12/2026: «que en caja se
+  // pueda discriminar todas las op de pedidos ya es suficiente»). La base ya lo
+  // aceptaba (pagos_medio_valido) y los pedidos de PedidosYa entregados ya lo usaban.
+  { id: 'pedidosya', label: 'PedidosYa' },
 ];
 const MEDIO_LABEL: Record<string, string> = Object.fromEntries(MEDIOS.map((m) => [m.id, m.label]));
 
@@ -158,6 +163,7 @@ const NOTA_MEDIO: Record<string, string> = {
   tarjeta: 'Cobrá en el posnet',
   transferencia: 'El cliente transfiere a la cuenta del local: verificá que llegó antes de entregar',
   cta_cte: 'Se carga a la cuenta corriente del cliente',
+  pedidosya: 'Lo cobra PedidosYa: no entra plata a la caja',
 };
 
 // ---- persistencia local (la caja tiene que sobrevivir a un F5 y a un corte de internet) ----
@@ -359,6 +365,14 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
   type DevPedido = { id: string; monto: number; estado: 'pendiente' | 'aprobada' | 'rechazada' | 'error'; respuesta?: string | null; resueltaPor?: string | null; resultado?: any; error?: string | null; avisados?: string[] };
   const [devPedido, setDevPedido] = useState<DevPedido | null>(null);
   const [devMedio, setDevMedio] = useState<'efectivo' | 'mercadopago' | 'otro'>('efectivo');
+  // Lo que se cobró por PedidosYa lo devuelve PedidosYa: la caja no propone
+  // sacar efectivo (3/12/2026).
+  const cobradaPorPedidosYa = (v: any) => (v?.pagos ?? []).length > 0 && (v.pagos as any[]).every((p) => p.medio === 'pedidosya');
+  function elegirParaDevolver(v: any) {
+    setDevVenta(v);
+    setDevolver({});
+    if (cobradaPorPedidosYa(v)) setDevMedio('otro');
+  }
   const [procesando, setProcesando] = useState(false);
 
   // tickets estacionados + cola offline + impresión
@@ -1265,7 +1279,7 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
       const lista = r.ok ? await r.json() : [];
       setDevVentas(lista);
       const v = (lista ?? []).find((x: any) => x.id === ventaId);
-      if (v) setDevVenta(v);
+      if (v) elegirParaDevolver(v);
     } catch { setDevVentas([]); }
   }
 
@@ -2962,7 +2976,7 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
                 <button
                   key={v.id}
                   type="button"
-                  onClick={() => { setDevVenta(v); setDevolver({}); }}
+                  onClick={() => elegirParaDevolver(v)}
                   className={unir('min-h-11 rounded-xl border-2 border-black/10 px-3 py-2.5 text-left hover:border-marca', FOCO)}
                 >
                   <span className="flex justify-between gap-3">
@@ -3005,7 +3019,8 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
                 <option value="otro">Otro medio</option>
               </Selector>
               <p className="mt-1 text-xs text-tinta/70">
-                {devMedio === 'mercadopago' ? 'Solo si se pagó con Mercado Pago. La autoriza un dueño: con su PIN acá o a distancia desde su celular.'
+                {cobradaPorPedidosYa(devVenta) && devMedio !== 'efectivo' ? 'Se cobró por PedidosYa: la plata la devuelve PedidosYa, no sale de esta caja.'
+                  : devMedio === 'mercadopago' ? 'Solo si se pagó con Mercado Pago. La autoriza un dueño: con su PIN acá o a distancia desde su celular.'
                   : devMedio === 'otro' ? 'Si se pagó con tarjeta, devolvela en el mismo posnet con el que se cobró.'
                   : 'Queda anotada como egreso de esta caja.'}
               </p>

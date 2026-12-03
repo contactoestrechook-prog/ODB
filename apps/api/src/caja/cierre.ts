@@ -7,6 +7,8 @@ export const ETIQUETA_MEDIO: Record<string, string> = {
   transferencia: 'Transferencia',
   cuenta_corriente: 'Cuenta corriente',
   ctacte: 'Cuenta corriente',
+  cta_cte: 'Cuenta corriente',
+  pedidosya: 'PedidosYa',
 };
 const ETIQUETA_TERMINAL: Record<string, string> = { getnet: 'Getnet', clover: 'Clover', posnet: 'Posnet' };
 
