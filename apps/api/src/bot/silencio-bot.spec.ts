@@ -168,7 +168,7 @@ describe('mensajes para Jaqueline (62 de los 108 vacíos): silencio, sin consult
     expect(insertsDe(db, 'bot_notas_equipo').map((e: Escritura) => e.fila.nota)).toEqual(['[para Jaqueline] mandó el logo que le pediste']);
     expect(guardado(db).esperando_desde).toBeTruthy();
     // el estado le dijo al modelo quién escribió eso, y a la API no le llega la marca
-    expect(JSON.stringify(llamadas[0].messages.at(-1).content)).toMatch(/lo escribió una persona desde el teléfono, no vos: «Holaaz», «Necesito el logo»/);
+    expect(JSON.stringify(llamadas[0].messages.at(-1).content)).toMatch(/lo escribió una persona del equipo desde el teléfono, no vos: «Holaaz», «Necesito el logo»/);
     expect(JSON.stringify(llamadas[0].messages)).not.toMatch(/"de":"telefono"|"en":"/);
     // y en el hilo guardado la marca sigue
     expect(guardado(db).mensajes.filter((m: any) => m.de === 'telefono')).toHaveLength(2);

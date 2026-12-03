@@ -4,7 +4,8 @@ import { aceptoLaDireccionPropuesta, envioGuardado, esperaRetiroOEnvio, eligeRet
 import { esContestadorAutomatico } from './contestador';
 import { elegirPorDefecto, puedeCotizar } from './completo';
 import { conDescuentoEfectivo, porcentajeEfectivo, RUBROS_DESCUENTO_EFECTIVO, tieneDescuentoEfectivo } from './descuento-efectivo';
-import { esProbador, esSilenciado, MOTIVO_TELEFONO, minutosPausaTelefono, vencePausaTelefono } from './pausa';
+import { esProbador, esSilenciado, loQueQuedoSinContestar, MOTIVO_TELEFONO, minutosPausaTelefono, vencePausaTelefono } from './pausa';
+import { enHorarioDeMensajes } from '../reemplazos/reemplazos';
 import { agruparItems, cantidadesIndividuales, confirmacionInequivoca, idWhatsappCorto, importesDeHerramienta, importesDelTexto, pesos, presentacionProducto } from './comercio';
 import { aclaracionesPorSku, notasConAclaraciones, sinAclaraciones } from '../comun/aclaraciones';
 import { BadRequestException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
@@ -243,6 +244,12 @@ export class BotService {
     deAudio?: boolean; // el mensaje es una nota de voz transcripta (5/10/2026: un audio trae más que una pregunta)
     /** la caja tocó «Al bot» (28/11/2026, caja-y-bot.ts): el turno es su indicación, sin mensaje del cliente */
     deLaCaja?: { texto: string; tema?: string | null };
+    /**
+     * el bot vuelve de la pausa del teléfono (3/12/2026, retomarDespuesDeLaPausa): `mensajes` son los
+     * del cliente que quedaron sin contestar al final de la charla, tal cual están guardados. El turno
+     * los contesta como si llegaran ahora juntos (como una ráfaga) y no los vuelve a guardar.
+     */
+    retoma?: { mensajes: string[] };
   }) {
     // Patrón MetoGroup: el puente manda el número al que LLEGÓ el mensaje y el
     // sistema resuelve la línea. Así un mismo flujo de n8n sirve para cualquier
@@ -323,10 +330,11 @@ export class BotService {
         const { data: conv } = await this.db.from('bot_conversaciones').select('mensajes, acuse_caida_en').eq('linea', linea).eq('telefono', telefono).maybeSingle();
         const hist: any[] = Array.isArray(conv?.mensajes) ? conv!.mensajes : [];
         const acusoHace = conv?.acuse_caida_en ? Date.now() - new Date(conv.acuse_caida_en).getTime() : Infinity;
-        if (acusoHace > 30 * 60_000) respuesta = TEXTO.SIN_MODELO;
+        // al retomar después de la pausa, lo del cliente ya está en la charla y nadie espera un acuse ahora
+        if (acusoHace > 30 * 60_000 && !dto.retoma) respuesta = TEXTO.SIN_MODELO;
         await this.db.from('bot_conversaciones').upsert({
           linea, telefono,
-          mensajes: [...hist, ...(texto ? [{ role: 'user', content: texto }] : []), ...(respuesta ? [{ role: 'assistant', content: respuesta }] : [])].slice(-40),
+          mensajes: [...hist, ...(texto && !dto.retoma ? [{ role: 'user', content: texto }] : []), ...(respuesta ? [{ role: 'assistant', content: respuesta }] : [])].slice(-40),
           actualizado_en: new Date().toISOString(),
           ...(respuesta ? { acuse_caida_en: new Date().toISOString() } : {}),
         }, { onConflict: 'linea,telefono' });
@@ -607,7 +615,7 @@ export class BotService {
   private async charlaInterna(
     linea: string,
     telefono: string,
-    dto: { mensaje?: string; mensajeId?: string; archivoBase64?: string; mimeType?: string; archivoUrl?: string; vistaPreviaDeVideo?: boolean; deAudio?: boolean; deLaCaja?: { texto: string; tema?: string | null } },
+    dto: { mensaje?: string; mensajeId?: string; archivoBase64?: string; mimeType?: string; archivoUrl?: string; vistaPreviaDeVideo?: boolean; deAudio?: boolean; deLaCaja?: { texto: string; tema?: string | null }; retoma?: { mensajes: string[] } },
   ) {
     // idempotencia: si Meta/n8n reintentan el mismo mensaje, devolver la misma
     // respuesta sin volver a procesar (clave = id del mensaje de WhatsApp)
@@ -683,10 +691,26 @@ export class BotService {
       .eq('telefono', telefono)
       .maybeSingle();
 
+    // AL VOLVER DE LA PAUSA DEL TELÉFONO (3/12/2026, retomarDespuesDeLaPausa): lo que el cliente
+    // escribió mientras lo atendía una persona ya está al final de la charla. Este turno lo contesta
+    // como si llegara ahora (juntos, como una ráfaga): sale de la memoria del turno y vuelve a
+    // guardarse una sola vez, con lo que conteste el bot. Si la charla cambió mientras tanto (el
+    // cliente volvió a escribir y ya se le contestó, o alguien la pausó), no hay nada que retomar.
+    if (dto.retoma) {
+      const guardados: any[] = Array.isArray(conv?.mensajes) ? conv!.mensajes : [];
+      const esperados = dto.retoma.mensajes ?? [];
+      const cola = esperados.length ? guardados.slice(-esperados.length) : [];
+      const igual = !!conv && conv.bot_activo !== false && cola.length === esperados.length && esperados.length > 0
+        && cola.every((m, i) => m?.role === 'user' && !m?.de && String(m?.content ?? '') === esperados[i]);
+      if (!igual) return { respuesta: null, silencio: true, motivo: 'retomar: la charla cambió mientras tanto' } as any;
+      conv!.mensajes = guardados.slice(0, -esperados.length);
+    }
+
     // «CONFIRMÓ Y NO ENTRÓ» (Leandro, 28/11/2026, confirmo-sin-pedido.ts): el «sí» del cliente
     // queda anotado ANTES de las pausas y los silencios (Fabiana confirmó con la charla en pausa).
     // Si a los 5 minutos no hay pedido, suena en la caja. No frena ni cambia este turno.
-    if (tipoLinea === 'pedidos' && !deLaCaja) {
+    // (al retomar ya se anotó cuando llegó, en la pausa)
+    if (tipoLinea === 'pedidos' && !deLaCaja && !dto.retoma) {
       this.anotarSiConfirmaSinPedido(linea, telefono, texto).catch((e: any) => this.log.warn(`no pude anotar el «sí» de ${telefono}: ${e?.message ?? e}`));
     }
 
@@ -1001,6 +1025,9 @@ export class BotService {
         if (m.role !== 'user') return;
         for (const x of String(m.content).matchAll(RE_SIN_LEER)) pendientes.push({ url: x[1], idx: i });
       });
+      // (3/12/2026) y los del mensaje de este turno: al retomar después de la pausa, la foto o el
+      // comprobante que mandó el cliente mientras atendía una persona (idx -1 = el texto del turno)
+      for (const x of texto.matchAll(RE_SIN_LEER)) pendientes.push({ url: x[1], idx: -1 });
       for (const pen of pendientes.slice(-2)) {
         try {
           const r = await fetch(pen.url, { signal: AbortSignal.timeout(12000) });
@@ -1013,7 +1040,8 @@ export class BotService {
             const mimeImg = /\.png(\?|$)/i.test(pen.url) ? 'image/png' : /\.webp(\?|$)/i.test(pen.url) ? 'image/webp' : 'image/jpeg';
             bloquesPendientes.push({ type: 'image', source: { type: 'base64', media_type: mimeImg, data: buf.toString('base64') } });
           } else continue;
-          historial[pen.idx] = { ...historial[pen.idx], content: String(historial[pen.idx].content).replace(`[adjunto sin leer: ${pen.url}]`, '[adjunto ya leído]') };
+          if (pen.idx < 0) texto = texto.replace(`[adjunto sin leer: ${pen.url}]`, '[adjunto ya leído]');
+          else historial[pen.idx] = { ...historial[pen.idx], content: String(historial[pen.idx].content).replace(`[adjunto sin leer: ${pen.url}]`, '[adjunto ya leído]') };
           this.log.log(`adjunto pendiente leído para ${telefono}: ${pen.url.slice(-60)}`);
         } catch { /* si no se pudo bajar, queda marcado para el próximo turno */ }
       }
@@ -1077,9 +1105,17 @@ export class BotService {
     if (tipoLinea === 'pedidos' && siguePersona) {
       const desde = dichoPorUnaPersona.some((m) => m.de === 'telefono' || !m.de) && dichoPorUnaPersona.some((m) => m.de === 'persona') ? 'desde el teléfono o el panel'
         : dichoPorUnaPersona.every((m) => m.de === 'persona') ? 'desde el panel' : 'desde el teléfono';
+      // LA SEGUÍS VOS, CON LO QUE DIJO ELLA (Leandro, 3/12/2026: «que si Jaqui interrumpe una
+      // conversación al bot y sale el bot, pueda continuarla con contexto»). Antes la regla era
+      // callarse si el cliente «seguía lo que hablaban»: Lucas (Griller Canning) aceptó lo que le
+      // ofreció Jaqueline, pidió el total y nadie se lo dio. Lo que dijo la persona es lo acordado.
+      const loAcordado = 'lo que dijo ella vale como dicho por la casa: si ofreció otro producto, aceptó un cambio, dio un precio o un total, pasó un link de pago o dijo cuándo llega, eso es lo acordado (no vuelvas a una lista o a un total de antes ni lo contradigas). Si hay un pedido en curso, antes de dar un total o una lista miralo con estado_pedido: pudo haber cambiado';
       estado.push(dichoPorUnaPersona.length
-        ? `lo último de la casa en esta charla lo escribió una persona ${desde}, no vos: ${dichoPorUnaPersona.slice(-3).map((m) => `«${String(m.content).slice(0, 120)}»`).join(', ')}. Si este mensaje le contesta a esa persona o sigue lo que hablaban y no le pide nada nuevo a la casa, llamá no_contestar con motivo para_la_casa; si pide algo (un pedido, un precio, un producto, un pago) o manda una foto o un PDF, lo atendés vos`
-        : 'hasta hace un rato esta charla la llevaba una persona desde el teléfono (el bot volvió solo): si este mensaje sigue lo que hablaban y no le pide nada nuevo a la casa, llamá no_contestar con motivo para_la_casa; si pide algo (un pedido, un precio, un producto, un pago) o manda una foto o un PDF, lo atendés vos');
+        ? `lo último de la casa en esta charla lo escribió una persona del equipo ${desde}, no vos: ${dichoPorUnaPersona.slice(-3).map((m) => `«${String(m.content).slice(0, 120)}»`).join(', ')}. Esa persona ya no está en la charla y la seguís vos, con todo lo de arriba: ${loAcordado}. Si el mensaje pide algo o contesta algo de su compra (un producto, una cantidad, un total, el pago, la entrega, un comprobante), contestá vos y seguí desde ahí. Si es solo un saludo o un agradecimiento, algo personal para esa persona o un tema que no es de la tienda, llamá no_contestar con motivo para_la_casa`
+        : `hasta hace un rato esta charla la llevaba una persona del equipo desde el teléfono (el bot volvió solo) y ahora la seguís vos: ${loAcordado}. Si el mensaje solo le contesta a ella algo personal o no es de la tienda, llamá no_contestar con motivo para_la_casa; si pide algo (un pedido, un precio, un producto, un pago) o manda una foto o un PDF, lo atendés vos`);
+    }
+    if (dto.retoma) {
+      estado.push('este mensaje el cliente lo mandó mientras la charla la atendía esa persona y quedó sin contestar: si hay que contestarlo, contestalo ahora como a cualquier mensaje, sin mencionar la demora, ni que volviste, ni que lo atendía otra persona');
     }
     const contenidoDelTurno = (t: string): any => (bloquesPendientes.length
       ? [
@@ -4733,7 +4769,9 @@ export class BotService {
   // reactiven) y la charla queda marcada como esperando respuesta. Si nadie
   // contesta, el cron avisaEsperandoRespuesta() le escribe a administración.
   // 19/9/2026: un pedido de un cliente estuvo 4 horas sin que nadie lo viera.
-  private async anotarEsperaEnPausa(linea: string, telefono: string, texto: string) {
+  // 3/12/2026: una foto o un PDF queda con su enlace ([adjunto sin leer: …]), así el bot lo
+  // mira cuando retoma la charla (antes quedaba «📷 Foto del cliente» y nadie veía el comprobante)
+  private async anotarEsperaEnPausa(linea: string, telefono: string, texto: string, adjunto?: string) {
     const limpio = String(texto ?? '').trim();
     if (!limpio || /^54911000000\d{1,3}$/.test(telefono)) return;
     try {
@@ -4743,7 +4781,7 @@ export class BotService {
       const ahora = new Date().toISOString();
       await this.db.from('bot_conversaciones').upsert({
         linea, telefono,
-        mensajes: [...hist, { role: 'user', content: limpio }].slice(-40),
+        mensajes: [...hist, { role: 'user', content: adjunto ? `${limpio} [adjunto sin leer: ${adjunto}]` : limpio }].slice(-40),
         actualizado_en: ahora,
         bot_activo: false,
         esperando_desde: (conv as any)?.esperando_desde ?? ahora,
@@ -5914,7 +5952,7 @@ export class BotService {
         const rotulo = esImagen ? '📷 Foto del cliente' : '📄 PDF del cliente';
         if (await this.respondeModoHumano(waIdM, linea).catch(() => false)) {
           await this.respondeRegistrar(waIdM, p._data?.notifyName ?? p.notifyName ?? null, etiqueta(rotulo), null, p.id ? String(p.id) : undefined, mediaReg).catch(() => null);
-          await this.anotarEsperaEnPausa(linea, clave, etiqueta(rotulo));
+          await this.anotarEsperaEnPausa(linea, clave, etiqueta(`${rotulo}${epigrafe ? `: ${epigrafe}` : ''}`), enlacePublico || undefined);
           return { contestado: false, motivo: 'RESPONDE: atiende una persona' };
         }
         const r: any = await this.charlaWhatsapp({
@@ -7039,8 +7077,9 @@ export class BotService {
   // pausadas por escribir desde el teléfono cuyo plazo pasó vuelven al bot, en ODB y
   // en RESPONDE (si allá siguiera «atendés vos», al próximo mensaje la volvería a
   // pausar). No es devolverAlBot: eso además le saca el silencio al contacto, y un
-  // proveedor silenciado no tiene que volver a recibir respuestas del bot. La espera
-  // del cliente (si escribió durante la pausa) queda como estaba.
+  // proveedor silenciado no tiene que volver a recibir respuestas del bot. Si el cliente
+  // escribió durante la pausa y nadie le contestó, el bot lo retoma (3/12/2026,
+  // retomarDespuesDeLaPausa).
   private reanudando = false;
   @Cron('15 * * * * *')
   async reanudarPausasDelTelefono() {
@@ -7066,14 +7105,51 @@ export class BotService {
           .eq('linea', c.linea).eq('telefono', c.telefono).eq('bot_activo', false).eq('derivada_motivo', MOTIVO_TELEFONO)
           .eq('derivacion_vence_en', c.derivacion_vence_en)
           .select('telefono');
-        if ((ok ?? []).length) this.log.log(`charla ${tel} (${c.linea}): pasaron ${minutosPausaTelefono()} min desde el teléfono, el bot vuelve a atender`);
-        else if (manda) await this.respondePausar(tel.length >= 14 ? `${tel}@lid` : tel, null, c.linea).catch(() => null); // se corrió el plazo: allá también sigue pausada
+        if ((ok ?? []).length) {
+          this.log.log(`charla ${tel} (${c.linea}): pasaron ${minutosPausaTelefono()} min desde el teléfono, el bot vuelve a atender`);
+          // sin esperarlo: un turno del modelo tarda, y el reloj sigue con las demás charlas
+          this.retomarDespuesDeLaPausa(c.linea, c.telefono)
+            .catch((e: any) => this.log.warn(`charla ${tel} (${c.linea}): no pude retomar lo que quedó sin contestar (${e?.message ?? e})`));
+        } else if (manda) await this.respondePausar(tel.length >= 14 ? `${tel}@lid` : tel, null, c.linea).catch(() => null); // se corrió el plazo: allá también sigue pausada
       }
     } catch (e) {
       this.log.warn(`no pude reanudar las pausas del teléfono: ${e instanceof Error ? e.message : e}`);
     } finally {
       this.reanudando = false;
     }
+  }
+
+  // AL VOLVER, RETOMA (Leandro, 3/12/2026: «que si Jaqui interrumpe una conversación al bot y
+  // sale el bot, pueda continuarla con contexto»). Lo que el cliente escribió mientras lo atendía
+  // una persona desde el teléfono, y nadie le contestó, el bot lo contesta ahora, con toda la
+  // charla delante (lo que dijo la persona incluido). Si era un «gracias», algo personal para
+  // ella o un proveedor, el turno se calla como con cualquier mensaje. Solo en las líneas de
+  // pedidos y de 8 a 22: de noche queda para cuando el cliente vuelva a escribir.
+  async retomarDespuesDeLaPausa(linea: string, telefono: string) {
+    if (!enHorarioDeMensajes()) return { retomado: false, motivo: 'fuera de horario (de 8 a 22)' };
+    if ((await this.lineas.tipo(linea)) !== 'pedidos') return { retomado: false, motivo: 'no es una línea de pedidos' };
+    if ((await this.lineas.config(linea))?.bot_activo === false) return { retomado: false, motivo: 'bot apagado en la línea' };
+    const { data: conv } = await this.db.from('bot_conversaciones').select('mensajes, bot_activo').eq('linea', linea).eq('telefono', telefono).maybeSingle();
+    if (!conv || (conv as any).bot_activo === false) return { retomado: false, motivo: 'la charla sigue pausada' };
+    const pendientes = loQueQuedoSinContestar((conv as any).mensajes);
+    if (!pendientes.length) return { retomado: false, motivo: 'no quedó nada sin contestar' };
+    // la foto o el PDF que mandó en la pausa (el último): con su enlace, un comprobante llega a cobranzas con el archivo
+    const archivoUrl = [...pendientes.join('\n').matchAll(/\[adjunto sin leer: (https?:\/\/[^\]\s]+)\]/g)].map((x) => x[1]).pop();
+    this.log.log(`charla ${telefono} (${linea}): el bot retoma ${pendientes.length} mensaje(s) que quedaron sin contestar en la pausa`);
+    const r: any = await this.charla({ linea, telefono, mensaje: pendientes.join('\n'), ...(archivoUrl ? { archivoUrl } : {}), retoma: { mensajes: pendientes } });
+    const respuesta = typeof r?.respuesta === 'string' ? r.respuesta.trim() : '';
+    if (!respuesta) {
+      this.log.log(`charla ${telefono} (${linea}): retomada sin nada que decir (${r?.motivo ?? 'silencio'})`);
+      return { retomado: true, respuesta: null, motivo: r?.motivo ?? 'silencio' };
+    }
+    // por el mismo camino que «Al bot» de la caja: con tarjeta si es una lista, y a RESPONDE
+    const destino = telefono.length >= 14 ? `${telefono}@lid` : telefono;
+    const envio: any = await this.enviarConTarjeta(destino, telefono, { ...r, respuesta }, linea).catch((e: any) => ({ enviado: false, motivo: e?.message ?? String(e) }));
+    await this.respondeRegistrar(destino, null, '', respuesta).catch(() => null);
+    if (envio?.enviado === false) {
+      await this.db.from('bot_notas_equipo').insert({ linea, telefono, nota: `[no entregado] El bot retomó la charla después de la pausa pero WhatsApp no lo mandó (${envio?.motivo ?? 'sin motivo'}): ${respuesta.slice(0, 300)}` }).then(() => null, () => null);
+    }
+    return { retomado: true, respuesta, enviado: envio?.enviado !== false };
   }
 
   // Volver a manos del bot (el tema se resolvió)

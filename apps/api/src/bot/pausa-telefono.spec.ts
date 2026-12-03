@@ -51,6 +51,8 @@ function servicio(db: any, { manda = true, responde = true }: { manda?: boolean;
   s.respondeCfg = jest.fn(() => (responde === null ? null : { url: 'u', key: 'k', clave: 'c' }));
   s.respondeRpc = jest.fn(async () => (responde ? { ok: true } : null));
   s.respondePausar = jest.fn(async () => undefined);
+  // lo que pasa después de reactivar (retomar lo que quedó) se prueba en retoma-tras-la-pausa.spec.ts
+  s.retomarDespuesDeLaPausa = jest.fn(async () => ({ retomado: false }));
   return s;
 }
 

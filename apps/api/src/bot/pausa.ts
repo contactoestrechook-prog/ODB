@@ -140,3 +140,37 @@ export function minutosPausaTelefono(env: Record<string, string | undefined> = p
 export function vencePausaTelefono(desde: number = Date.now(), env: Record<string, string | undefined> = process.env): string {
   return new Date(desde + minutosPausaTelefono(env) * 60_000).toISOString();
 }
+
+// ============================================================
+// AL VOLVER, EL BOT RETOMA LO QUE QUEDÓ SIN CONTESTAR (Leandro, 3/12/2026: «que si Jaqui
+// interrumpe una conversación al bot y sale el bot, pueda continuarla con contexto»). Antes la
+// pausa vencía y el bot solo se prendía: lo que el cliente escribió mientras tanto quedaba sin
+// respuesta hasta que volviera a escribir. En la semana del 26/11 al 3/12 fueron 38 charlas;
+// Lucas (Griller Canning) pidió el total a las 11:17 y a las 14:00 nadie le había contestado.
+// ============================================================
+/** Si lo último del teléfono es más viejo (el servidor estuvo caído), no se retoma: ya no es «recién». */
+export const HORAS_RETOMA = 2;
+
+type MensajeGuardado = { role: string; content: any; de?: string; en?: string };
+
+/**
+ * Lo que el cliente escribió después del último mensaje que una persona mandó desde el teléfono y
+ * que nadie contestó: los mensajes del cliente al final de la charla, tal cual están guardados. Si
+ * lo último es de la casa, si antes no hay un mensaje escrito desde el teléfono hace menos de
+ * HORAS_RETOMA, o si en el medio hay una nota interna (la caja), no hay nada que retomar.
+ */
+export function loQueQuedoSinContestar(historial: MensajeGuardado[] | null | undefined, ahora: number = Date.now()): string[] {
+  const h = Array.isArray(historial) ? historial : [];
+  const pendientes: string[] = [];
+  let i = h.length - 1;
+  for (; i >= 0 && h[i]?.role === 'user'; i--) {
+    if (h[i].de) return []; // una nota de la caja no la escribió el cliente
+    pendientes.unshift(String(h[i].content ?? ''));
+  }
+  if (!pendientes.length || i < 0) return [];
+  const casa = h[i];
+  if (casa?.role !== 'assistant' || casa.de !== 'telefono') return [];
+  const en = Date.parse(String(casa.en ?? ''));
+  if (!Number.isFinite(en) || ahora - en > HORAS_RETOMA * 3600_000) return [];
+  return pendientes.some((t) => t.trim()) ? pendientes : [];
+}
