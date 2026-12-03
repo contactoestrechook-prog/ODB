@@ -161,6 +161,13 @@ export class SalonController {
     return this.salon.sumarProducto(id, dto ?? {}, req.usuario ?? {});
   }
 
+  // EDITAR un pedido que ya entró: cantidades, productos, entrega, pago y notas (Jaqui, 3/12/2026)
+  @Roles('deposito', 'cajero', 'gerente', 'dueno')
+  @Post('pedidos/:id/editar')
+  editar(@Param('id') id: string, @Body() dto: any, @Req() req: any) {
+    return this.salon.editar(id, dto ?? {}, req.usuario ?? {});
+  }
+
   // la charla del pedido entre quien arma y la caja
   @Roles('op_salon', 'deposito', 'cajero', 'gerente', 'dueno')
   @Get('pedidos/:id/mensajes')

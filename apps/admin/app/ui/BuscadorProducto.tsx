@@ -11,12 +11,14 @@ export type Encontrado = { productoId: string; sku: string | null; nombre: strin
 
 const cant = (n: number) => (Number.isInteger(n) ? String(n) : n.toLocaleString('es-AR', { maximumFractionDigits: 3 }));
 
-export function BuscadorProducto({ sucursalId, onElegir, etiqueta = 'Agregar producto', sinStockNo = false }: {
+export function BuscadorProducto({ sucursalId, onElegir, etiqueta = 'Agregar producto', sinStockNo = false, autoFocus = false }: {
   sucursalId: string;
   onElegir: (e: Encontrado) => void;
   etiqueta?: string;
   /** Si no hay stock, no se puede elegir (un pedido reserva lo que lleva). */
   sinStockNo?: boolean;
+  /** Con el cursor ya puesto (al abrirlo con un botón: «+ Sumar un producto»). */
+  autoFocus?: boolean;
 }) {
   const [q, setQ] = useState('');
   const [res, setRes] = useState<Encontrado[] | null>(null);
@@ -41,7 +43,7 @@ export function BuscadorProducto({ sucursalId, onElegir, etiqueta = 'Agregar pro
   return (
     <div className="space-y-2">
       <Campo etiqueta={etiqueta}>
-        <Entrada value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nombre o código" autoComplete="off"
+        <Entrada value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nombre o código" autoComplete="off" autoFocus={autoFocus}
           onKeyDown={(e) => { if (e.key === 'Enter' && visibles[0] && sePuede(visibles[0])) { e.preventDefault(); onElegir(visibles[0]); setQ(''); } }} />
       </Campo>
       {mostrar !== null && (

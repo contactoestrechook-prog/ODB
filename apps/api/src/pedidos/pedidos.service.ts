@@ -22,6 +22,7 @@ import {
 import { anotarAliasPasado, avisoConAlias, pasarAliasPendiente } from './alias-pendiente';
 import { EVENTO_AVISO, lineaDeAviso, lineaDePregunta, lineaSinAviso, sacadosSinAviso, type CambioConsultado } from './aviso-faltante';
 import { cambiosAbiertos, CODIGO_CAMBIO_SIN_RESPUESTA, mensajeDeCambiosAbiertos, PASOS_QUE_CIERRAN } from './cambio-sin-respuesta';
+import { lineasDeEdicion } from './editar-pedido';
 
 // Radio (m) para considerar que el cliente "está llegando" y asignarle estacionamiento.
 const GEOFENCE_M = 400;
@@ -912,7 +913,8 @@ export class PedidosService {
     if (error) throw new BadRequestException(error.message);
     const origenPedido = pedido ? origenDe(pedido as any) : null;
     const quien = (id: unknown) => (id ? nombres.get(String(id)) ?? 'alguien del equipo' : null);
-    const lineas: { cuando: string; que: string; quien: string | null; tono: 'neutro' | 'ok' | 'atencion' | 'error' | 'info'; reconstruido?: boolean }[] = [];
+    // renglones: cada cambio de una edición en su renglón (3/12/2026), nunca todo pegado
+    const lineas: { cuando: string; que: string; quien: string | null; tono: 'neutro' | 'ok' | 'atencion' | 'error' | 'info'; reconstruido?: boolean; renglones?: string[] }[] = [];
     for (const h of (pasos ?? []) as any[]) {
       const reconstruido = !!h.detalle?.reconstruido;
       if (h.evento === 'alta') {
@@ -958,6 +960,10 @@ export class PedidosService {
         lineas.push({ cuando: h.creado_en, que: `Le llegó al cliente el alias para transferir${monto > 0 ? ` ($${Math.round(monto).toLocaleString('es-AR')})` : ''}`, quien: null, tono: 'info' });
       } else if (h.evento === 'envio') {
         lineas.push({ cuando: h.creado_en, que: lineaDeCambioDeEnvio(h.detalle), quien: quien(h.usuario_id), tono: 'atencion' });
+      } else if (h.evento === 'editado') {
+        // lo editó alguien del local (3/12/2026): qué había y qué quedó, cada cosa en su renglón
+        const l = lineasDeEdicion(h.detalle);
+        lineas.push({ cuando: h.creado_en, que: l.que, renglones: l.renglones, quien: quien(h.usuario_id), tono: 'atencion' });
       } else if (h.evento === EVENTO_AVISO) {
         // cuándo se le avisó al cliente que faltaba algo (Leandro, 22/11/2026: «la Cindor»)
         const l = lineaDeAviso(h.detalle);

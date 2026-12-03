@@ -12,6 +12,8 @@ import { aclaracionDe, aclaracionesDeNotas, sinAclaraciones } from '../comun/acl
 import { resumirLugares, tieneLugar, type FilaStockLugar } from './lugares';
 import { codigoDe, textoDeConsulta, textoDeDevuelto, textoDeRespuesta, type TipoAviso } from '../avisos/aviso-pedido';
 import { ladoDe, limpiarMensaje, MOTIVO_MINIMO, type Lado } from './consultas';
+import { argumentosDeEdicion, avisoParaQuienArma, type EdicionPedido, type ResultadoEdicion } from '../pedidos/editar-pedido';
+import { pasarAliasPendiente } from '../pedidos/alias-pendiente';
 
 // OP SALÓN (Leandro, 5/11/2026). Tres trabajos del que está en el salón:
 //  1. el stock y DÓNDE está cada cosa (stock.ubicacion, por sucursal);
@@ -900,6 +902,49 @@ export class SalonService {
         });
     }
     return { ok: true, ...r, avisado };
+  }
+
+  /**
+   * EDITAR UN PEDIDO QUE YA ENTRÓ (3/12/2026). Leandro: «estos pedidos jaqui me está pidiendo poder
+   * editarlo». Cantidades, sacar y sumar productos, entrega, forma de pago y notas, en una sola
+   * transacción de la base (editar_pedido), con la línea del historial a nombre de quien lo editó.
+   * Si alguien lo está armando, le llega cada cambio por la charla del pedido (y por WhatsApp). Si
+   * ya estaba listo y paga por transferencia, el alias le llega al cliente con el total nuevo
+   * (la misma regla que al resolver un faltante).
+   */
+  async editar(pedidoId: string, dto: EdicionPedido, quien: Usuario) {
+    if (!/^[0-9a-f-]{36}$/i.test(String(pedidoId ?? ''))) throw new BadRequestException('No existe el pedido');
+    const args = argumentosDeEdicion(dto);
+    const { data, error } = await this.db.rpc('editar_pedido', { p_pedido: pedidoId, ...args, p_usuario: quien.sub ?? null });
+    if (error) throw new BadRequestException(error.message);
+    const r = data as ResultadoEdicion;
+    if (!r?.cambios) return { ok: true, ...r, cambios: 0, avisado: null, aliasSalio: false };
+
+    let avisado: string | null = null;
+    const mensajes = avisoParaQuienArma(r);
+    if (mensajes.length && r.asignadoA && r.asignadoA !== quien.sub && ['recibido', 'pagado', 'en_preparacion'].includes(r.estado)) {
+      avisado = await this.avisarCambiosAQuienArma(pedidoId, mensajes, quien).catch((e) => {
+        this.log.warn(`pedido ${pedidoId}: se editó pero no pude avisarle a quien arma (${e instanceof Error ? e.message : e})`);
+        return null;
+      });
+    }
+    // listo o en camino: si paga por transferencia y cambió el total o la forma de pago, le llega el alias con lo que quedó
+    const tocaPago = (r.productos?.length ?? 0) > 0 || !!(r.despues && 'forma_pago' in r.despues);
+    const aliasSalio = tocaPago && ['listo', 'en_camino'].includes(r.estado) ? await pasarAliasPendiente(this.db, pedidoId) : false;
+    return { ok: true, ...r, avisado, aliasSalio };
+  }
+
+  /** Cada cambio es un mensaje de la charla del pedido; con el último sale UN WhatsApp con todos. */
+  private async avisarCambiosAQuienArma(pedidoId: string, mensajes: string[], quien: Usuario): Promise<string | null> {
+    const { lado } = await this.pedidoDeLaCharla(pedidoId, quien);
+    if (lado !== 'caja') return null;
+    const previos = mensajes.slice(0, -1).map((texto) => ({ pedido_id: pedidoId, de: quien.sub ?? null, lado, texto: limpiarMensaje(texto) }));
+    if (previos.length) {
+      const { error } = await this.db.from('pedidos_mensajes').insert(previos);
+      if (error) throw new Error(error.message);
+    }
+    const r = await this.escribir(pedidoId, mensajes[mensajes.length - 1], quien);
+    return r.avisado ?? null;
   }
 
   /** La charla del pedido entre quien arma y la caja. */

@@ -69,6 +69,10 @@ export async function POST(req: Request) {
     case 'mensaje': return reenviar(`/salon/pedidos/${id(b.pedidoId)}/mensajes`, cuerpo({ texto: b.texto }));
     // sumar un producto que el cliente agregó (25/11/2026)
     case 'sumar': return reenviar(`/salon/pedidos/${id(b.pedidoId)}/sumar`, cuerpo({ productoId: b.productoId, cantidad: b.cantidad }));
+    // editar un pedido que ya entró (3/12/2026): solo lo que cambió
+    case 'editar': return reenviar(`/salon/pedidos/${id(b.pedidoId)}/editar`, cuerpo({
+      productos: b.productos, entregaFecha: b.entregaFecha, entregaFranja: b.entregaFranja, direccion: b.direccion, formaPago: b.formaPago, notas: b.notas,
+    }));
     case 'mensajes-vistos': return reenviar(`/salon/pedidos/${id(b.pedidoId)}/mensajes/vistos`, cuerpo({}));
     case 'fiambreria-preparo': return reenviar(`/salon/fiambreria/${id(b.pedidoId)}/preparo`, cuerpo({}));
     // «No hay» desde la ventana de fiambrería (19/11/2026)

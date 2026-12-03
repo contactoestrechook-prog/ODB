@@ -22,7 +22,7 @@ import { AsignarArmado } from './AsignarArmado';
 import { ElegirCuentaCorriente, type CuentaElegible } from './ElegirCuentaCorriente';
 import { CharlasDeWhatsapp, paraRevisar, useCharlas } from './CharlasDeWhatsapp';
 import { CharlaPedido } from './CharlaPedido';
-import { SumarProductoPedido } from './SumarProductoPedido';
+import { EditarPedido, formaLegible, queSeEdita, type ResultadoEdicion } from './EditarPedido';
 import { nombrePropio, type NovedadesDeArmado } from './salon/comun';
 
 /** El pedido de la cola, con lo que trae del armado (devuelto, pregunta sin ver). */
@@ -114,7 +114,20 @@ function cuandoFue(iso: string): string {
   return `${dia} ${dd}/${m}${a !== new Date().getFullYear() ? `/${a}` : ''} · ${hora}`;
 }
 
-type LineaHistorial = { cuando: string; que: string; quien: string | null; tono: 'neutro' | 'ok' | 'atencion' | 'error' | 'info'; reconstruido?: boolean };
+// renglones: cada cambio de una edición, en su renglón (3/12/2026)
+type LineaHistorial = { cuando: string; que: string; quien: string | null; tono: 'neutro' | 'ok' | 'atencion' | 'error' | 'info'; reconstruido?: boolean; renglones?: string[] };
+
+/** Lo que se le cuenta a quien editó, cada cosa en su renglón. */
+function lineasDeLoEditado(r: ResultadoEdicion, p: PedidoCola): string[] {
+  const productos = (r.productos?.length ?? 0) > 0;
+  return [
+    r.total !== r.totalAntes ? `El total pasó de ${pesos(r.totalAntes)} a ${pesos(r.total)}.` : `El total sigue en ${pesos(r.total)}.`,
+    r.avisado ? `Le llegaron los cambios a ${nombrePropio(r.avisado).split(' ')[0]} en el armado y por WhatsApp.` : null,
+    productos && r.estado === 'listo' ? 'Ya estaba listo: corregí también la bolsa.' : null,
+    r.aliasSalio ? 'Al cliente le llegó el alias para transferir, con el total nuevo.' : r.total !== r.totalAntes && (p.clienteTelefono || p.clienteNombre) ? 'Al cliente no le llegó nada: si hace falta, contale vos el total nuevo.' : null,
+    productos ? 'Si ya imprimiste la comanda, imprimila de nuevo.' : null,
+  ].filter((x): x is string => !!x);
+}
 
 // PEDIDOS: quién lo recibió y quién hizo cada paso (Leandro, 6/10/2026: "llega
 // un pedido, a quién le avisa, cómo lo recepciona, en dónde lo hace, en dónde
@@ -133,6 +146,11 @@ export function PedidosWorkspace({ inicial, puedeSimular = false, puedeCargarRep
   const [nota, setNota] = useState('');
   const [wa, setWa] = useState(false);
   const [abierto, setAbierto] = useState<PedidoCola | null>(null);
+  // editar un pedido que ya entró (Jaqui, 3/12/2026) y lo que quedó, para mostrarlo en el detalle
+  const [editando, setEditando] = useState<PedidoCola | null>(null);
+  // si se abrió desde el detalle, «Volver» vuelve al detalle; desde la tarjeta, al tablero
+  const [editarDesdeDetalle, setEditarDesdeDetalle] = useState(false);
+  const [editado, setEditado] = useState<{ pedidoId: string; lineas: string[]; productos: boolean } | null>(null);
   // «¿Quién lo arma?» desde la tarjeta, sin abrir el detalle (5/11/2026)
   const [asignando, setAsignando] = useState<PedidoCola | null>(null);
   const [trabajando, setTrabajando] = useState<string | null>(null);
@@ -375,6 +393,7 @@ export function PedidosWorkspace({ inicial, puedeSimular = false, puedeCargarRep
                     onAvanzar={(estado) => avanzar(p, estado)}
                     onAbrir={() => setAbierto(p)}
                     onAsignar={() => setAsignando(p)}
+                    onEditar={() => { setEditado(null); setEditarDesdeDetalle(false); setEditando(p); }}
                   />
                 ))}
                 </div>
@@ -410,6 +429,7 @@ export function PedidosWorkspace({ inicial, puedeSimular = false, puedeCargarRep
           trabajando={trabajando === abierto.id}
           onCerrar={() => {
             setAbierto(null);
+            setEditado(null);
             // que el link ?pedido= no lo vuelva a abrir al recargar
             if (window.location.search.includes('pedido=')) window.history.replaceState(null, '', '/pedidos');
           }}
@@ -418,9 +438,26 @@ export function PedidosWorkspace({ inicial, puedeSimular = false, puedeCargarRep
           onCancelar={() => cancelar(abierto)}
           onSoltar={() => soltar(abierto)}
           onDeshacer={() => deshacer(abierto)}
+          onEditar={() => { setEditado(null); setEditarDesdeDetalle(true); setEditando(abierto); setAbierto(null); }}
+          editado={editado?.pedidoId === abierto.id ? editado : null}
           onAsignado={async () => {
             const r = await fetch('/api/pedidos', { cache: 'no-store' }).catch(() => null);
             if (r?.ok) { const d = await r.json(); if (Array.isArray(d)) { setPedidos(d); const nuevo = d.find((x: PedidoCola) => x.id === abierto.id); if (nuevo) setAbierto(nuevo); } }
+          }}
+        />
+      )}
+      {editando && (
+        <EditarPedido
+          key={editando.id}
+          p={editando}
+          onCerrar={() => { const p = editando; setEditando(null); if (editarDesdeDetalle) setAbierto(p); }}
+          onGuardado={async (r) => {
+            const p = editando;
+            setEditando(null);
+            setEditado({ pedidoId: p.id, lineas: lineasDeLoEditado(r, p), productos: (r.productos?.length ?? 0) > 0 });
+            await recargar();
+            const lista = ['en_camino'].includes(p.estado) ? await cargarTerminados() : null;
+            setAbierto((lista ?? []).find((x) => x.id === p.id) ?? p);
           }}
         />
       )}
@@ -489,8 +526,8 @@ function Responsable({ p }: { p: PedidoCola }) {
   return <span className="min-w-0 truncate text-xs text-tinta/70">Lo tiene <b className="font-semibold text-tinta">{p.tomadoPorNombre}</b>{p.tomado_en ? ` · ${haceCuanto(p.tomado_en)}` : ''}</span>;
 }
 
-function TarjetaPedido({ p, trabajando, onTomar, onAvanzar, onAbrir, onAsignar }: {
-  p: PedidoCola; trabajando: boolean; onTomar: () => void; onAvanzar: (estado: string) => void; onAbrir: () => void; onAsignar: () => void;
+function TarjetaPedido({ p, trabajando, onTomar, onAvanzar, onAbrir, onAsignar, onEditar }: {
+  p: PedidoCola; trabajando: boolean; onTomar: () => void; onAvanzar: (estado: string) => void; onAbrir: () => void; onAsignar: () => void; onEditar: () => void;
 }) {
   const seArma = ['recibido', 'pagado', 'en_preparacion'].includes(p.estado);
   const origen = origenDe(p);
@@ -561,14 +598,16 @@ function TarjetaPedido({ p, trabajando, onTomar, onAvanzar, onAbrir, onAsignar }
           sig && <Boton tamano="chico" onClick={() => onAvanzar(sig.estado)} cargando={trabajando} className={unir('flex-1', hacia?.lleno)}>{sig.label}</Boton>
         )}
         <Boton tamano="chico" variante="fantasma" onClick={onAbrir}>Detalle</Boton>
+        {queSeEdita(p).algo && <Boton tamano="chico" variante="fantasma" onClick={onEditar} disabled={trabajando}>Editar</Boton>}
       </div>
     </Tarjeta>
   );
 }
 
-function DetallePedido({ p, trabajando, onCerrar, onTomar, onAvanzar, onCancelar, onSoltar, onDeshacer, onAsignado }: {
+function DetallePedido({ p, trabajando, onCerrar, onTomar, onAvanzar, onCancelar, onSoltar, onDeshacer, onAsignado, onEditar, editado }: {
   p: PedidoCola; trabajando: boolean; onCerrar: () => void; onTomar: () => void; onAvanzar: (estado: string) => void; onCancelar: () => void;
-  onSoltar: () => void; onDeshacer: () => void; onAsignado: () => void;
+  onSoltar: () => void; onDeshacer: () => void; onAsignado: () => void; onEditar: () => void;
+  editado: { lineas: string[]; productos: boolean } | null;
 }) {
   const [historial, setHistorial] = useState<LineaHistorial[] | null>(null);
   const [error, setError] = useState(false);
@@ -581,8 +620,8 @@ function DetallePedido({ p, trabajando, onCerrar, onTomar, onAvanzar, onCancelar
   // deshacer (21/11/2026): soltar lo tomado por error, o volver atrás un «listo» o un «salió»
   const sePuedeSoltar = !!p.tomado_por && ['recibido', 'pagado'].includes(p.estado) && !p.asignado_a;
   const pasoAtras = p.estado === 'listo' ? 'Volver a En preparación' : p.estado === 'en_camino' ? 'No salió: volver a Listos' : null;
-  // sumar lo que el cliente agregó: mientras no salió ni está pagado (lo pagado no cubriría lo nuevo)
-  const seSuma = ['recibido', 'en_preparacion', 'listo'].includes(p.estado) && !p.pagado_en && !String(p.qr_retiro ?? '').startsWith('PY-') && !!p.sucursal_id;
+  // editar (3/12/2026): cantidades, productos, entrega, pago y nota, según cómo esté el pedido
+  const seEdita = queSeEdita(p).algo;
   // la clave cambia con cada paso: el historial se vuelve a leer después de tocar un botón
   const clave = `${p.id}|${p.estado}|${p.tomado_por ?? ''}|${p.asignado_a ?? ''}|${p.consultaSinVer?.n ?? 0}`;
 
@@ -620,6 +659,13 @@ function DetallePedido({ p, trabajando, onCerrar, onTomar, onAvanzar, onCancelar
       }
     >
       <div className="space-y-4">
+        {/* lo que quedó después de editarlo, cada cosa en su renglón */}
+        {editado && (
+          <Aviso tono="ok" titulo="Pedido editado"
+            accion={editado.productos && !terminado ? <Boton tamano="chico" variante="secundario" onClick={() => imprimirComanda(p)}>Imprimir comanda</Boton> : undefined}>
+            <ul className="space-y-0.5">{editado.lineas.map((l) => <li key={l}>{l}</li>)}</ul>
+          </Aviso>
+        )}
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm">
           <div className="min-w-0"><dt className="text-xs text-tinta/60">Cliente</dt><dd className="break-words text-tinta">{p.clienteNombre || (p.cliente?.dni ? `DNI ${p.cliente.dni}` : 'Sin nombre')}</dd></div>
           <div className="min-w-0">
@@ -627,7 +673,7 @@ function DetallePedido({ p, trabajando, onCerrar, onTomar, onAvanzar, onCancelar
             <dd className="break-words text-tinta">{tel ? (wa ? <a href={wa} target="_blank" rel="noreferrer" className={unir('font-semibold text-marca underline-offset-2 hover:underline', FOCO)}>{tel}</a> : tel) : 'No lo dejó'}</dd>
           </div>
           <div className="col-span-2 min-w-0"><dt className="text-xs text-tinta/60">Entrega</dt><dd className="break-words text-tinta">{entregaDe(p)}</dd></div>
-          <div className="min-w-0"><dt className="text-xs text-tinta/60">Pago</dt><dd className="text-tinta">{p.pagado_en ? 'Pagado por Mercado Pago' : String(p.qr_retiro ?? '').startsWith('PY-') ? 'Lo cobra PedidosYa' : 'A cobrar al entregar'}</dd></div>
+          <div className="min-w-0"><dt className="text-xs text-tinta/60">Pago</dt><dd className="text-tinta">{p.pagado_en ? 'Pagado por Mercado Pago' : String(p.qr_retiro ?? '').startsWith('PY-') ? 'Lo cobra PedidosYa' : p.forma_pago === 'mercadopago' ? 'A cobrar con Mercado Pago' : `A cobrar al entregar${formaLegible(p.forma_pago) ? ` · ${formaLegible(p.forma_pago)}` : ''}`}</dd></div>
           <div className="min-w-0"><dt className="text-xs text-tinta/60">Quién lo tiene</dt><dd className="text-tinta">{p.tomadoPorNombre ?? (sinTomar(p) ? 'Nadie todavía' : '—')}</dd></div>
           {p.repartidorNombre && <div className="min-w-0"><dt className="text-xs text-tinta/60">Repartidor</dt><dd className="text-tinta">{p.repartidorNombre}</dd></div>}
           {textoVisible(p.notas) && <div className="col-span-2 min-w-0"><dt className="text-xs text-tinta/60">Notas</dt><dd className="whitespace-pre-wrap break-words text-tinta">{textoVisible(p.notas)}</dd></div>}
@@ -676,8 +722,13 @@ function DetallePedido({ p, trabajando, onCerrar, onTomar, onAvanzar, onCancelar
             total={{ etiqueta: 'Total', valor: pesos(p.total) }}
           />
         )}
-        {/* el cliente agregó algo (25/11/2026): se suma al pedido con precio de lista y stock */}
-        {seSuma && <SumarProductoPedido key={p.id} pedidoId={p.id} sucursalId={p.sucursal_id!} onSumado={onAsignado} />}
+        {/* el cliente cambió algo (3/12/2026): cantidades, productos, entrega, pago o la nota */}
+        {seEdita && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-black/[0.08] bg-crema-claro px-3 py-2.5">
+            <p className="text-sm text-tinta">¿El cliente cambió algo?</p>
+            <Boton tamano="chico" onClick={onEditar} disabled={trabajando}>Editar pedido</Boton>
+          </div>
+        )}
 
         <section aria-label="Historial del pedido">
           <h3 className="mb-2 text-sm font-semibold text-tinta">Quién hizo cada cosa</h3>
@@ -696,6 +747,11 @@ function DetallePedido({ p, trabajando, onCerrar, onTomar, onAvanzar, onCancelar
                     {h.que}
                     {h.quien && <> · <b className="font-semibold">{h.quien}</b></>}
                   </p>
+                  {!!h.renglones?.length && (
+                    <ul className="mt-0.5 space-y-0.5 text-sm text-tinta/80">
+                      {h.renglones.map((r, j) => <li key={j} className="break-words">{r}</li>)}
+                    </ul>
+                  )}
                   <p className="text-xs text-tinta/60">
                     {cuandoFue(h.cuando)}
                     {h.reconstruido && ' · dato de antes del 6/10 (sin nombre)'}
