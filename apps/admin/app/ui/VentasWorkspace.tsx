@@ -6,7 +6,7 @@ import { Boton, BotonLink, Cargando, Entrada, Kpi, Monto, Pestanas, TablaRespons
 import { fechaHora, pesos } from '../lib/formato';
 
 const MEDIO_LABEL: Record<string, string> = {
-  efectivo: 'Efectivo', mercadopago: 'Mercado Pago', tarjeta: 'Tarjeta', transferencia: 'Transferencia', cta_cte: 'Cuenta corriente', pedidosya: 'PedidosYa',
+  efectivo: 'Efectivo', dolares: 'Dólares', mercadopago: 'Mercado Pago', tarjeta: 'Tarjeta', transferencia: 'Transferencia', cta_cte: 'Cuenta corriente', pedidosya: 'PedidosYa',
 };
 
 const TABS = [['dia', 'Del día'], ['sucursal', 'Por sucursal'], ['medios', 'Medios de pago'], ['anuladas', 'Anuladas'], ['buscar', 'Buscar ticket']] as const;

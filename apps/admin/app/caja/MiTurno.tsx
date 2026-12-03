@@ -5,6 +5,7 @@ import { Boton, Entrada, IconoCerrar, PlacaRoja, Selector, unir, FOCO, FOCO_ADEN
 import { hora, numero, pesos } from '../lib/formato';
 import { NotasTicket, type NotaTicket } from './NotasTicket';
 import { cuantos, enPalabras } from '../lib/texto-claro';
+import { textoUsd } from '../lib/dolares';
 
 // ============================================================
 // "MI TURNO" — la caja deja de ser ciega (2026-09-12)
@@ -41,8 +42,11 @@ type Resumen = {
   anuladas: number;
   total: number;
   ticketPromedio: number;
-  medios: { medio: string; terminal: string | null; etiqueta: string; monto: number; pagos: number }[];
+  medios: { medio: string; terminal: string | null; etiqueta: string; monto: number; pagos: number; usd?: number | null }[];
   efectivoVentas: number;
+  // cobros en dólares (3/12/2026): los dólares que entraron y el vuelto en pesos que salió
+  dolares?: number;
+  vueltosDolares?: number;
   ingresos: number;
   egresos: number;
   comprobantes: { tipo: string; cantidad: number; sinCae: number }[];
@@ -274,7 +278,7 @@ export default function MiTurno({
   }
 
   const efectivoEsperado = resumen
-    ? resumen.efectivoVentas + resumen.ingresos - resumen.egresos
+    ? resumen.efectivoVentas - (resumen.vueltosDolares ?? 0) + resumen.ingresos - resumen.egresos
     : 0;
 
   return (
@@ -325,9 +329,11 @@ export default function MiTurno({
             <p className={ROTULO}>Tiene que haber en el cajón</p>
             <p className="importe truncate text-xl font-bold text-tinta sm:text-2xl">{pesos(efectivoEsperado)}</p>
             <p className="text-xs text-tinta/60">
-              ventas en efectivo{resumen?.ingresos ? ` + ${pesos(resumen.ingresos)} ingresos` : ''}
+              ventas en efectivo{resumen?.vueltosDolares ? ` − ${pesos(resumen.vueltosDolares)} de vueltos de dólares` : ''}
+              {resumen?.ingresos ? ` + ${pesos(resumen.ingresos)} ingresos` : ''}
               {resumen?.egresos ? ` − ${pesos(resumen.egresos)} retiros` : ''} (sin la base)
             </p>
+            {(resumen?.dolares ?? 0) > 0 && <p className="importe mt-1 text-sm font-semibold text-tinta">y {textoUsd(resumen?.dolares ?? 0)} en dólares</p>}
           </div>
         </div>
 
@@ -351,6 +357,7 @@ export default function MiTurno({
             >
               <span className="block text-xs font-semibold uppercase tracking-[0.08em] opacity-70">{m.etiqueta}</span>
               <span className="importe block text-lg font-bold leading-tight">{pesos(m.monto ?? 0)}</span>
+              {m.usd ? <span className="importe block text-sm font-semibold">{textoUsd(m.usd)}</span> : null}
               <span className="block text-xs opacity-70">{m.pagos} {m.pagos === 1 ? 'cobro' : 'cobros'}</span>
             </button>
           ))}
