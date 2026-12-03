@@ -127,13 +127,16 @@ export function avisoEsperaPorWhatsapp(env: Record<string, string | undefined> =
 // desde el teléfono, el bot se pause durante 25 o 30 minutos y después se
 // vuelva a iniciar automáticamente»). Cada mensaje desde el teléfono corre el
 // plazo. Las demás pausas (RESPONDE, derivaciones, audios) se reactivan a mano.
+// 3/12/2026, Leandro: «tiene que volver al minuto que escribe Jaqui, y seguir con
+// la charla, que sea fluida». Era de 30 minutos: el cliente que le contestaba a
+// Jaqueline y ella no volvía a escribir esperaba media hora como mínimo.
 // ============================================================
 export const MOTIVO_TELEFONO = 'Atendida desde el teléfono';
 
-/** Minutos de pausa: ODB_BOT_PAUSA_TELEFONO_MIN (30 por defecto; entre 5 y 1440). */
+/** Minutos de pausa: ODB_BOT_PAUSA_TELEFONO_MIN (1 por defecto; entre 1 y 1440). */
 export function minutosPausaTelefono(env: Record<string, string | undefined> = process.env): number {
-  const n = Number(env.ODB_BOT_PAUSA_TELEFONO_MIN ?? 30);
-  return Number.isFinite(n) && n >= 5 && n <= 24 * 60 ? n : 30;
+  const n = Number(env.ODB_BOT_PAUSA_TELEFONO_MIN ?? 1);
+  return Number.isFinite(n) && n >= 1 && n <= 24 * 60 ? n : 1;
 }
 
 /** Cuándo vuelve el bot si lo último desde el teléfono salió en `desde`. */

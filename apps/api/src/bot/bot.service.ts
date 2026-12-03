@@ -756,7 +756,7 @@ export class BotService {
 
       // REGLA DE LEANDRO (2026-09-16): una charla pausada se reactiva SOLO a mano
       // desde RESPONDE. Excepción (16/10/2026): la pausa por escribir desde el
-      // teléfono vuelve sola a los 30 min (reanudarPausasDelTelefono). Antes el bot volvía solo (a los 20 min si nadie tomaba la
+      // teléfono vuelve sola al minuto (reanudarPausasDelTelefono; 30 min hasta el 3/12/2026). Antes el bot volvía solo (a los 20 min si nadie tomaba la
       // derivación, a las 6 h si alguien había contestado desde el teléfono) y
       // en las derivadas contestaba "en modo acotado". Ahora, pausada = silencio:
       // el mensaje queda en el hilo para quien atiende y nadie lo pisa.
@@ -5423,7 +5423,7 @@ export class BotService {
   // WhatsApp devuelve también lo que sale de este número ("fromMe", con el
   // evento message.any). Si lo mandó el sistema (está en bot_envios) se ignora.
   // Si no, lo tecleó una PERSONA desde el teléfono: el bot se pausa en esa charla
-  // para no pisarla y lo escrito queda en el hilo. Vuelve solo a los 30 min del
+  // para no pisarla y lo escrito queda en el hilo. Vuelve solo al minuto (3/12/2026; antes 30) del
   // último mensaje desde el teléfono (16/10/2026, reanudarPausasDelTelefono).
   private async mensajePropio(p: any, numeroLinea?: string, lineaDada?: string) {
     // la persona escribió desde el teléfono de ESTA línea: se pausa la charla de
@@ -5537,7 +5537,7 @@ export class BotService {
       mensajes: [...hist, ...(texto ? [{ role: 'assistant', content: texto, de: 'telefono', en: new Date().toISOString() }] : [])].slice(-40),
       actualizado_en: new Date().toISOString(),
       bot_activo: false, derivada_en: new Date().toISOString(), derivada_motivo: MOTIVO_TELEFONO,
-      // vuelve solo a los 30 min del último mensaje desde el teléfono (16/10/2026)
+      // vuelve solo al minuto del último mensaje desde el teléfono (16/10/2026; 1 min desde el 3/12/2026)
       atendida_por: null, derivacion_vence_en: vencePausaTelefono(), acuse_derivacion_en: null,
     }, { onConflict: 'linea,telefono' }).then(() => null, () => null);
     // si le dice que falta algo de su pedido, queda en el historial del pedido (22/11/2026)
@@ -6625,7 +6625,7 @@ export class BotService {
       const { data: conv } = await this.db.from('bot_conversaciones').select('bot_activo, resuelta_en').eq('linea', linea).eq('telefono', telefono).maybeSingle();
       if ((conv as any)?.bot_activo === false) continue;
       if ((conv as any)?.resuelta_en && new Date((conv as any).resuelta_en).getTime() >= ultima) continue;
-      // la pausa del teléfono dura 30 min desde lo último que se escribió (16/10/2026)
+      // la pausa del teléfono dura desde lo último que se escribió (16/10/2026; 1 min desde el 3/12/2026)
       const vence = vencePausaTelefono(ultima);
       if (Date.parse(vence) <= Date.now()) continue;
       const ahora = new Date().toISOString();
@@ -7087,7 +7087,8 @@ export class BotService {
   // escribió durante la pausa y nadie le contestó, el bot lo retoma (3/12/2026,
   // retomarDespuesDeLaPausa).
   private reanudando = false;
-  @Cron('15 * * * * *')
+  // cada 15 segundos (3/12/2026): con la pausa de un minuto, mirar una vez por minuto la estiraba a dos
+  @Cron('*/15 * * * * *')
   async reanudarPausasDelTelefono() {
     if (this.reanudando) return;
     this.reanudando = true;

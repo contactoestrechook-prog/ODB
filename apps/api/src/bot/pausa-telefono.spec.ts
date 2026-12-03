@@ -6,16 +6,17 @@ import { MOTIVO_TELEFONO, minutosPausaTelefono, vencePausaTelefono } from './pau
 process.env.ANTHROPIC_API_KEY ??= 'test';
 
 describe('cuánto dura la pausa del teléfono', () => {
-  it('30 minutos por defecto; se puede cambiar con ODB_BOT_PAUSA_TELEFONO_MIN', () => {
-    expect(minutosPausaTelefono({})).toBe(30);
+  it('1 minuto por defecto (Leandro, 3/12/2026: «que vuelva al minuto que escribe Jaqui»); se puede cambiar con ODB_BOT_PAUSA_TELEFONO_MIN', () => {
+    expect(minutosPausaTelefono({})).toBe(1);
     expect(minutosPausaTelefono({ ODB_BOT_PAUSA_TELEFONO_MIN: '25' })).toBe(25);
-    // un valor roto no deja al bot pausado para siempre ni lo despierta enseguida
-    expect(minutosPausaTelefono({ ODB_BOT_PAUSA_TELEFONO_MIN: 'x' })).toBe(30);
-    expect(minutosPausaTelefono({ ODB_BOT_PAUSA_TELEFONO_MIN: '1' })).toBe(30);
+    // un valor roto no deja al bot pausado para siempre ni lo despierta en el acto
+    expect(minutosPausaTelefono({ ODB_BOT_PAUSA_TELEFONO_MIN: 'x' })).toBe(1);
+    expect(minutosPausaTelefono({ ODB_BOT_PAUSA_TELEFONO_MIN: '0' })).toBe(1);
+    expect(minutosPausaTelefono({ ODB_BOT_PAUSA_TELEFONO_MIN: '99999' })).toBe(1);
   });
-  it('vence 30 minutos después del último mensaje desde el teléfono', () => {
+  it('vence un minuto después del último mensaje desde el teléfono', () => {
     const t = Date.parse('2026-10-16T15:00:00Z');
-    expect(vencePausaTelefono(t, {})).toBe('2026-10-16T15:30:00.000Z');
+    expect(vencePausaTelefono(t, {})).toBe('2026-10-16T15:01:00.000Z');
   });
 });
 

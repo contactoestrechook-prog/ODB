@@ -1069,9 +1069,9 @@ describe('Revisión 10: al prender la línea nueva, lo que se venía atendiendo 
     const ahora = ahoraSeg();
     const waha = wahaFalso({
       '/api/odb-local/chats?': [CLIENTE, CLIENTE2, CLIENTE3, CLIENTE4, CLIENTE5, GENERAL_NUM].map((t) => ({ id: chat(t), conversationTimestamp: ahora - 300 })),
-      // una persona le contestó desde el teléfono hace 10 minutos
-      [mensajes(CLIENTE)]: [{ id: 'false_a', fromMe: false, body: 'hola, ¿tienen Malbec?', timestamp: ahora - 900 }, { id: 'true_PERS1', fromMe: true, body: 'Sí, te lo separo', timestamp: ahora - 600 }],
-      // una persona le contestó hace 50 minutos: la pausa del teléfono (30 min) ya venció (16/10/2026)
+      // una persona le contestó desde el teléfono hace 30 segundos (la pausa dura un minuto desde el 3/12/2026)
+      [mensajes(CLIENTE)]: [{ id: 'false_a', fromMe: false, body: 'hola, ¿tienen Malbec?', timestamp: ahora - 900 }, { id: 'true_PERS1', fromMe: true, body: 'Sí, te lo separo', timestamp: ahora - 30 }],
+      // una persona le contestó hace 50 minutos: la pausa del teléfono ya venció (16/10/2026)
       [mensajes(CLIENTE5)]: [{ id: 'true_PERS6', fromMe: true, body: 'Listo, gracias', timestamp: ahora - 3000 }],
       // solo escribió el cliente: el bot lo puede atender
       [mensajes(CLIENTE2)]: [{ id: 'false_b', fromMe: false, body: 'hola', timestamp: ahora - 600 }],
@@ -1091,8 +1091,8 @@ describe('Revisión 10: al prender la línea nueva, lo que se venía atendiendo 
     expect(r).toMatchObject({ ok: true, botActivo: true, pausadas: 1 });
     const charla = (t: string) => db.tablas.bot_conversaciones.find((c: any) => c.linea === 'local' && c.telefono === t);
     expect(charla(CLIENTE)).toMatchObject({ bot_activo: false, derivada_motivo: 'Atendida desde el teléfono' });
-    // vuelve sola a los 30 min de lo último que se escribió desde el teléfono
-    expect(Date.parse(charla(CLIENTE).derivacion_vence_en)).toBe((ahora - 600 + 30 * 60) * 1000);
+    // vuelve sola al minuto de lo último que se escribió desde el teléfono (3/12/2026)
+    expect(Date.parse(charla(CLIENTE).derivacion_vence_en)).toBe((ahora - 30 + 60) * 1000);
     expect(charla(CLIENTE5)).toBeUndefined();
     expect(charla(CLIENTE2)).toBeUndefined();
     expect(charla(CLIENTE3)).toBeUndefined();
