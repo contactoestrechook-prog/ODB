@@ -11,11 +11,12 @@ import { conPuntos, montoEscrito, montoParaCampo, tieneCentavos } from '../lib/m
 import { CambiarProveedor, type ProveedorCorto } from './CambiarProveedor';
 import { VencimientoPlazo } from './VencimientoPlazo';
 import { cuantos, enPalabras } from '../lib/texto-claro';
+import { FORMAS_PAGO, diaDelPagoPropuesto, formaDePago, hoyBuenosAires, pagoAnotado } from '../lib/forma-pago';
 import { Conciliaciones } from './recepcion/Conciliaciones';
 
 // clip de "tiene comprobante adjunto" (en lugar del 📎)
 // cómo se llama cada dato de la factura (igual que NOMBRE_DEL_CAMPO en compras.service.ts)
-const ETIQ: Record<string, string> = { numero: 'Número', letra: 'Letra', fechaEmision: 'Emisión', vencimiento: 'Vencimiento', empresa: 'Empresa', categoriaGasto: 'Categoría', neto: 'Neto', iva: 'IVA', percepcionIva: 'Perc. IVA', percepcionIibb: 'Perc. IIBB', impuestosInternos: 'Imp. internos', otros: 'Otros', monto: 'Total', notas: 'Notas', condicionVenta: 'Condición' };
+const ETIQ: Record<string, string> = { numero: 'Número', letra: 'Letra', fechaEmision: 'Emisión', vencimiento: 'Vencimiento', empresa: 'Empresa', categoriaGasto: 'Categoría', neto: 'Neto', iva: 'IVA', percepcionIva: 'Perc. IVA', percepcionIibb: 'Perc. IIBB', impuestosInternos: 'Imp. internos', otros: 'Otros', monto: 'Total', notas: 'Notas', condicionVenta: 'Condición', fechaPago: 'Fecha de pago', formaPago: 'Forma de pago' };
 
 function IconoClip({ className = 'size-4' }: { className?: string }) {
   return (
@@ -38,7 +39,6 @@ const ESTADOS: Record<string, [string, TonoEtiqueta]> = {
 // casilla y botón de opción (conciliación, carga manual): 20 px, en rojo marca
 const CASILLA = 'size-5 shrink-0 accent-marca';
 const CATEGORIAS_GASTO = ['Alquiler', 'Servicios (luz/gas/agua)', 'Internet y telefonía', 'Honorarios', 'Impuestos y tasas', 'Mantenimiento', 'Logística y fletes', 'Limpieza', 'Publicidad', 'Seguros', 'Otros'];
-const MEDIOS_PAGO = ['transferencia', 'efectivo', 'cheque', 'mp', 'otro'];
 
 // Quién puede qué (la seguridad real está en el API; acá se muestra lo que aplica):
 //  · cargar y ver TODO: administrativo, comprador, depósito, gerente, dueño
@@ -207,6 +207,8 @@ export function FacturasCompraWorkspace({ resumenInicial, facturasInicial, prove
                     </span>
                     <span className="block break-words text-sm text-tinta/70">{f.proveedor?.razon_social ?? '—'}</span>
                     {f.espera_nc && <span className="block text-xs text-atencion">Espera nota de crédito · no se paga</span>}
+                    {/* cuándo y cómo se paga, anotado al cargarla (3/12/2026) */}
+                    {pagoAnotado(f) && <span className="block text-xs text-tinta/60">{pagoAnotado(f)}</span>}
                   </span>
                   <Etiqueta tono={ESTADOS[f.estado]?.[1] ?? 'neutro'} className="shrink-0">{ESTADOS[f.estado]?.[0] ?? f.estado}</Etiqueta>
                 </span>
@@ -271,6 +273,7 @@ export function FacturasCompraWorkspace({ resumenInicial, facturasInicial, prove
                   <td className="whitespace-nowrap px-3 py-3">
                     <Etiqueta tono={ESTADOS[f.estado]?.[1] ?? 'neutro'}>{ESTADOS[f.estado]?.[0] ?? f.estado}</Etiqueta>
                     {f.espera_nc && <span className="block text-xs text-atencion">Espera nota de crédito</span>}
+                    {pagoAnotado(f) && <span className="block text-xs text-tinta/60">{pagoAnotado(f)}</span>}
                   </td>
                   <td className="min-w-0 max-w-36 break-words px-3 py-3 text-xs text-tinta/70" title={f.cargador?.nombre ?? ''}>{f.cargada_por === usuarioId ? 'Yo' : (f.cargador?.nombre ?? '—')}</td>
                 </tr>
@@ -325,7 +328,8 @@ function DetalleFactura({ id, cerrar, refrescar, rol, pagaYAnula, proveedorFactu
   const [err, setErr] = useState('');
   const [edit, setEdit] = useState<any>({});
   const [guardando, setGuardando] = useState(false);
-  const [pago, setPago] = useState<any>({ monto: '', medio: 'transferencia', nota: '' });
+  // el pago llega con lo anotado al cargar la factura: su forma y su día (3/12/2026)
+  const [pago, setPago] = useState<any>({ monto: '', medio: 'transferencia', fecha: hoyBuenosAires(), nota: '' });
   const [anulando, setAnulando] = useState(false);
   // lo que pasó con el stock al anular (9/11/2026): se dice qué volvió y qué no
   const [anulada, setAnulada] = useState('');
@@ -343,7 +347,9 @@ function DetalleFactura({ id, cerrar, refrescar, rol, pagaYAnula, proveedorFactu
         neto: data.neto ?? '', iva: data.iva ?? '', percepcionIva: data.percepcion_iva ?? 0,
         percepcionIibb: data.percepcion_iibb ?? 0, impuestosInternos: data.impuestos_internos ?? 0,
         otros: data.otros_impuestos ?? 0, monto: data.monto ?? '', notas: data.notas ?? '',
+        fechaPago: data.fecha_pago ?? '', formaPago: data.forma_pago ?? '',
       });
+      setPago({ monto: '', medio: data.forma_pago || 'transferencia', fecha: diaDelPagoPropuesto(data.fecha_pago), nota: '' });
     } catch { setErr('No se pudo cargar la factura'); }
     try {
       const rp = await fetch(`/api/compras?recurso=facturas-cambios&facturaId=${id}`);
@@ -363,6 +369,7 @@ function DetalleFactura({ id, cerrar, refrescar, rol, pagaYAnula, proveedorFactu
           numero: d.numero ?? '', letra: d.letra ?? '', fechaEmision: d.fecha_emision ?? '', vencimiento: d.vencimiento ?? '', empresa: d.empresa ?? '',
           categoriaGasto: d.categoria_gasto ?? '', neto: d.neto ?? '', iva: d.iva ?? '', percepcionIva: d.percepcion_iva ?? 0, percepcionIibb: d.percepcion_iibb ?? 0,
           impuestosInternos: d.impuestos_internos ?? 0, otros: d.otros_impuestos ?? 0, monto: d.monto ?? '', notas: d.notas ?? '',
+          fechaPago: d.fecha_pago ?? '', formaPago: d.forma_pago ?? '',
         };
         for (const k of Object.keys(edit)) if (String(edit[k] ?? '') !== String(orig[k] ?? '')) cambios[k] = edit[k];
         if (!Object.keys(cambios).length) { setErr('No cambió ningún campo: modifique lo que necesita y después pida el cambio.'); setGuardando(false); return; }
@@ -390,8 +397,7 @@ function DetalleFactura({ id, cerrar, refrescar, rol, pagaYAnula, proveedorFactu
     setGuardando(true); setErr('');
     try {
       // «288.723» son 288 mil pesos, no 288 con decimales (26/11/2026, lib/montos.ts)
-      await post({ accion: 'pagoFactura', id, monto: montoEscrito(pago.monto), medio: pago.medio, nota: pago.nota });
-      setPago({ monto: '', medio: 'transferencia', nota: '' });
+      await post({ accion: 'pagoFactura', id, monto: montoEscrito(pago.monto), medio: pago.medio, fecha: pago.fecha || undefined, nota: pago.nota });
       await cargarDetalle(); refrescar();
     } catch (e: any) { setErr(e.message); } finally { setGuardando(false); }
   };
@@ -423,6 +429,8 @@ function DetalleFactura({ id, cerrar, refrescar, rol, pagaYAnula, proveedorFactu
   const anulable = d && !['anulada', 'en_pago'].includes(d.estado);
   // con mercadería devuelta se paga recién cuando llega la nota de crédito (4/11/2026)
   const pagable = d && !d.espera_nc && ['pendiente', 'parcial'].includes(d.estado);
+  // lo pagado sin un pago cargado: la que se marcó pagada al cargarla
+  const alCargarla = d ? Math.round((Number(d.monto_pagado ?? 0) - (d.pagos ?? []).reduce((s: number, p: any) => s + Number(p.monto ?? 0), 0)) * 100) / 100 : 0;
 
   return (
     <Modal
@@ -468,6 +476,10 @@ function DetalleFactura({ id, cerrar, refrescar, rol, pagaYAnula, proveedorFactu
             <Campo etiqueta="Emisión"><Entrada disabled={!editable} type="date" value={edit.fechaEmision} onChange={(e) => setEdit({ ...edit, fechaEmision: e.target.value })} /></Campo>
             <VencimientoPlazo disabled={!editable} valor={edit.vencimiento ?? ''} emision={edit.fechaEmision} onCambiar={(v) => setEdit((x: any) => ({ ...x, vencimiento: v }))} />
             <Campo etiqueta="Categoría"><Selector disabled={!editable} value={edit.categoriaGasto} onChange={(e) => setEdit({ ...edit, categoriaGasto: e.target.value })}><option value="">Mercadería</option>{CATEGORIAS_GASTO.map((c) => <option key={c}>{c}</option>)}</Selector></Campo>
+            {d.tipo !== 'nota_credito' && (<>
+              <Campo etiqueta="Fecha de pago"><Entrada disabled={!editable} type="date" value={edit.fechaPago ?? ''} max={d.estado === 'pagada' ? hoyBuenosAires() : undefined} onChange={(e) => setEdit({ ...edit, fechaPago: e.target.value })} /></Campo>
+              <Campo etiqueta="Forma de pago"><SelectorFormaPago disabled={!editable} valor={edit.formaPago ?? ''} onCambiar={(v) => setEdit({ ...edit, formaPago: v })} vacio="Sin anotar" /></Campo>
+            </>)}
           </div>
 
           {/* desglose fiscal */}
@@ -532,10 +544,20 @@ function DetalleFactura({ id, cerrar, refrescar, rol, pagaYAnula, proveedorFactu
                 No se paga hasta que llegue la nota de crédito de {d.proveedor?.razon_social ?? 'el proveedor'}. {d.espera_nc_motivo ?? ''} Cuando la cargues en Facturas como nota de crédito, esta factura se libera para pagar.
               </Aviso>
             )}
-            {(d.pagos ?? []).length === 0 && <p className="text-sm text-tinta/60">Sin pagos todavía.</p>}
+            {(d.pagos ?? []).length === 0 && !(alCargarla > 0.009) && <p className="text-sm text-tinta/60">Sin pagos todavía.</p>}
+            {/* pagada al cargarla (3/12/2026): no tiene un pago aparte; el día y la forma son los anotados */}
+            {alCargarla > 0.009 && (
+              <div className="flex justify-between gap-3 text-sm text-tinta/70">
+                <span className="min-w-0 break-words">
+                  <span className="block text-tinta">Pago anotado en la factura</span>
+                  <span className="block text-xs text-tinta/60">{[d.fecha_pago ? fecha(d.fecha_pago) : 'Sin fecha anotada', d.forma_pago ? formaDePago(d.forma_pago) : 'Sin forma anotada'].join(' · ')}</span>
+                </span>
+                <span className="importe shrink-0 font-medium text-tinta">{pesos(alCargarla, { decimales: tieneCentavos(alCargarla) })}</span>
+              </div>
+            )}
             {(d.pagos ?? []).map((p: any, i: number) => (
               <div key={i} className="flex justify-between gap-3 text-sm text-tinta/70">
-                <span className="min-w-0 break-words">{fecha(p.creado_en)}, {enPalabras(p.medio)}<TextoClaro texto={p.nota} className="text-xs text-tinta/60" /></span>
+                <span className="min-w-0 break-words">{fecha(p.fecha ?? p.creado_en)}, {formaDePago(p.medio) || enPalabras(p.medio)}<TextoClaro texto={p.nota} className="text-xs text-tinta/60" /></span>
                 <span className="importe shrink-0 font-medium text-tinta">{pesos(p.monto ?? 0, { decimales: tieneCentavos(p.monto ?? 0) })}</span>
               </div>
             ))}
@@ -547,9 +569,8 @@ function DetalleFactura({ id, cerrar, refrescar, rol, pagaYAnula, proveedorFactu
                 <Boton tamano="chico" variante="secundario" onClick={() => setPago({ ...pago, monto: montoParaCampo(Number(d.saldo ?? 0)) })} disabled={guardando || !(Number(d.saldo ?? 0) > 0)}>
                   Todo el saldo
                 </Boton>
-                <Selector aria-label="Medio de pago" value={pago.medio} onChange={(e) => setPago({ ...pago, medio: e.target.value })} className="sm:w-40">
-                  {MEDIOS_PAGO.map((m) => <option key={m}>{m}</option>)}
-                </Selector>
+                <SelectorFormaPago aria-label="Forma de pago" valor={pago.medio} onCambiar={(v) => setPago({ ...pago, medio: v })} className="sm:w-44" />
+                <Entrada aria-label="Día del pago" type="date" value={pago.fecha ?? ''} max={hoyBuenosAires()} onChange={(e) => setPago({ ...pago, fecha: e.target.value })} className="sm:w-44" />
                 <Entrada aria-label="Nota del pago" placeholder="Nota (opcional)" value={pago.nota} onChange={(e) => setPago({ ...pago, nota: e.target.value })} className="col-span-2 sm:w-auto sm:min-w-40 sm:flex-1" />
                 <Boton variante="ok" onClick={registrarPago} disabled={guardando || !montoEscrito(pago.monto)} className="col-span-2 sm:col-span-1">
                   Registrar pago
@@ -790,7 +811,7 @@ function BuscarProductoFactura({ alElegir }: { alElegir: (p: { id: string; nombr
 
 /* ---------- carga manual: facturas de mercadería, gastos y NC/ND ---------- */
 function CargaManual({ proveedores, cerrar, refrescar }: { proveedores: any[]; cerrar: () => void; refrescar: () => void }) {
-  const [f, setF] = useState<any>({ tipo: 'factura', letra: 'A', empresa: '', condicionVenta: 'cta_cte', esGasto: false, categoriaGasto: CATEGORIAS_GASTO[0], pagada: false, permitirDuplicado: false });
+  const [f, setF] = useState<any>({ tipo: 'factura', letra: 'A', empresa: '', condicionVenta: 'cta_cte', esGasto: false, categoriaGasto: CATEGORIAS_GASTO[0], pagada: false, permitirDuplicado: false, fechaPago: '', formaPago: '' });
   const [err, setErr] = useState('');
   const [hayDuplicado, setHayDuplicado] = useState(false);
   const [guardando, setGuardando] = useState(false);
@@ -814,6 +835,8 @@ function CargaManual({ proveedores, cerrar, refrescar }: { proveedores: any[]; c
           empresa: f.empresa || undefined, condicionVenta: f.condicionVenta,
           categoriaGasto: f.esGasto ? f.categoriaGasto : undefined,
           notas: f.notas || undefined, pagada: f.pagada, permitirDuplicado: f.permitirDuplicado,
+          // cuándo y cómo se paga o se pagó: pasan ya puestos al registrar el pago (3/12/2026)
+          ...(f.tipo !== 'nota_credito' ? { fechaPago: f.fechaPago || undefined, formaPago: f.formaPago || undefined } : {}),
         }),
       });
       const j = await r.json().catch(() => ({}));
@@ -873,8 +896,20 @@ function CargaManual({ proveedores, cerrar, refrescar }: { proveedores: any[]; c
               {CATEGORIAS_GASTO.map((c) => <option key={c}>{c}</option>)}
             </Selector>
           )}
-          <label className="flex min-h-11 cursor-pointer items-center gap-2"><input type="checkbox" checked={f.pagada} onChange={(e) => set('pagada', e.target.checked)} className={CASILLA} /> Ya está pagada</label>
+          <label className="flex min-h-11 cursor-pointer items-center gap-2"><input type="checkbox" checked={f.pagada} onChange={(e) => { const si = e.target.checked; setF((x: any) => ({ ...x, pagada: si, fechaPago: si && !x.fechaPago ? hoyBuenosAires() : x.fechaPago })); }} className={CASILLA} /> Ya está pagada</label>
         </div>
+
+        {/* FECHA Y FORMA DE PAGO (3/12/2026): pasan ya puestas al registrar el pago */}
+        {f.tipo !== 'nota_credito' && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Campo etiqueta={f.pagada ? 'Fecha en que se pagó' : 'Fecha de pago'}>
+              <Entrada type="date" value={f.fechaPago ?? ''} max={f.pagada ? hoyBuenosAires() : undefined} onChange={(e) => set('fechaPago', e.target.value)} />
+            </Campo>
+            <Campo etiqueta={f.pagada ? 'Cómo se pagó' : 'Forma de pago'}>
+              <SelectorFormaPago valor={f.formaPago ?? ''} onCambiar={(v) => set('formaPago', v)} vacio="Sin anotar" />
+            </Campo>
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-3 rounded-xl border border-black/[0.06] p-3 sm:grid-cols-3">
           {[['neto', 'Neto'], ['iva', 'IVA'], ['percepcionIva', 'Perc. IVA'], ['percepcionIibb', 'Perc. IIBB'], ['impuestosInternos', 'Imp. internos'], ['otros', 'Otros']].map(([k, l]) => (
@@ -968,5 +1003,20 @@ function CambiosPendientes({ items, puedeResolver, cerrar, refrescar, abrirFactu
         ))}
       </div>
     </Modal>
+  );
+}
+
+/* La forma de pago, con sus nombres (3/12/2026): la misma lista en la carga, en el pago y en la
+   orden de pago (lib/forma-pago.ts). Con `vacio`, se puede dejar sin anotar. */
+export function SelectorFormaPago({ valor, onCambiar, vacio, disabled, className, 'aria-label': rotulo }: {
+  valor: string; onCambiar: (v: string) => void; vacio?: string; disabled?: boolean; className?: string; 'aria-label'?: string;
+}) {
+  return (
+    <Selector aria-label={rotulo} disabled={disabled} value={valor} onChange={(e) => onCambiar(e.target.value)} className={className}>
+      {vacio != null && <option value="">{vacio}</option>}
+      {/* una forma vieja que ya no está en la lista se ve igual, con su nombre */}
+      {valor && !FORMAS_PAGO.some((x) => x.valor === valor) && <option value={valor}>{formaDePago(valor)}</option>}
+      {FORMAS_PAGO.map((x) => <option key={x.valor} value={x.valor}>{x.etiqueta}</option>)}
+    </Selector>
   );
 }

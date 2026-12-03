@@ -86,9 +86,9 @@ export class ProveedoresFichaService {
       this.db.from('proveedor_productos').select('producto_id', { count: 'exact', head: true }).eq('proveedor_id', id),
       this.db.from('listas_proveedor').select('id, archivo, vigencia, items_total, items_match, creado_en').eq('proveedor_id', id).order('creado_en', { ascending: false }).limit(3),
       // la cuenta corriente: todos los comprobantes y todos los pagos
-      this.db.from('facturas_proveedor').select('id, numero, tipo, letra, monto, monto_pagado, fecha_emision, creado_en, estado')
+      this.db.from('facturas_proveedor').select('id, numero, tipo, letra, monto, monto_pagado, fecha_emision, creado_en, estado, fecha_pago, forma_pago')
         .eq('proveedor_id', id).range(0, 4999),
-      this.db.from('facturas_proveedor_pagos').select('factura_id, monto, medio, creado_en, factura:facturas_proveedor!inner(proveedor_id)')
+      this.db.from('facturas_proveedor_pagos').select('factura_id, monto, medio, fecha, creado_en, factura:facturas_proveedor!inner(proveedor_id)')
         .eq('factura.proveedor_id', id).range(0, 4999),
       // cómo cumple: las órdenes recibidas del último año
       this.db.from('ordenes_compra').select('creado_en, enviada_en, recibida_en, fecha_entrega, entrega_confirmada_para, entrega_faltantes')

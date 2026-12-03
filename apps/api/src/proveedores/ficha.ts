@@ -1,3 +1,5 @@
+import { formaDePagoEnPalabras } from '../compras/forma-pago';
+
 // Reglas de la ficha de proveedor (27/10/2026): qué se acepta en cada campo y
 // cuán completa está. Sin base ni Nest, para probarlas sueltas.
 
@@ -147,8 +149,8 @@ export type Movimiento = { fecha: string; tipo: 'factura' | 'nota_credito' | 'no
  * por la diferencia en su misma fecha, para que el saldo cierre con la deuda.
  */
 export function cuentaCorriente(
-  facturas: { id: string; numero: string; tipo: string; letra?: string | null; monto: number; monto_pagado?: number | null; fecha_emision?: string | null; creado_en: string; estado?: string | null }[],
-  pagos: { factura_id: string; monto: number; medio?: string | null; creado_en: string }[],
+  facturas: { id: string; numero: string; tipo: string; letra?: string | null; monto: number; monto_pagado?: number | null; fecha_emision?: string | null; creado_en: string; estado?: string | null; fecha_pago?: string | null; forma_pago?: string | null }[],
+  pagos: { factura_id: string; monto: number; medio?: string | null; creado_en: string; fecha?: string | null }[],
 ): { movimientos: Movimiento[]; saldo: number } {
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const vivas = facturas.filter((f) => f.estado !== 'anulada');
@@ -167,13 +169,21 @@ export function cuentaCorriente(
     else sinSigno.push({ fecha, tipo: f.tipo === 'nota_debito' ? 'nota_debito' : 'factura', detalle: nombre, debe: monto, haber: 0, facturaId: f.id });
     if (f.tipo === 'nota_credito') continue;
     const falta = Number(f.monto_pagado ?? 0) - (pagadoDetalle.get(f.id) ?? 0);
-    if (falta > 0.009) sinSigno.push({ fecha, tipo: 'pago', detalle: `Pago de ${nombre} (sin detalle)`, debe: 0, haber: falta, facturaId: f.id });
+    // pagada al cargarla (3/12/2026): el día y la forma anotados en la factura, si los tiene
+    if (falta > 0.009) {
+      sinSigno.push({
+        fecha: (f.fecha_pago ?? fecha).slice(0, 10), tipo: 'pago',
+        detalle: f.forma_pago ? `Pago de ${nombre} · ${formaDePagoEnPalabras(f.forma_pago)}` : `Pago de ${nombre} (sin detalle)`,
+        debe: 0, haber: falta, facturaId: f.id,
+      });
+    }
   }
   for (const p of pagos) {
     if (!tipoDe.has(p.factura_id) || tipoDe.get(p.factura_id) === 'nota_credito') continue;
     const f = vivas.find((x) => x.id === p.factura_id)!;
-    const medio = p.medio ? ` · ${String(p.medio).replace(/_/g, ' ')}` : '';
-    sinSigno.push({ fecha: p.creado_en.slice(0, 10), tipo: 'pago', detalle: `Pago de ${f.numero}${medio}`, debe: 0, haber: Number(p.monto), facturaId: p.factura_id });
+    const medio = p.medio ? ` · ${formaDePagoEnPalabras(p.medio)}` : '';
+    // el día en que se pagó (3/12/2026); los pagos de antes, el día en que se anotaron
+    sinSigno.push({ fecha: (p.fecha ?? p.creado_en).slice(0, 10), tipo: 'pago', detalle: `Pago de ${f.numero}${medio}`, debe: 0, haber: Number(p.monto), facturaId: p.factura_id });
   }
   // por fecha; el mismo día, primero lo que se debe y después lo que se paga
   sinSigno.sort((a, b) => a.fecha.localeCompare(b.fecha) || (b.debe - a.debe));

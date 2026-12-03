@@ -8,12 +8,14 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE } from '../supabase.provider';
 import { RecepcionService } from '../recepcion/recepcion.service';
 import { cuantos } from '../comun/texto-claro';
+import { FORMAS_PAGO, pagoAnotadoEnLaCarga } from './forma-pago';
 
 // cómo se llama cada dato de la factura para una persona (igual que ETIQ en FacturasCompraWorkspace)
 const NOMBRE_DEL_CAMPO: Record<string, string> = {
   numero: 'número', letra: 'letra', fechaEmision: 'fecha de emisión', vencimiento: 'vencimiento', empresa: 'empresa', categoriaGasto: 'categoría',
   neto: 'neto', iva: 'IVA', percepcionIva: 'percepción de IVA', percepcionIibb: 'percepción de IIBB', impuestosInternos: 'impuestos internos',
   otros: 'otros impuestos', monto: 'total', notas: 'notas', condicionVenta: 'condición de venta',
+  fechaPago: 'fecha de pago', formaPago: 'forma de pago',
 };
 const campoDeFactura = (campo: string) => NOMBRE_DEL_CAMPO[campo] ?? 'otro dato';
 import { FrenoDePin, frenoDePin, registrarPinErrado } from '../comun/freno-pin';
@@ -111,6 +113,9 @@ export type EntradaDirectaDto = {
     condicionVenta?: string;
     archivoUrl?: string; // comprobante original en el bucket
     pagada?: boolean; // contado en el momento → nace pagada
+    // cuándo se paga (o se pagó) y cómo (3/12/2026): llegan precargados al pago (forma-pago.ts)
+    fechaPago?: string;
+    formaPago?: string;
     // COMPRA EVENTUAL (18/11/2026): proveedor nuevo, por única vez (la Coca-Cola que se salió
     // a buscar a cualquier precio). Entra al stock y se paga, pero NO cambia el costo ni el
     // precio de venta, y el proveedor no queda como el de esos productos.
@@ -474,6 +479,10 @@ export class ComprasService {
       ? controlarCuenta(dto.cuenta, Number(dto.factura.total), dto.items)
       : null;
     if (controlCuenta?.frena) throw new BadRequestException(controlCuenta.frena);
+    // la fecha y la forma de pago de la factura, revisadas ANTES de tocar el stock (3/12/2026)
+    const pagoDeLaCarga = dto.factura
+      ? pagoAnotadoEnLaCarga(dto.factura, !!dto.factura.pagada && !dto.factura.devueltos?.length)
+      : { fecha_pago: null, forma_pago: null };
 
     // Los renglones se revisan ACÁ, uno por uno y nombrándolos. Antes bajaban
     // crudos a la RPC: una cantidad que no era número (el lector de facturas
@@ -633,6 +642,8 @@ export class ComprasService {
         ...esperaDeNotaCredito(f.devueltos),
         estado: f.pagada && !f.devueltos?.length ? 'pagada' : 'pendiente',
         monto_pagado: f.pagada && !f.devueltos?.length ? Number(f.total) : 0,
+        // cuándo se paga (o se pagó) y cómo: la pagada al cargarla no lleva un pago aparte
+        ...pagoDeLaCarga,
         oc_id: resultado.oc_id,
         remito_id: resultado.remito_id,
         cargada_por: dto.usuarioId ?? null,
@@ -1177,7 +1188,7 @@ export class ComprasService {
   async deudaProveedores() {
     const { data, error } = await this.db
       .from('facturas_proveedor')
-      .select('id, numero, tipo, monto, monto_pagado, vencimiento, estado, creado_en, espera_nc, espera_nc_motivo, proveedor:proveedores(id, razon_social)')
+      .select('id, numero, tipo, monto, monto_pagado, vencimiento, fecha_pago, forma_pago, estado, creado_en, espera_nc, espera_nc_motivo, proveedor:proveedores(id, razon_social)')
       .not('estado', 'in', '("pagada","en_pago","anulada")')
       .order('vencimiento', { ascending: true });
     if (error) throw new BadRequestException(error.message);
@@ -1188,7 +1199,7 @@ export class ComprasService {
       // deuda real: saldo pendiente (monto - pagos parciales); las NC restan
       const saldo = Math.max(Number(f.monto) - Number(f.monto_pagado || 0), 0) * (f.tipo === 'nota_credito' ? -1 : 1);
       acc.total += saldo;
-      acc.facturas.push({ id: f.id, numero: f.numero, tipo: f.tipo, monto: Math.abs(saldo), vencimiento: f.vencimiento, estado: f.estado, esperaNc: !!f.espera_nc, esperaNcMotivo: f.espera_nc_motivo ?? null });
+      acc.facturas.push({ id: f.id, numero: f.numero, tipo: f.tipo, monto: Math.abs(saldo), vencimiento: f.vencimiento, fechaPago: f.fecha_pago ?? null, formaPago: f.forma_pago ?? null, estado: f.estado, esperaNc: !!f.espera_nc, esperaNcMotivo: f.espera_nc_motivo ?? null });
       porProv.set(id, acc);
     }
     return [...porProv.values()].map((p) => ({ ...p, total: Math.round(p.total) })).sort((a, b) => b.total - a.total);
@@ -1199,7 +1210,7 @@ export class ComprasService {
   async facturaDetalle(id: string) {
     const { data: f, error } = await this.db
       .from('facturas_proveedor')
-      .select('id, numero, tipo, letra, monto, monto_pagado, neto, iva, percepcion_iva, percepcion_iibb, impuestos_internos, otros_impuestos, fecha_emision, vencimiento, estado, empresa, categoria_gasto, condicion_venta, archivo_url, notas, creado_en, remito_id, oc_id, espera_nc, espera_nc_motivo, nc_id, cargada_por, compra_eventual, cargador:usuarios!facturas_proveedor_cargada_por_fkey(nombre), proveedor:proveedores(razon_social, cuit)')
+      .select('id, numero, tipo, letra, monto, monto_pagado, neto, iva, percepcion_iva, percepcion_iibb, impuestos_internos, otros_impuestos, fecha_emision, vencimiento, fecha_pago, forma_pago, estado, empresa, categoria_gasto, condicion_venta, archivo_url, notas, creado_en, remito_id, oc_id, espera_nc, espera_nc_motivo, nc_id, cargada_por, compra_eventual, cargador:usuarios!facturas_proveedor_cargada_por_fkey(nombre), proveedor:proveedores(razon_social, cuit)')
       .eq('id', id)
       .single();
     if (error) throw new BadRequestException(error.message);
@@ -1207,8 +1218,9 @@ export class ComprasService {
     // pagos parciales registrados sobre esta factura
     const { data: pagos } = await this.db
       .from('facturas_proveedor_pagos')
-      .select('monto, medio, nota, creado_en')
+      .select('monto, medio, nota, fecha, creado_en')
       .eq('factura_id', id)
+      .order('fecha', { ascending: true })
       .order('creado_en', { ascending: true });
 
     // comprobante original: URL firmada temporal (el bucket es privado)
@@ -1288,6 +1300,11 @@ export class ComprasService {
       throw new BadRequestException('Ya existe un comprobante con ese número para este proveedor. Si es correcto, marcá "cargar igual".');
     }
     const n = (v: any) => (v != null && v !== '' ? Number(v) : null);
+    const nacePagada = !!dto.pagada && !(tipo === 'factura' && dto.devueltos?.length);
+    // cuándo se paga (o se pagó) y cómo (3/12/2026); una nota de crédito no se paga
+    const pagoDeLaCarga = tipo === 'nota_credito'
+      ? { fecha_pago: null, forma_pago: null }
+      : pagoAnotadoEnLaCarga(dto, nacePagada);
     // sin vencimiento: la emisión más el plazo de pago de la ficha del proveedor
     let vencimiento = dto.vencimiento || null;
     if (!vencimiento && tipo !== 'nota_credito' && dto.fechaEmision) {
@@ -1325,8 +1342,9 @@ export class ComprasService {
         // la NC dice qué factura libera (la encontró el lector); sin dato, la base
         // libera la más vieja del proveedor que la esperaba
         ...(tipo === 'nota_credito' && dto.ncPara ? { nc_para: String(dto.ncPara) } : {}),
-        estado: dto.pagada && !(tipo === 'factura' && dto.devueltos?.length) ? 'pagada' : 'pendiente',
-        monto_pagado: dto.pagada && !(tipo === 'factura' && dto.devueltos?.length) ? Number(dto.monto) : 0,
+        estado: nacePagada ? 'pagada' : 'pendiente',
+        monto_pagado: nacePagada ? Number(dto.monto) : 0,
+        ...pagoDeLaCarga,
         cargada_por: usuarioId ?? null,
       })
       .select('id')
@@ -1362,7 +1380,7 @@ export class ComprasService {
     let query = this.db
       .from('facturas_proveedor')
       .select(
-        'id, numero, tipo, letra, monto, monto_pagado, neto, iva, percepcion_iva, percepcion_iibb, impuestos_internos, otros_impuestos, fecha_emision, vencimiento, estado, empresa, categoria_gasto, condicion_venta, archivo_url, notas, creado_en, espera_nc, espera_nc_motivo, cargada_por, cargador:usuarios!facturas_proveedor_cargada_por_fkey(nombre), proveedor:proveedores(id, razon_social)',
+        'id, numero, tipo, letra, monto, monto_pagado, neto, iva, percepcion_iva, percepcion_iibb, impuestos_internos, otros_impuestos, fecha_emision, vencimiento, fecha_pago, forma_pago, estado, empresa, categoria_gasto, condicion_venta, archivo_url, notas, creado_en, espera_nc, espera_nc_motivo, cargada_por, cargador:usuarios!facturas_proveedor_cargada_por_fkey(nombre), proveedor:proveedores(id, razon_social)',
         { count: 'exact' },
       );
     if (q.estado === 'vencidas') {
@@ -1427,6 +1445,10 @@ export class ComprasService {
     const { data: f } = await this.db.from('facturas_proveedor').select('estado').eq('id', id).maybeSingle();
     if (!f) throw new BadRequestException('Factura inexistente');
     if (f.estado === 'anulada') throw new BadRequestException('La factura está anulada: no se puede editar');
+    // la fecha y la forma de pago se corrigen como el resto (3/12/2026); revisadas antes de guardar
+    const pagoCorregido = dto.fechaPago !== undefined || dto.formaPago !== undefined
+      ? pagoAnotadoEnLaCarga(dto, f.estado === 'pagada')
+      : null;
     const n = (v: any) => (v != null && v !== '' ? Number(v) : null);
     const cambios: Record<string, any> = {};
     if (dto.numero !== undefined) cambios.numero = String(dto.numero);
@@ -1444,6 +1466,8 @@ export class ComprasService {
     if (dto.categoriaGasto !== undefined) cambios.categoria_gasto = dto.categoriaGasto || null;
     if (dto.condicionVenta !== undefined) cambios.condicion_venta = dto.condicionVenta || null;
     if (dto.notas !== undefined) cambios.notas = dto.notas || null;
+    if (pagoCorregido && dto.fechaPago !== undefined) cambios.fecha_pago = pagoCorregido.fecha_pago;
+    if (pagoCorregido && dto.formaPago !== undefined) cambios.forma_pago = pagoCorregido.forma_pago;
     if (!Object.keys(cambios).length) return { ok: true };
     const { error } = await this.db.from('facturas_proveedor').update(cambios).eq('id', id);
     if (error) throw new BadRequestException(error.message);
@@ -1760,17 +1784,23 @@ export class ComprasService {
 
   // Pago parcial directo (transferencia/efectivo/etc). Cuando completa el monto,
   // la factura pasa a pagada. Convive con el circuito de órdenes de pago.
-  async pagoFactura(id: string, dto: { monto: number; medio?: string; nota?: string }, usuarioId?: string) {
+  async pagoFactura(id: string, dto: { monto: number; medio?: string; nota?: string; fecha?: string }, usuarioId?: string) {
     const monto = Number(dto.monto);
     if (!(monto > 0)) throw new BadRequestException('El monto del pago debe ser mayor a cero');
+    // la forma y el día del pago (3/12/2026): llegan precargados con lo anotado en la carga
+    const medio = String(dto.medio ?? '').trim() || 'transferencia';
+    if (!FORMAS_PAGO[medio]) throw new BadRequestException('La forma de pago tiene que ser transferencia, efectivo, cheque, Mercado Pago u otro.');
+    // que sea una fecha; que no sea posterior a hoy lo frena la base, con su mensaje
+    const fecha = dto.fecha ? pagoAnotadoEnLaCarga({ fechaPago: dto.fecha }, false).fecha_pago : null;
     // Todo el pago vive en una RPC con lock de fila: dos pagos concurrentes por
     // el mismo saldo se serializan y el segundo rebota contra el saldo real.
     const { data, error } = await this.db.rpc('registrar_pago_factura', {
       p_factura: id,
       p_monto: monto,
-      p_medio: dto.medio || 'transferencia',
+      p_medio: medio,
       p_nota: dto.nota || null,
       p_usuario: usuarioId ?? null,
+      p_fecha: fecha,
     });
     if (error) throw new BadRequestException(error.message);
     return data;

@@ -113,7 +113,7 @@ describe('cuenta corriente', () => {
     expect(movimientos.map((m) => [m.fecha, m.detalle, m.saldo])).toEqual([
       ['2026-10-01', 'Factura A 0001-00000010', 100000],
       ['2026-10-05', 'NC A 0001-00000002', 95000],
-      ['2026-10-10', 'Pago de 0001-00000010 · transferencia', 35000],
+      ['2026-10-10', 'Pago de 0001-00000010 · Transferencia', 35000],
     ]);
     expect(saldo).toBe(35000);
   });
@@ -124,6 +124,22 @@ describe('cuenta corriente', () => {
     expect(movimientos).toHaveLength(2);
     expect(movimientos[1].detalle).toBe('Pago de Factura 12 (sin detalle)');
     expect(saldo).toBe(0);
+  });
+  it('la pagada al cargarla dice el día y la forma anotados (3/12/2026)', () => {
+    const { movimientos, saldo } = cuentaCorriente([
+      { id: 'f1', numero: '12', tipo: 'factura', monto: 8000, monto_pagado: 8000, fecha_emision: '2026-10-20', creado_en: '2026-10-22T10:00:00Z', estado: 'pagada', fecha_pago: '2026-10-21', forma_pago: 'mp' },
+    ], []);
+    expect(movimientos.map((m) => [m.fecha, m.detalle, m.saldo])).toEqual([
+      ['2026-10-20', 'Factura 12', 8000],
+      ['2026-10-21', 'Pago de Factura 12 · Mercado Pago', 0],
+    ]);
+    expect(saldo).toBe(0);
+  });
+  it('un pago va el día en que se pagó, no el día en que se anotó', () => {
+    const { movimientos } = cuentaCorriente([
+      { id: 'f1', numero: '13', tipo: 'factura', monto: 5000, monto_pagado: 5000, fecha_emision: '2026-11-01', creado_en: '2026-11-01T10:00:00Z', estado: 'pagada' },
+    ], [{ factura_id: 'f1', monto: 5000, medio: 'efectivo', creado_en: '2026-11-09T15:00:00Z', fecha: '2026-11-05' }]);
+    expect(movimientos[1]).toMatchObject({ fecha: '2026-11-05', detalle: 'Pago de 13 · Efectivo' });
   });
 });
 
