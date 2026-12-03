@@ -4,6 +4,7 @@
 // el total a las 11:17, el bot volvió a las 11:47 y nadie le contestó.
 import { BotService } from './bot.service';
 import { HORAS_RETOMA, loQueQuedoSinContestar } from './pausa';
+import { aceptaNoContestar, loQueDejoElBot } from './silencio';
 
 process.env.ANTHROPIC_API_KEY ??= 'test';
 
@@ -206,5 +207,26 @@ describe('el reloj que despierta al bot', () => {
       if (retoma) expect(s.retomarDespuesDeLaPausa).toHaveBeenCalledWith('pedidos', TEL);
       else expect(s.retomarDespuesDeLaPausa).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe('la pregunta que hizo Jaqueline la contesta ella', () => {
+  const tel = (content: string) => ({ role: 'assistant', content, de: 'telefono', en: hace(40) });
+  it('para el silencio, lo pendiente del bot no incluye lo que escribió una persona', () => {
+    // Delaviuda (proveedor): Jaqueline preguntó cuándo entregan y le contestaron «Mañana o el viernes»
+    expect(loQueDejoElBot([{ role: 'user', content: 'Te paso el presupuesto' }, { role: 'assistant', content: 'Recibí el presupuesto.' }, tel('Perfecto'), tel('Esto cuando entregan ?')]))
+      .toEqual(['Recibí el presupuesto.']);
+    expect(loQueDejoElBot([{ role: 'user', content: 'Hola' }, tel('¿Te paso la otra opción?')])).toEqual([]);
+    // lo del bot sigue contando como siempre
+    expect(loQueDejoElBot([{ role: 'user', content: 'Hola' }, { role: 'assistant', content: '¿Cómo lo pagás?' }])).toEqual(['¿Cómo lo pagás?']);
+    // sin nada de la casa desde el último mensaje del cliente: lo último de la casa, si es del bot
+    expect(loQueDejoElBot([{ role: 'assistant', content: '¿Lo confirmo?' }, { role: 'user', content: 'a' }, { role: 'user', content: 'b' }])).toEqual(['¿Lo confirmo?']);
+    expect(loQueDejoElBot([tel('¿Lo querés?'), { role: 'user', content: 'a' }])).toEqual([]);
+  });
+  it('con eso, el modelo puede callar la respuesta que es para ella', () => {
+    const delBot = loQueDejoElBot([{ role: 'user', content: 'x' }, tel('Esto cuando entregan ?')]);
+    expect(aceptaNoContestar('cierre', 'Ok..lo veo con mi esposo !', { botDejoPregunta: delBot.some((m) => /\?/.test(m)) })).toEqual({ ok: true });
+    // y una pregunta del bot sigue sin dejarlo callar ante un «sí»
+    expect(aceptaNoContestar('cierre', 'Sí', { botDejoPregunta: true }).ok).toBe(false);
   });
 });

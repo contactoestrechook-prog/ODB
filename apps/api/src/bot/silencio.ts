@@ -264,6 +264,25 @@ export function loQueDejoLaCasa(historial: MensajeDelHilo[]): string[] {
 }
 
 /**
+ * LO QUE DEJÓ EL BOT (3/12/2026): lo mismo que loQueDejoLaCasa, pero sin lo que escribió una persona
+ * del equipo. Para el silencio, «el bot dejó una pregunta» es una pregunta DEL BOT: la que hizo
+ * Jaqueline desde el teléfono la contesta ella. Con su «¿Esto cuándo entregan?» a un proveedor, el
+ * «Mañana o el viernes» no dejaba callar al bot, y le contestó «Anotado, quedamos a la espera».
+ */
+export function loQueDejoElBot(historial: MensajeDelHilo[]): string[] {
+  const desde: string[] = [];
+  let huboDeLaCasa = false;
+  for (let i = historial.length - 1; i >= 0 && historial[i].role !== 'user'; i--) {
+    if (historial[i].role !== 'assistant') continue;
+    huboDeLaCasa = true;
+    if (!escritoPorUnaPersona(historial[i])) desde.unshift(String(historial[i].content ?? ''));
+  }
+  if (huboDeLaCasa) return desde;
+  const ultimo = [...historial].reverse().find((m) => m.role === 'assistant');
+  return ultimo && !escritoPorUnaPersona(ultimo) ? [String(ultimo.content ?? '')] : [];
+}
+
+/**
  * ¿El cliente espera una respuesta? La red de respaldo lo mira cuando el modelo no escribió
  * nada ni con la vuelta de cierre: solo entonces se consulta en silencio con administración.
  * Con una pregunta (o una lista u ofrecimiento) del bot pendiente, solo una despedida pura o un

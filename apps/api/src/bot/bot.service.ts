@@ -11,7 +11,7 @@ import { aclaracionesPorSku, notasConAclaraciones, sinAclaraciones } from '../co
 import { BadRequestException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { volumenMl, etiquetaVolumen, pideTamano, resumenDeTamanos, cantidadesPedidas, PALABRA_GENERICA } from './formatos';
 import { emprolijarListado, nombreLimpio, saludoSegunHora, saludarConBienvenida, niegaPercepcion, envioSinCargo, casiIgual, mismasPalabras, campoLimpio, nombreSucursalCliente, esAutomaticoWhatsappBusiness, sinCocinaInterna, explicaQueNoContesta, esTextoInterno } from './prolijo';
-import { aceptaNoContestar, botOfrecioAlgo, confirmaLaLista, dejaPregunta, esCierreDeCharla, esDespedida, esperaRespuesta, HORAS_CONSULTA_INSISTENCIA, HORAS_SIGUE_PERSONA, insiste, loQueDejoLaCasa, loUltimoDeLaCasaEsDeUnaPersona, type MensajeDelHilo, type MotivoDeSilencio, paraElModelo, silencioPorReglas, telefonosDeLaCasa, traeOtroTelefono } from './silencio';
+import { aceptaNoContestar, botOfrecioAlgo, confirmaLaLista, dejaPregunta, esCierreDeCharla, esDespedida, esperaRespuesta, HORAS_CONSULTA_INSISTENCIA, HORAS_SIGUE_PERSONA, insiste, loQueDejoElBot, loQueDejoLaCasa, loUltimoDeLaCasaEsDeUnaPersona, type MensajeDelHilo, type MotivoDeSilencio, paraElModelo, silencioPorReglas, telefonosDeLaCasa, traeOtroTelefono } from './silencio';
 import { consultaAbiertaQueNombra, diceQueNoSabe, esSoloSaludo, saludoDelArranque, juntarConsulta, mencionaConsulta, mencionaConsultaSinElPase, mismaConsulta, mismoTema, respuestaDelAreaParaCliente, sinMencionDeConsulta, sinPromesas, temaDeConsulta, temaDeLaPromesa } from './prolijo';
 import * as TEXTO from './textos-fijos';
 import { totalConSuLista } from './candados';
@@ -815,6 +815,9 @@ export class BotService {
     // respuesta de consulta que llega después de la lista no tapa la pregunta («¿cómo lo pagás?»)
     const pendienteDeLaCasa = loQueDejoLaCasa(historial as MensajeDelHilo[]);
     const botDejoPregunta = pendienteDeLaCasa.some(dejaPregunta);
+    // (3/12/2026) para dejar callar al modelo cuenta solo lo que preguntó o ofreció el BOT: lo que
+    // preguntó una persona del equipo desde el teléfono lo contesta ella (silencio.ts, loQueDejoElBot)
+    const pendienteDelBot = loQueDejoElBot(historial as MensajeDelHilo[]);
     const RE_CIERRE = /^(?:(?:dale|ok+|okey|oka|okis|listo|perfecto|b[aá]rbaro|genial|joya|buen[ií]simo|bueno|gracias+|muchas gracias|mil gracias|muy amable\w*|amable\w*|excelente|genio|crack|sos un genio|sos un sol|de nada|a vos|saludos|hablamos|nos vemos|un abrazo|abrazo|chau|ciao|hablamos despu[eé]s|despu[eé]s|(?:ja|je|ji){2,})\b[\s!.,]*)+$|^[\s👍🙏🫶👌🏻🏼❤️🙂😊😂🤣✨🔥]+$/i;
     const RE_SI_NO = /^(s[ií]+|sisi|si si|no|nop|dale|ok|listo|bueno)\b[\s!.]*$/i;
     // un ARCHIVO con "gracias" abajo no es un cierre: es un comprobante o una
@@ -1111,7 +1114,7 @@ export class BotService {
       // ofreció Jaqueline, pidió el total y nadie se lo dio. Lo que dijo la persona es lo acordado.
       const loAcordado = 'lo que dijo ella vale como dicho por la casa: si ofreció otro producto, aceptó un cambio, dio un precio o un total, pasó un link de pago o dijo cuándo llega, eso es lo acordado (no vuelvas a una lista o a un total de antes ni lo contradigas). Si hay un pedido en curso, antes de dar un total o una lista miralo con estado_pedido: pudo haber cambiado';
       estado.push(dichoPorUnaPersona.length
-        ? `lo último de la casa en esta charla lo escribió una persona del equipo ${desde}, no vos: ${dichoPorUnaPersona.slice(-3).map((m) => `«${String(m.content).slice(0, 120)}»`).join(', ')}. Esa persona ya no está en la charla y la seguís vos, con todo lo de arriba: ${loAcordado}. Si el mensaje pide algo o contesta algo de su compra (un producto, una cantidad, un total, el pago, la entrega, un comprobante), contestá vos y seguí desde ahí. Si es solo un saludo o un agradecimiento, algo personal para esa persona o un tema que no es de la tienda, llamá no_contestar con motivo para_la_casa`
+        ? `lo último de la casa en esta charla lo escribió una persona del equipo ${desde}, no vos: ${dichoPorUnaPersona.slice(-3).map((m) => `«${String(m.content).slice(0, 120)}»`).join(', ')}. Esa persona ya no está en la charla y la seguís vos, con todo lo de arriba: ${loAcordado}. Si el mensaje pide algo o contesta algo de su compra (un producto, una cantidad, un total, el pago, la entrega, un comprobante), contestá vos y seguí desde ahí. Si es solo un saludo o un agradecimiento, algo personal para esa persona o un tema que no es de la tienda, llamá no_contestar con motivo para_la_casa. Lo mismo si en esta charla la persona del equipo le estaba comprando o pidiendo algo a este contacto (un proveedor, otro comercio, alguien conocido): lo que él conteste es para ella, no lo atendés vos`
         : `hasta hace un rato esta charla la llevaba una persona del equipo desde el teléfono (el bot volvió solo) y ahora la seguís vos: ${loAcordado}. Si el mensaje solo le contesta a ella algo personal o no es de la tienda, llamá no_contestar con motivo para_la_casa; si pide algo (un pedido, un precio, un producto, un pago) o manda una foto o un PDF, lo atendés vos`);
     }
     if (dto.retoma) {
@@ -1251,7 +1254,7 @@ export class BotService {
     let vueltasReintento = 0;
     // lo que necesita cada herramienta del turno (el bucle, las correcciones y la
     // reescritura tras una consulta usan el mismo)
-    const ctxHerr: { cotizacion?: any } & Record<string, any> = { charlaViva, convActualizadoEn: conv?.actualizado_en ? String(conv.actualizado_en) : undefined, pendienteDeLaCasa, ultimoBot: ultimoDelBot, ultimosBot: ultimosDelBot, ultimosCliente: ultimosDelCliente, textoCliente: deLaCaja ? '' : texto, deLaCaja: !!deLaCaja, fallos: fallosDelTurno, archivoUrl: dto.archivoUrl, fija: respuestaFija, salidas: salidasDelTurno, archivo: archivoDelTurno, historial, cotizacion: undefined,
+    const ctxHerr: { cotizacion?: any } & Record<string, any> = { charlaViva, convActualizadoEn: conv?.actualizado_en ? String(conv.actualizado_en) : undefined, pendienteDeLaCasa, pendienteDelBot, ultimoBot: ultimoDelBot, ultimosBot: ultimosDelBot, ultimosCliente: ultimosDelCliente, textoCliente: deLaCaja ? '' : texto, deLaCaja: !!deLaCaja, fallos: fallosDelTurno, archivoUrl: dto.archivoUrl, fija: respuestaFija, salidas: salidasDelTurno, archivo: archivoDelTurno, historial, cotizacion: undefined,
       // no_contestar lo acepta siempre ante un proveedor (también el que se registró en este turno)
       esProveedor: () => esProveedor || herramientasDelTurno.has('registrar_proveedor') };
     const ejecutarEnElTurno = (b: Anthropic.ToolUseBlock) => { herramientasDelTurno.add(b.name); return this.ejecutarHerramienta(b, telefono, linea, ctxHerr); };
@@ -1455,7 +1458,8 @@ export class BotService {
       esProveedor: esProveedor || herramientasDelTurno.has('registrar_proveedor'),
       siguePersona,
       conArchivo,
-      botDejoPregunta: botEsperaRespuesta,
+      // lo que espera un sí es lo del bot; la pregunta de una persona del equipo la contesta ella (3/12/2026)
+      botDejoPregunta: pendienteDelBot.some((m) => dejaPregunta(m) || botOfrecioAlgo(m)),
     });
     // LO QUE SE LE PIDIÓ CALLAR NO SE FUERZA (6/10/2026, revisión). El estado de
     // la charla le dice al modelo que, si el cliente pregunta solo por una consulta
@@ -2460,7 +2464,7 @@ export class BotService {
     block: Anthropic.ToolUseBlock,
     telefono: string,
     linea: string = 'pedidos', // todos los llamados del servicio pasan la línea del turno
-    ctx: { pendienteDeLaCasa?: string[]; ultimoBot?: string; ultimosBot?: string[]; ultimosCliente?: string[]; textoCliente?: string; fallos?: Map<string, number>; archivoUrl?: string; fija?: { texto?: string; consultaPendiente?: boolean; operacion?: boolean; derivada?: boolean; datosPago?: string; pagoEnAdministracion?: boolean; silencio?: { motivo: MotivoDeSilencio; paraQuien?: string; resumen?: string; porReglas?: boolean } }; salidas?: string[]; archivo?: ArchivoDelTurno; historial?: MensajeDeCharla[]; cotizacion?: any; charlaViva?: boolean; convActualizadoEn?: string; esProveedor?: () => boolean; deLaCaja?: boolean } = {},
+    ctx: { pendienteDeLaCasa?: string[]; pendienteDelBot?: string[]; ultimoBot?: string; ultimosBot?: string[]; ultimosCliente?: string[]; textoCliente?: string; fallos?: Map<string, number>; archivoUrl?: string; fija?: { texto?: string; consultaPendiente?: boolean; operacion?: boolean; derivada?: boolean; datosPago?: string; pagoEnAdministracion?: boolean; silencio?: { motivo: MotivoDeSilencio; paraQuien?: string; resumen?: string; porReglas?: boolean } }; salidas?: string[]; archivo?: ArchivoDelTurno; historial?: MensajeDeCharla[]; cotizacion?: any; charlaViva?: boolean; convActualizadoEn?: string; esProveedor?: () => boolean; deLaCaja?: boolean } = {},
   ): Promise<Anthropic.ToolResultBlockParam> {
     const input: any = block.input;
     const skusVistosEnTurno = this.skusDe(telefono);
@@ -2809,12 +2813,14 @@ export class BotService {
           const ultimo = String(ctx.ultimoBot ?? '').trim();
           // (2/12/2026) también lo que la casa dijo antes, desde el mensaje anterior del cliente
           const pendiente = ctx.pendienteDeLaCasa?.length ? ctx.pendienteDeLaCasa : [ultimo];
+          // (3/12/2026) la pregunta que hizo una persona del equipo no obliga al bot a contestar: la contesta ella
+          const delBot = ctx.pendienteDelBot ?? pendiente;
           // (revisión del 21/10/2026) con una foto o un PDF no se acepta (salvo a un proveedor): lo que
           // pide está en el archivo; y la lista o un ofrecimiento del bot esperan un sí, como una pregunta
           const ok = aceptaNoContestar(motivo, delCliente, {
             esProveedor: !!ctx.esProveedor?.(),
             conArchivo: !!ctx.archivo,
-            botDejoPregunta: pendiente.some((m) => dejaPregunta(m) || botOfrecioAlgo(m)),
+            botDejoPregunta: delBot.some((m) => dejaPregunta(m) || botOfrecioAlgo(m)),
           });
           // rechazada, cuenta como una falla de la herramienta: si insiste, a la segunda se le
           // ordena parar y a la tercera la vuelta va sin herramientas (como cualquier otra)
