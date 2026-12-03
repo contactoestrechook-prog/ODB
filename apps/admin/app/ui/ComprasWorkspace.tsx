@@ -45,6 +45,7 @@ import { fecha, numero as cifra, pesos } from '../lib/formato';
 import { conPuntos, montoEscrito, montoParaCampo } from '../lib/montos';
 import { VencimientoPlazo } from './VencimientoPlazo';
 import { cuantos } from '../lib/texto-claro';
+import { FORMAS_PAGO, formaDePago, hoyBuenosAires, pagoAnotado } from '../lib/forma-pago';
 
 // Mismo redondeo de góndola que aplica el servidor al guardar el precio
 // (apps/api/src/compras/precio.ts): a la centena, de 50 para arriba sube. Se
@@ -404,7 +405,7 @@ export function ComprasWorkspace({ resumen, ordenes, proveedores, sugerencias, s
                     {d.facturas.map((fc: any) => (
                       <button key={fc.id} onClick={() => setModal({ tipo: 'facturaDetalle', facturaId: fc.id })}
                         className={unir('relative inline-flex min-h-9 max-w-full items-center rounded-full border border-black/15 bg-white px-3 text-xs text-tinta/70 transition-colors before:absolute before:inset-x-0 before:-inset-y-1 hover:border-marca hover:text-marca-hondo sm:min-h-8 sm:before:hidden', FOCO)}>
-                        <span className="truncate">#{fc.numero} · <span className="importe">{pesos(fc.monto ?? 0)}</span>{fc.esperaNc ? ' · espera nota de crédito' : ''}</span>
+                        <span className="truncate">#{fc.numero} · <span className="importe">{pesos(fc.monto ?? 0)}</span>{fc.esperaNc ? ' · espera nota de crédito' : ''}{pagoAnotado({ estado: fc.estado, fecha_pago: fc.fechaPago, forma_pago: fc.formaPago }) ? ` · ${pagoAnotado({ estado: fc.estado, fecha_pago: fc.fechaPago, forma_pago: fc.formaPago })}` : ''}</span>
                       </button>
                     ))}
                   </div>
@@ -419,7 +420,7 @@ export function ComprasWorkspace({ resumen, ordenes, proveedores, sugerencias, s
                   <div className="min-w-0">
                     <span className="break-words text-tinta">OP #{p.numero} · {p.proveedor?.razon_social}</span>
                     <Etiqueta tono={OP_TONO[p.estado] ?? 'neutro'} className="ml-2 align-middle">{OP_LABEL[p.estado] ?? p.estado}</Etiqueta>
-                    <p className="text-xs text-tinta/60">{p.medio_pago}{p.vencimiento ? ` · vence ${fecha(p.vencimiento)}` : ''}{p.pagada_en ? ` · pagada ${fecha(p.pagada_en)}` : ''}</p>
+                    <p className="text-xs text-tinta/60">{formaDePago(p.medio_pago) || 'Sin forma de pago'}{p.fecha_programada ? ` · se paga el ${fecha(p.fecha_programada)}` : ''}{p.vencimiento ? ` · vence ${fecha(p.vencimiento)}` : ''}{p.pagada_en ? ` · pagada ${fecha(p.pagada_en)}` : ''}</p>
                     {p.estado === 'rechazada' && (
                       <p className="text-xs text-marca-hondo">
                         Rechazada{p.rechazador?.nombre ? ` por ${p.rechazador.nombre}` : ''}{p.rechazada_en ? ` el ${fecha(p.rechazada_en)}` : ''}{p.rechazo_motivo ? `: ${p.rechazo_motivo}` : ''}
@@ -583,6 +584,14 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
 
   // las que esperan la nota de crédito no se pueden pagar todavía
   const [facturasSel, setFacturasSel] = useState<string[]>(modal.prov?.facturas?.filter((x: any) => !x.esperaNc).map((x: any) => x.id) ?? []);
+  // LA ORDEN DE PAGO LLEGA COMPLETA (3/12/2026): con lo anotado al cargar las facturas elegidas.
+  // La forma, si todas dicen la misma; el día, el primero que se anotó. Todo se puede cambiar.
+  const pagoSugerido = (() => {
+    const elegidas = ((modal.prov?.facturas ?? []) as any[]).filter((x) => facturasSel.includes(x.id));
+    const formas = [...new Set(elegidas.map((x) => x.formaPago).filter(Boolean))] as string[];
+    const fechas = (elegidas.map((x) => x.fechaPago).filter(Boolean) as string[]).sort();
+    return { forma: formas.length === 1 ? formas[0] : null, fecha: fechas[0] ?? null };
+  })();
   const [importando, setImportando] = useState(false);
   const [importInfo, setImportInfo] = useState<{ conMatch: number; sinMatch: string[] } | null>(null);
 
@@ -800,7 +809,11 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
       const dNeto = netoLeido != null ? Math.abs(sumaLineas - netoLeido) / escala : Infinity;
       const ivaSospechoso = alicEf != null && (alicEf < 0.18 || alicEf > 0.23) && !(alicEf >= 0.095 && alicEf <= 0.115);
       setSumarIva(d.comprobante?.tipo === 'factura_a' && dNeto <= 0.01 && !ivaSospechoso && !d.regimenEspecial);
-      setPagada(/contado/i.test(d.comprobante?.condicionVenta ?? ''));
+      const deContado = /contado/i.test(d.comprobante?.condicionVenta ?? '');
+      setPagada(deContado);
+      // fecha y forma de pago (3/12/2026): una factura recién leída arranca sin ellas; la de
+      // contado, con la fecha de hoy (se ve y se corrige). El borrador, si hay, las pisa después.
+      setF((x: any) => ({ ...x, fechaPago: deContado ? hoyBuenosAires() : '', formaPago: '' }));
       // lo que el papel no entrega ni cobra no es un renglón (18/11/2026, Nini: «Promocion 0145993» en cero)
       const { renglones: leidos, sinNada } = separarRenglonesSinNada(d.items ?? []);
       setRenglonesSinNada(sinNada.map((i: any) => String(i.descripcion ?? '')));
@@ -951,7 +964,7 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
     const t = setTimeout(() => {
       const b = borradorDe(o.items, fotoItems, o.pie, fotoImp ?? {}, cambiosFactura);
       const form: Record<string, unknown> = {};
-      for (const k of ['proveedorId', 'numeroRemito', 'sucursalId', 'margenPct'] as const) {
+      for (const k of ['proveedorId', 'numeroRemito', 'sucursalId', 'margenPct', 'fechaPago', 'formaPago'] as const) {
         if ((f?.[k] ?? '') !== (o.form?.[k] ?? '')) form[k] = f?.[k] ?? '';
       }
       // a mano: el tipo, el número y la fecha los escribe la persona (19/11/2026)
@@ -968,7 +981,7 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
       }).catch(() => { ultimoBorrador.current = ''; });
     }, 1500);
     return () => clearTimeout(t);
-  }, [fotoItems, fotoImp, cambiosFactura, f?.proveedorId, f?.numeroRemito, f?.sucursalId, f?.margenPct, foto?.lecturaId, foto?.error, foto?.comprobante]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fotoItems, fotoImp, cambiosFactura, f?.proveedorId, f?.numeroRemito, f?.sucursalId, f?.margenPct, f?.fechaPago, f?.formaPago, foto?.lecturaId, foto?.error, foto?.comprobante]); // eslint-disable-line react-hooks/exhaustive-deps
   // la factura que se está cargando queda anotada en esta compu: si se sale sin cerrarla
   // (otra pantalla, recargar, se corta la luz), al volver a Compras se reabre sola (26/11/2026)
   useEffect(() => {
@@ -2821,6 +2834,8 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
               condicionVenta: foto.comprobante?.condicionVenta || undefined,
               archivoUrl: foto.archivoUrl || undefined,
               pagada,
+              // cuándo y cómo se paga o se pagó: pasan ya puestos al pago (3/12/2026)
+              ...(!esNotaCredito ? { fechaPago: f.fechaPago || undefined, formaPago: f.formaPago || undefined } : {}),
               ...(devueltosAMano.length ? { devueltos: devueltosAMano } : {}),
               // TODOS los renglones leídos (con o sin producto): son la base del cruce
               items: fotoItems.map((i) => ({ sku: i.sku || undefined, descripcion: i.descripcion, cantidad: Number(i.cantidad), precio: numImp(i.precio) })),
@@ -2868,6 +2883,8 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
                 condicionVenta: foto.comprobante?.condicionVenta || undefined,
                 archivoUrl: foto.archivoUrl || undefined,
                 pagada,
+                fechaPago: f.fechaPago || undefined,
+                formaPago: f.formaPago || undefined,
                 ...(primeraVezProveedor && compraEventual ? { compraEventual: true } : {}),
                 ...(devueltosAMano.length ? { devueltos: devueltosAMano } : {}),
               },
@@ -2879,9 +2896,9 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
     ) : t === 'proveedor' ? (
       <Acciones cerrar={cerrar} okLabel="Guardar" onOk={() => post(modal.prov?.id ? { accion: 'editarProveedor', id: modal.prov.id, razonSocial: f.razonSocial ?? f.razon_social, cuit: f.cuit, condicionPago: f.condicionPago ?? f.condicion_pago, email: f.email, telefono: f.telefono, leadTimeDias: f.leadTimeDias ?? f.lead_time_dias, leadTimeConfirmado: !!(f.leadTimeConfirmado ?? f.lead_time_confirmado) } : { accion: 'crearProveedor', razonSocial: f.razonSocial, cuit: f.cuit, condicionPago: f.condicionPago, email: f.email, telefono: f.telefono, leadTimeDias: f.leadTimeDias, leadTimeConfirmado: !!f.leadTimeConfirmado })} />
     ) : t === 'factura' ? (
-      <Acciones cerrar={cerrar} okLabel="Registrar" onOk={() => post({ accion: 'factura', proveedorId: f.proveedorId, numero: f.numero, monto: Number(f.monto), vencimiento: f.vencimiento })} />
+      <Acciones cerrar={cerrar} okLabel="Registrar" onOk={() => post({ accion: 'factura', proveedorId: f.proveedorId, numero: f.numero, monto: Number(f.monto), vencimiento: f.vencimiento, fechaPago: f.fechaPago || undefined, formaPago: f.formaPago || undefined })} />
     ) : t === 'pagar' ? (
-      <Acciones cerrar={cerrar} okLabel="Crear orden de pago" disabled={!facturasSel.length} onOk={() => post({ accion: 'crearOP', facturaIds: facturasSel, medioPago: f.medioPago ?? 'transferencia', fechaProgramada: f.fechaProgramada, observaciones: f.observaciones })} />
+      <Acciones cerrar={cerrar} okLabel="Crear orden de pago" disabled={!facturasSel.length} onOk={() => post({ accion: 'crearOP', facturaIds: facturasSel, medioPago: f.medioPago ?? pagoSugerido.forma ?? 'transferencia', fechaProgramada: f.fechaProgramada ?? pagoSugerido.fecha ?? undefined, observaciones: f.observaciones })} />
     ) : null;
 
   // Escape dentro de un campo no cierra la ventana: varios campos lo usan para
@@ -4105,7 +4122,22 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
                     Percepciones al costo{percepciones > 0 ? ` (${pesos(percepciones)})` : ''}
                   </label>
                 )}
-                <label className="flex min-h-9 items-center gap-2"><input type="checkbox" checked={pagada} onChange={(e) => setPagada(e.target.checked)} className="size-4 shrink-0 accent-marca" /> Pagada (contado)</label>
+                <label className="flex min-h-9 items-center gap-2"><input type="checkbox" checked={pagada} onChange={(e) => { const si = e.target.checked; setPagada(si); if (si && !f.fechaPago) set('fechaPago', hoyBuenosAires()); }} className="size-4 shrink-0 accent-marca" /> Pagada (contado)</label>
+                {/* FECHA Y FORMA DE PAGO (3/12/2026, Leandro: «así cuando pasa al otro módulo ya pasa
+                    con la información completa»): llegan ya puestas al registrar el pago */}
+                {foto.comprobante?.tipo?.startsWith('factura') && (<>
+                  <label className="flex min-h-9 items-center gap-2">
+                    {pagada ? 'Se pagó el' : 'Fecha de pago'}
+                    <input type="date" aria-label="Fecha de pago" value={f.fechaPago ?? ''} max={pagada ? hoyBuenosAires() : undefined} onChange={(e) => set('fechaPago', e.target.value)} className={unir(CAMPO_FILA_BASE, CAMPO_FILA_COLOR, 'w-40 text-left')} />
+                  </label>
+                  <label className="flex min-h-9 items-center gap-2">
+                    Forma de pago
+                    <select aria-label="Forma de pago" value={f.formaPago ?? ''} onChange={(e) => set('formaPago', e.target.value)} className={unir(CAMPO_FILA_BASE, CAMPO_FILA_COLOR, 'w-40 text-left')}>
+                      <option value="">Sin anotar</option>
+                      {FORMAS_PAGO.map((x) => <option key={x.valor} value={x.valor}>{x.etiqueta}</option>)}
+                    </select>
+                  </label>
+                </>)}
                 {!compraEventual && (
                   <label className="flex items-center gap-2" title="Se aplica a todos los renglones de la factura">% remarcación general <input type="number" value={f.margenPct ?? ''} onChange={(e) => aplicarRemarcacionGeneral(e.target.value)} placeholder="a todos" className={unir(CAMPO_FILA_BASE, CAMPO_FILA_COLOR, 'w-20')} /></label>
                 )}
@@ -4429,6 +4461,16 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
             <input type="number" value={f.monto ?? ''} onChange={(e) => set('monto', e.target.value)} placeholder="Monto $" aria-label="Monto" className={input} />
           </div>
           <VencimientoPlazo valor={f.vencimiento ?? ''} onCambiar={(v) => set('vencimiento', v)} />
+          {/* cuándo y cómo se paga (3/12/2026): llegan ya puestos a la orden de pago y al pago */}
+          <div className="grid grid-cols-2 gap-3">
+            <label className="min-w-0"><span className={ROTULO_CAMPO}>Fecha de pago</span><input type="date" value={f.fechaPago ?? ''} onChange={(e) => set('fechaPago', e.target.value)} className={input} /></label>
+            <label className="min-w-0"><span className={ROTULO_CAMPO}>Forma de pago</span>
+              <select value={f.formaPago ?? ''} onChange={(e) => set('formaPago', e.target.value)} className={input}>
+                <option value="">Sin anotar</option>
+                {FORMAS_PAGO.map((x) => <option key={x.valor} value={x.valor}>{x.etiqueta}</option>)}
+              </select>
+            </label>
+          </div>
           {aviso && <Aviso tono="error">{aviso}</Aviso>}
         </>)}
 
@@ -4439,16 +4481,19 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
               <input type="checkbox" checked={facturasSel.includes(fa.id)} disabled={!!fa.esperaNc} onChange={(e) => setFacturasSel((s) => e.target.checked ? [...s, fa.id] : s.filter((x) => x !== fa.id))} className="size-5 shrink-0 accent-marca" />
               <span className="min-w-0 flex-1 break-words">
                 Factura {fa.numero} {fa.vencimiento ? `· vence ${fecha(fa.vencimiento)}` : ''}
+                {pagoAnotado({ estado: fa.estado, fecha_pago: fa.fechaPago, forma_pago: fa.formaPago }) && <span className="block text-xs text-tinta/60">{pagoAnotado({ estado: fa.estado, fecha_pago: fa.fechaPago, forma_pago: fa.formaPago })}</span>}
                 {fa.esperaNc && <span className="block text-xs text-atencion">Espera la nota de crédito: no se paga hasta cargarla. {fa.esperaNcMotivo ?? ''}</span>}
               </span>
               <span className="importe shrink-0 font-medium">{pesos(fa.monto ?? 0)}</span>
             </label>
           ))}
           <div className="grid grid-cols-2 items-end gap-3">
-            <select aria-label="Medio de pago" className={input} value={f.medioPago ?? 'transferencia'} onChange={(e) => set('medioPago', e.target.value)}>
-              <option value="transferencia">Transferencia</option><option value="cheque">Cheque</option><option value="efectivo">Efectivo</option>
-            </select>
-            <label className="min-w-0"><span className={ROTULO_CAMPO}>Pago programado</span><input type="date" value={f.fechaProgramada ?? ''} onChange={(e) => set('fechaProgramada', e.target.value)} className={input} /></label>
+            <label className="min-w-0"><span className={ROTULO_CAMPO}>Forma de pago</span>
+              <select className={input} value={f.medioPago ?? pagoSugerido.forma ?? 'transferencia'} onChange={(e) => set('medioPago', e.target.value)}>
+                {FORMAS_PAGO.map((x) => <option key={x.valor} value={x.valor}>{x.etiqueta}</option>)}
+              </select>
+            </label>
+            <label className="min-w-0"><span className={ROTULO_CAMPO}>Pago programado</span><input type="date" value={f.fechaProgramada ?? pagoSugerido.fecha ?? ''} onChange={(e) => set('fechaProgramada', e.target.value)} className={input} /></label>
           </div>
           <input value={f.observaciones ?? ''} onChange={(e) => set('observaciones', e.target.value)} placeholder="Observaciones (opcional)" aria-label="Observaciones" className={input} />
           {facturasSel.length > 0 && <p className="importe text-right text-sm font-semibold text-tinta">Total OP: {pesos(modal.prov.facturas.filter((x: any) => facturasSel.includes(x.id)).reduce((s: number, x: any) => s + Number(x.monto), 0))}</p>}
@@ -4756,6 +4801,7 @@ function FacturaDetalle({ id, cerrar, volviendo }: { id: string; cerrar: () => v
           <div className="rounded-xl bg-crema-claro px-3 py-2 text-sm text-tinta/80">
             <p className="break-words"><b>{d.proveedor?.razon_social}</b>{d.proveedor?.cuit ? ` · CUIT ${d.proveedor.cuit}` : ''}</p>
             <p className="text-xs text-tinta/70">{fecha(d.creado_en)} · {ESTADO[d.estado] ?? d.estado}{d.vencimiento ? ` · vence ${fecha(d.vencimiento)}` : ''}</p>
+            {pagoAnotado(d) && <p className="text-xs text-tinta/70">{pagoAnotado(d)}</p>}
           </div>
           {/* Los renglones de la factura, como Placa roja (pedido de Leandro,
               2/10/2026: todo detalle de productos con el paquete gráfico de
