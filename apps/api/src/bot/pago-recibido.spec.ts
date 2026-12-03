@@ -32,11 +32,24 @@ describe('la lista con total que mostró el bot ES una compra en curso', () => {
     expect(compraEnArmado(['Pedido PICKUP-B5F389B7CD2A confirmado a nombre de Ailin. Total: $52.700.', LISTA])).toBeNull();
   });
 
-  it('manda la lista más nueva, y sin una lista con total no hay compra', () => {
+  it('manda la lista más nueva, y sin ninguna lista no hay compra', () => {
     const otra = '• Coca Cola 1.75l — 4 × $4.700 c/u = $18.800\n\n*Total: $18.800*';
     expect(compraEnArmado([otra, LISTA])).toMatchObject({ total: 18800, totalTransferencia: null });
-    expect(compraEnArmado([ALIAS, ANTES, 'Buen día. ¿Qué necesitás?'])).toBeNull();
+    expect(compraEnArmado([ALIAS, 'Buen día. ¿Qué necesitás?'])).toBeNull();
     expect(compraEnArmado([])).toBeNull();
+  });
+
+  // (3/12/2026) Vany, La Providencia 287: «Transferencia, recordame el alias» con la lista todavía sin
+  // precios. El bot le pasó el alias y el CBU antes del total; transfirió y el pedido entró recién con
+  // el comprobante, sin que el local pudiera ver si tenía todo.
+  it('VANY: una lista todavía sin precios también es una compra en curso', () => {
+    expect(compraEnArmado([VANY_LISTA])).toEqual({
+      renglones: ['2 × Milanesa Pane Suprema de Pollo x 1 kg', '2 × Milanesa Pane de Peceto x 1 kg', '2 × Medallón de Merluza Berardi x 500 g', '1 × Papas Noisette Mc Cain x 600 g'],
+      total: 0, totalTransferencia: null, faltaEntrega: false, faltaNombre: true, sinPrecios: true,
+    });
+    expect(compraEnArmado([ALIAS, ANTES])).toMatchObject({ sinPrecios: true, renglones: ['1 × D.V. Catena Pinot-Pinot', '1 × Amiguito Criolla 750 cc'] });
+    // sin total no se dice «este suma $0»
+    expect(preguntaQueFalta(compraEnArmado([VANY_LISTA])!, 70000)).toBe('¿A nombre de quién lo dejo?');
   });
 
   it('el precio en efectivo de un renglón no se toma por el total por transferencia', () => {
@@ -164,6 +177,7 @@ const SIN_CUENTA = { existe: true, clienteId: '377a32b6', nombre: 'Campos 169', 
 const CON_CUENTA = { ...SIN_CUENTA, ctaCte: true, saldoCtaCte: 120000, cuentaCorriente: { titularId: 'titular-1', titular: 'Chagas 4325', propia: false, comoPaga: '' } };
 
 const casa = (...textos: string[]): DeLaCasa[] => textos.map((texto) => ({ texto }));
+const VANY_LISTA = 'Sumo las papas.\n\n• 2 × Milanesa Pane Suprema de Pollo x 1 kg\n• 2 × Milanesa Pane de Peceto x 1 kg\n• 2 × Medallón de Merluza Berardi x 500 g\n• 1 × Papas Noisette Mc Cain x 600 g\n\n¿Cómo lo pagás: efectivo, transferencia, tarjeta o cuenta corriente? Decime también a nombre de quién va.';
 const hace = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 
 function armar(ident: any, config: Record<string, (op: string) => any> = {}) {
@@ -321,6 +335,14 @@ describe('el alias no sale antes que el pedido', () => {
     // escribió hace un minuto, pero la lista es de la semana pasada: quiere pagar otra cosa
     const vieja = armar(SIN_CUENTA, { bot_mensajes: () => ({ data: [], error: null }) });
     expect((await pedirAlias(vieja.s)).respuestaFija).toContain('outlet.de.bebidas');
+  });
+
+  it('VANY: con la lista todavía sin precios tampoco sale: le llega con el pedido listo y se le pregunta lo que falta', async () => {
+    const { s } = armar(SIN_CUENTA, { bot_mensajes: () => ({ data: [{ respuesta: VANY_LISTA }], error: null }) });
+    const r = await pedirAlias(s, { delBot: casa(VANY_LISTA) });
+    expect(r.respuestaFija).toBe('El alias te llega cuando tu pedido esté listo, con el total final.\n¿A nombre de quién lo dejo?');
+    expect(JSON.stringify(r)).not.toContain('outlet.de.bebidas');
+    expect(r.aviso).toMatch(/preparar_pedido/);
   });
 
   it('si alguien ya cargó el pedido a mano, el alias no se frena', async () => {

@@ -34,6 +34,8 @@ export type CompraEnArmado = {
   totalTransferencia: number | null;
   faltaEntrega: boolean;
   faltaNombre: boolean;
+  /** (3/12/2026) la lista todavía va sin precios: el total no se sabe (`total` = 0). */
+  sinPrecios?: boolean;
 };
 
 /** Hasta qué antigüedad la última lista con total es una compra en curso. */
@@ -66,25 +68,49 @@ function totalPorTransferencia(mensaje: string, total: number): number | null {
   return n > 0 && n < total ? n : null;
 }
 
+/** Los renglones de una lista de productos SIN precios («• 2 × Milanesa Pane de Peceto x 1 kg»). */
+function renglonesSinPrecio(mensaje: string): string[] {
+  const vinetas = String(mensaje ?? '').split('\n').map((l) => l.trim()).filter((l) => /^[•·]\s*\S/.test(l));
+  if (!vinetas.length || vinetas.some((l) => /\$\s?\d/.test(l))) return [];
+  return vinetas.map((l) => l.replace(/^[•·]\s*/, '').trim());
+}
+
 /**
- * Lo que el cliente está comprando según la última lista con total que le mostró el bot
- * (`delBot`: lo que dijo la casa, lo más nuevo primero). null si no hay, o si después de esa
- * lista ya hubo un pedido con su código.
+ * Lo que el cliente está comprando según la última lista que le mostró el bot (`delBot`: lo que
+ * dijo la casa, lo más nuevo primero). null si no hay, o si después de esa lista ya hubo un pedido
+ * con su código.
+ * (3/12/2026) También una lista SIN precios: mientras la lista no está completa el bot la muestra
+ * sin valores (TODAVIA_SIN_PRECIOS, pedido de Jaqui del 2/12), y sin esto un «Transferencia,
+ * recordame el alias» en el medio no era una compra: Vany (La Providencia 287) recibió el alias y
+ * el CBU antes del total, transfirió y el pedido entró recién con el comprobante, sin que el local
+ * pudiera ver si tenía todo (regla del 21/11: el alias va con el pedido listo).
  */
 export function compraEnArmado(delBot: string[]): CompraEnArmado | null {
   const mensajes = (delBot ?? []).map((m) => String(m ?? ''));
   for (let i = 0; i < mensajes.length; i += 1) {
     if (RE_CODIGO_DE_PEDIDO.test(mensajes[i])) return null;
-    const r = leerResumenDePedido(mensajes[i], { aceptarDiferencia: true });
-    if (!r?.renglones.length || !(r.total > 0)) continue;
     const desdeLaLista = mensajes.slice(0, i + 1);
-    return {
-      renglones: r.renglones.map((x) => `${String(x.cantidad).replace('.', ',')} × ${x.nombre}`),
-      total: r.total,
-      totalTransferencia: totalPorTransferencia(mensajes[i], r.total),
-      faltaEntrega: !r.entrega && desdeLaLista.some((m) => esperaRetiroOEnvio(m) || RE_PIDE_ENTREGA.test(m)),
-      faltaNombre: !r.entrega && desdeLaLista.some((m) => RE_PIDE_NOMBRE.test(m)),
-    };
+    const r = leerResumenDePedido(mensajes[i], { aceptarDiferencia: true });
+    if (r?.renglones.length && r.total > 0) {
+      return {
+        renglones: r.renglones.map((x) => `${String(x.cantidad).replace('.', ',')} × ${x.nombre}`),
+        total: r.total,
+        totalTransferencia: totalPorTransferencia(mensajes[i], r.total),
+        faltaEntrega: !r.entrega && desdeLaLista.some((m) => esperaRetiroOEnvio(m) || RE_PIDE_ENTREGA.test(m)),
+        faltaNombre: !r.entrega && desdeLaLista.some((m) => RE_PIDE_NOMBRE.test(m)),
+      };
+    }
+    const sinPrecio = renglonesSinPrecio(mensajes[i]);
+    if (sinPrecio.length) {
+      return {
+        renglones: sinPrecio,
+        total: 0,
+        totalTransferencia: null,
+        faltaEntrega: desdeLaLista.some((m) => esperaRetiroOEnvio(m) || RE_PIDE_ENTREGA.test(m)),
+        faltaNombre: desdeLaLista.some((m) => RE_PIDE_NOMBRE.test(m)),
+        sinPrecios: true,
+      };
+    }
   }
   return null;
 }
@@ -95,7 +121,7 @@ export function preguntaQueFalta(c: CompraEnArmado, minimoEnvio: number): string
   const noLlega = c.total < minimoEnvio;
   return [
     c.faltaEntrega || nada ? '¿Lo retirás en la sucursal Saint Thomas o querés envío?' : '',
-    (c.faltaEntrega || nada) && noLlega ? `El envío es para pedidos desde $${pesos(minimoEnvio)} y este suma $${pesos(c.total)}.` : '',
+    (c.faltaEntrega || nada) && noLlega && !c.sinPrecios ? `El envío es para pedidos desde $${pesos(minimoEnvio)} y este suma $${pesos(c.total)}.` : '',
     c.faltaNombre || nada ? '¿A nombre de quién lo dejo?' : '',
   ].filter(Boolean).join(' ');
 }

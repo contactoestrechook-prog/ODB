@@ -338,7 +338,7 @@ export const HERRAMIENTAS_PEDIDOS: Anthropic.Tool[] = [
   },
   {
     name: 'estado_pedido',
-    description: 'Consulta los pedidos del cliente de ESTE chat: con código (DOM-XXXXXX / RET-XXXXXX) devuelve ese pedido; con código vacío devuelve los últimos 5. Usala cuando pregunta cómo viene su pedido, si ya salió, o qué pidió. Solo ve pedidos propios. Estados: recibido → en_preparacion → listo → en_camino → entregado (o cancelado).',
+    description: 'Consulta los pedidos del cliente de ESTE chat: con código (DOM-XXXXXX / RET-XXXXXX) devuelve ese pedido; con código vacío devuelve los últimos 5. Usala cuando pregunta cómo viene su pedido, si ya salió, o qué pidió. Solo ve pedidos propios. Estados: recibido → en_preparacion → listo → en_camino → entregado (o cancelado). Al cliente le llega un WhatsApp solo, sin que nadie lo mande, cuando su pedido está listo, cuando sale (en camino) y cuando se entrega: si pide que le avisen cuando sale, decile que sí, que le llega un mensaje cuando sale (no le digas que escriba para preguntar).',
     strict: true,
     input_schema: {
       type: 'object',

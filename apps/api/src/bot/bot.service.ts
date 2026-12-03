@@ -3861,7 +3861,7 @@ export class BotService {
         nombre: (q as any)?.nombre || await this.nombreDeContacto(tel).catch(() => bonitoTelefono(tel) || SIN_NOMBRE),
         lineaTexto: await this.renglonDeLinea(f.linea),
         dicho: String(f.dicho ?? ''), creadoEn: f.creado_en,
-        total: (q as any)?.total != null ? Number((q as any).total) : compra?.total ?? null,
+        total: (q as any)?.total != null ? Number((q as any).total) : compra?.total || null, // (3/12/2026) una lista sin precios no tiene total
         entrega: !q ? 'Retiro o envío sin definir' : (q as any)?.tipo === 'domicilio' ? `Envío${(q as any)?.direccion ? ` a ${String((q as any).direccion).trim()}` : ''}` : 'Retira en el local',
         renglones: q ? renglonesDelResumen((q as any)?.items) : compra?.renglones ?? [],
         notas: (q as any)?.notas ?? null,
@@ -4185,7 +4185,10 @@ export class BotService {
           aliasAlListo: true,
           datosParaResumen: linea1,
           respuestaFija: `${linea1}\n${preguntaQueFalta(enArmado, envioMinimo())}`,
-          aviso: 'El alias NO se da ahora (regla del dueño, 21/11/2026): le llega solo cuando el pedido esté listo, con el total final, y el pedido todavía no está armado. El código ya le contesta y le pregunta lo que falta. No le pases alias ni CBU ni agregues nada; cuando conteste, armá el resumen con preparar_pedido.',
+          // (3/12/2026) la lista todavía iba sin precios (Vany): el que va a pagar necesita el total
+          aviso: enArmado.sinPrecios
+            ? 'El alias NO se da ahora (regla del dueño, 21/11/2026): le llega solo cuando el pedido esté listo, con el total final. La lista todavía no tiene precios y ya dijo cómo paga: si tenés la entrega y el nombre, armá AHORA el resumen con preparar_pedido (el código le suma la línea del alias); si falta algo, el código ya se lo pregunta. No le pases alias ni CBU.'
+            : 'El alias NO se da ahora (regla del dueño, 21/11/2026): le llega solo cuando el pedido esté listo, con el total final, y el pedido todavía no está armado. El código ya le contesta y le pregunta lo que falta. No le pases alias ni CBU ni agregues nada; cuando conteste, armá el resumen con preparar_pedido.',
         };
       }
       const datos = datosParaTransferir(cfg as any);
