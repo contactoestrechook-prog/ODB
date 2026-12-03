@@ -31,15 +31,16 @@ update public.bot_contactos k
    set etiquetas = array_append(coalesce(k.etiquetas, '{}'), 'silenciado')
  where k.telefono in (select telefono from public.respaldo_silenciados_20261203);
 
+-- (como se corrió el 3/12 a las 17:27, publicado en horario de atención) no se prenden de un
+-- golpe: se les pone plazo y las devuelve el reloj del servidor (reanudarPausasVencidas), cada una
+-- con su copia a la app y su retoma. La que alguien pausó hace menos de media hora conserva lo que
+-- le queda; las sin fecha de pausa vuelven ya.
 update public.bot_conversaciones c
-   set bot_activo = true,
-       resuelta_en = now(),
-       derivacion_vence_en = null,
-       derivada_motivo = coalesce(nullif(c.derivada_motivo, ''), 'Apagada sin motivo') || ' · el bot volvió (3/12: toda pausa vence)'
+   set derivacion_vence_en = case when c.derivada_en is null then now() else greatest(now(), c.derivada_en + interval '30 minutes') end
  where c.bot_activo = false
    and c.derivacion_vence_en is null
    and c.telefono not like '%@g.us'
-   and not exists (select 1 from public.bot_contactos k where k.telefono = c.telefono and 'silenciado' = any (k.etiquetas));
+   and not exists (select 1 from public.bot_contactos k where k.telefono = c.telefono and 'silenciado' = any (coalesce(k.etiquetas, '{}')));
 -- las que ya tienen plazo las devuelve el reloj del servidor (reanudarPausasVencidas), con su retoma
 
 -- ---------- 2) EN LA BASE DE RESPONDE (smcghyecpzzimadtuern), en UNA sola llamada ----------
