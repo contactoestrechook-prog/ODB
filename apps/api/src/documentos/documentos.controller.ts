@@ -162,7 +162,7 @@ export class DocumentosController {
 
     const [{ data: ocs }, { data: remitos }, { data: facturas }] = await Promise.all([
       this.db.from('ordenes_compra').select('id, numero, estado, total, creado_en, proveedor:proveedores(razon_social)').gte('creado_en', desde).order('creado_en', { ascending: false }).limit(300),
-      this.db.from('remitos').select('id, numero, oc_id, factura_id, estado, creado_en, conciliado_en, proveedor:proveedores(razon_social)').gte('creado_en', desde).order('creado_en', { ascending: false }).limit(300),
+      this.db.from('remitos').select('id, numero, oc_id, factura_id, estado, creado_en, conciliado_en, pago_forma, proveedor:proveedores(razon_social)').gte('creado_en', desde).order('creado_en', { ascending: false }).limit(300),
       this.db.from('facturas_proveedor').select('id, numero, monto, monto_pagado, estado, oc_id, remito_id, creado_en, vencimiento, proveedor:proveedores(razon_social)').gte('creado_en', desde).order('creado_en', { ascending: false }).limit(300),
     ]);
 
@@ -181,8 +181,10 @@ export class DocumentosController {
         .filter((o) => ['aprobada', 'enviada'].includes(o.estado) && !ocConRemito.has(o.id))
         .map((o) => ({ id: o.id, numero: o.numero, proveedor: o.proveedor?.razon_social ?? null, total: o.total, dias: dias(o.creado_en) })),
       // entró mercadería y no hay factura: deuda que no está registrada
+      // (lo cargado con «Sumar mercadería por remito» no es un hueco: entró sin factura a propósito y
+      // ya dice cómo se pagó o que queda a pagar, 3/12/2026)
       sinFactura: ((remitos ?? []) as any[])
-        .filter((r) => !tieneFactura(r))
+        .filter((r) => !tieneFactura(r) && !r.pago_forma)
         .map((r) => ({ id: r.id, numero: r.numero, proveedor: r.proveedor?.razon_social ?? null, dias: dias(r.creado_en) })),
       // hay remito y hay factura, pero nadie cruzó una contra la otra: se paga
       // lo que dice el proveedor sin haberlo contrastado con lo que se contó

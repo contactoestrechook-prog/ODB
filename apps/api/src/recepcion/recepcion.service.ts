@@ -4,6 +4,7 @@ import { SUPABASE } from '../supabase.provider';
 import { normalizarTexto } from '../comun/busqueda';
 import { ListasService } from '../listas/listas.service';
 import { mismoNumero } from '../compras/numero-comprobante';
+import { textoDelPago } from '../compras/remito-pago';
 import {
   cruzar, facturasQueVolvieronASumar, parecidaReciente, proponer, pruebaDeCruce, renglonesDelPapel, sinReclamar, textoDelReclamo,
   type Comprobante, type LadoComprobante, type LadoRecibido, type RecepcionParaCruzar,
@@ -336,7 +337,7 @@ export class RecepcionService {
         .or(`confirmado_en.gte.${hace(45)},revisado_en.is.null`).order('creado_en', { ascending: false }).order('id').range(d, h), 2),
       // lo que entró al stock sin recepción y espera (o no) su factura
       this.paginas<any>((d, h) => this.db.from('remitos')
-        .select('id, numero, estado, creado_en, oc_id, proveedor_id, sucursal_id, confirmado_por, proveedor:proveedores(id, nombre:razon_social), sucursal:sucursales(id, nombre), oc:ordenes_compra(numero, total)')
+        .select('id, numero, estado, creado_en, oc_id, proveedor_id, sucursal_id, confirmado_por, pago_forma, pago_monto, pago_medio, pago_nota, archivo_url, pago_caja:caja_movimientos!remitos_pago_caja_movimiento_id_fkey(sesion:sesiones_caja(caja:cajas(nombre))), proveedor:proveedores(id, nombre:razon_social), sucursal:sucursales(id, nombre), oc:ordenes_compra(numero, total)')
         .in('estado', ['pendiente_conciliar', 'sin_factura']).order('creado_en', { ascending: false }).order('id').range(d, h)),
       this.facturasSinMercaderia(),
       this.nombres(),
@@ -396,7 +397,8 @@ export class RecepcionService {
     // 3. Remitos que ya sumaron al stock sin pasar por una recepción
     // Uno que YA tiene su factura no la espera, aunque haya quedado sin cruzar (la orden 290, vista
     // el 1/12/2026 con los datos reales): pedirla otra vez llevaría a sumar dos veces.
-    const resueltos = new Set([...cerradas.map((r) => r.remito_id), ...comprobantes.map((c) => c.remitoId)].filter(Boolean));
+    // (una recepción cerrada con un remito SIN factura —Sumar mercadería por remito— no lo resuelve: sigue en «Sin factura»)
+    const resueltos = new Set([...cerradas.filter((r) => r.factura_id).map((r) => r.remito_id), ...comprobantes.map((c) => c.remitoId)].filter(Boolean));
     for (const r of remitos.filter((x) => !resueltos.has(x.id))) {
       const lineas = remitosDeCerradas.get(r.oc_id) ?? [];
       const sinPrecio = lineas.length > 0 && lineas.every((l) => !(Number(l.precio) > 0));
@@ -411,6 +413,9 @@ export class RecepcionService {
         remito: {
           id: r.id, numero: r.numero ?? null, orden: r.oc?.numero ?? null, total: Number(r.oc?.total ?? 0), quien: nombres.get(r.confirmado_por) ?? null,
           sinPrecio, marcadoSinFactura: r.estado === 'sin_factura', nuncaFactura,
+          // cargado con «Sumar mercadería por remito» (3/12/2026): ya dice cómo se pagó
+          porRemito: !!r.pago_forma, tieneFoto: !!r.archivo_url,
+          pago: r.pago_forma ? { forma: r.pago_forma, monto: Number(r.pago_monto) || 0, texto: textoDelPago({ forma: r.pago_forma, medio: r.pago_medio, nota: r.pago_nota, caja: r.pago_caja?.sesion?.caja?.nombre ?? null }) } : null,
           items: lineas.map((l) => ({ sku: l.sku ?? null, nombre: l.nombre ?? 'Producto', cantidad: l.cantidad })),
         },
         recepciones: [], comprobante: null, cruce: null, propuestas: [],
@@ -651,6 +656,8 @@ export class RecepcionService {
       creadoEn: r.creado_en as string, quien: nombres.get(r.creado_por) ?? null,
       modificadoEn: r.modificado_en ?? null, modifico: r.modificado_por ? nombres.get(r.modificado_por) ?? null : null,
       cerradaCon: r.numero_factura ?? null, cerradaEn: r.confirmado_en ?? null, motivo: r.motivo_rechazo ?? null,
+      // pasó a bodega con «Sumar mercadería por remito», sin factura (3/12/2026)
+      cerradaPorRemito: r.estado === 'ingresado' && !r.factura_id && !!r.remito_id,
       proveedor: r.proveedor ?? null, sucursal: r.sucursal ?? null,
       sePuedeCorregir: r.estado === 'espera_factura',
       items,

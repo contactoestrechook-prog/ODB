@@ -57,7 +57,7 @@ ${d.efectivo.ingresos ? `<tr><td>+ Ingresos de caja</td><td class="n">${pesos(d.
 ${d.efectivo.egresos ? `<tr><td>− Retiros de caja</td><td class="n">${pesos(d.efectivo.egresos)}</td></tr>` : ''}
 <tr class="tot"><td>${d.sesion.cerrada ? 'Tenía que haber' : 'Tiene que haber en el cajón'}</td><td class="n">${pesos(d.efectivo.esperado)}</td></tr>
 ${filaDif}</table>
-${d.movimientos.length ? `<table><tr><th>Movimientos de caja</th><th></th><th class="n"></th></tr>${d.movimientos.map((m) => `<tr><td class="small">${fechaHora(m.creadoEn)}</td><td>${esc(m.motivo)}${m.usuario ? ' · ' + esc(m.usuario) : ''}</td><td class="n">${m.tipo === 'egreso' ? '−' : '+'}${pesos(m.monto)}</td></tr>`).join('')}</table>` : ''}
+${d.movimientos.length ? `<table><tr><th>Movimientos de caja</th><th></th><th class="n"></th></tr>${d.movimientos.map((m) => `<tr><td class="small">${fechaHora(m.creadoEn)}</td><td>${esc(m.motivo).replace(/\n/g, '<br>')}${m.usuario ? '<br><span class="small">' + esc(m.usuario) + '</span>' : ''}</td><td class="n">${m.tipo === 'egreso' ? '−' : '+'}${pesos(m.monto)}</td></tr>`).join('')}</table>` : ''}
 <p class="small">Impreso ${new Date().toLocaleString('es-AR')}</p>
 <script>window.onload = function(){ window.print(); }</script>
 </body></html>`;

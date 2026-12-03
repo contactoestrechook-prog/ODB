@@ -511,7 +511,7 @@ const ESCRITAS: Seccion[] = [
       {
         tipo: 'ojo',
         puntos: [
-          'Lo que recibís queda en prebodega y no cambia el stock. Pasa a bodega y suma una sola vez, cuando administración registra la factura. Un remito solo no pasa lo recibido a bodega.',
+          'Lo que recibís queda en prebodega y no cambia el stock. Pasa a bodega y suma una sola vez, cuando administración registra la factura. Un remito solo no pasa lo recibido a bodega, salvo que administración lo cargue con «Sumar mercadería por remito».',
           'Si llega un producto que no está en el sistema, contalo igual. Administración recibe el aviso cuando carga esa factura.',
           'Lo que se lleva por kilo se carga en kilos: si preguntan «¿Cuántos kilos llegaron?», pesalo. Dos hormas no son dos kilos.',
           'Mientras está en prebodega, en «Lo que ya se recibió» podés tocar «Seguir cargando o corregir» o «Deshacer». Una deshecha se recupera con «Volver a ponerla».',
@@ -844,6 +844,48 @@ const ESCRITAS: Seccion[] = [
           'Sale de cuentas a pagar, de la deuda con el proveedor y del libro IVA.',
           'Si la factura tiene un pago cargado, primero hay que anular el pago. Si está en una orden de pago, primero hay que sacarla de la orden. La que se tildó como pagada al cargarla no tiene un pago cargado (en "Pagos registrados" dice "Pago anotado en la factura"): se anula directo.',
           'Si la mercadería entró con el remito de la pistola, el stock no se toca (lo contó el depósito) y el remito vuelve a esperar la factura correcta.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'compras-por-remito',
+    titulo: 'Sumar mercadería por remito (sin factura) y decir cómo se pagó',
+    area: 'Compras',
+    roles: ['administrativo', 'comprador', 'gerente', 'dueno'],
+    pantallas: ['/compras'],
+    bajada: 'Llegó mercadería con su remito y sin factura: suma al stock en el momento y queda anotado cómo se pagó.',
+    bloques: [
+      {
+        tipo: 'pasos',
+        pasos: [
+          'En Compras tocá «Sumar mercadería por remito».',
+          'Elegí el proveedor. Si no hay, elegí «Sin proveedor»: queda en «Proveedores varios».',
+          'Elegí la sucursal donde entra. El número del remito y la foto son opcionales: la foto se guarda con el remito y la IA no la lee.',
+          'Buscá cada producto y escribí la cantidad y el costo de cada uno, como dice el remito. Con proveedor, también la remarcación, como en una factura.',
+          'Abajo, en «¿Cómo se pagó?», elegí una de las cuatro formas. El monto arranca en el total de los renglones; si pagaron otra cosa, cambialo y se ve la diferencia.',
+          'Tocá «Sumar al stock». La pantalla dice cuánto sumó y cómo quedó el pago.',
+        ],
+      },
+      {
+        tipo: 'campos',
+        titulo: 'Las cuatro formas de pago',
+        filas: [
+          ['Todavía no', 'Queda a pagar. Aparece en Compras › Órdenes de pago, en «Remitos sin factura que quedaron a pagar», con su botón «Pagar». También suma en «Deuda proveedores».'],
+          ['Efectivo de una caja abierta', 'Elegís la caja (dice cuánto efectivo hay): sale como retiro de esa caja, con el remito, el proveedor y los productos, y entra en su arqueo. Si no alcanza el efectivo, no deja: la caja nunca queda en negativo. La Caja Administración la usan solo quienes tienen su llave. Otra caja la usa quien la abrió, un gerente o un dueño.'],
+          ['Lo pagó el dueño', 'Se anota la salida en la caja del dueño. Solo para quien lleva esa caja.'],
+          ['Transferencia u otro medio', 'Transferencia, Mercado Pago, cheque u otro (con qué, escrito). Queda anotado y no toca ninguna caja.'],
+        ],
+      },
+      {
+        tipo: 'ojo',
+        puntos: [
+          'Es la excepción a la regla de la factura: con «Sumar mercadería por remito» la mercadería pasa a bodega en el momento, sin esperar la factura.',
+          'Stock y pago van juntos: si el pago no se puede anotar (la caja se cerró, falta la llave), no suma nada. Se corrige y se vuelve a tocar «Sumar al stock».',
+          'Queda como «por remito, sin factura» y se ve en Facturas de compra › Conciliaciones › «Sin factura». Si un día llega la factura, al cargarla se cruza con este remito y no vuelve a sumar. Si el remito ya estaba pagado, ese pago queda en la factura.',
+          'Si en la puerta ya se recibió esa entrega del mismo proveedor, aparece arriba de los productos: tildala y se cierra con este remito. «Pasar estos productos a los renglones» copia lo que se contó.',
+          'Si el mismo número de remito de ese proveedor ya se cargó, avisa antes de sumar. Si es otro remito con el mismo número, tocá «Es otro remito: cargarlo igual».',
+          '«Sin proveedor» es una compra suelta: no cambia el costo ni el precio de venta del catálogo.',
         ],
       },
     ],
@@ -1278,6 +1320,7 @@ const ESCRITAS: Seccion[] = [
           'Factura y conciliación, juntas: al cargar la factura, administración ve lo que se recibió de ese proveedor. Si es el mismo número o la misma foto, ya viene unida; si no, elige la entrega (o varias). Compara cada producto y con «Que entre lo que llegó» entra lo que llegó de verdad. Si llegó un producto que no está en el sistema, avisa antes de registrar y hay que decir cuál es (si se contó en unidades y se lleva por kilo, pide los kilos). Al registrar, la entrega pasa a bodega, suma al stock y queda conciliada.',
           'En Facturas de compra › Conciliaciones se ve lo que falta: para revisar, en espera, conciliadas y compras sin factura. Se puede buscar, agrupar, elegir varias, juntar entregas en una factura, copiar el reclamo, esperar la nota de crédito y deshacer un cruce.',
           'Orden de pago: junta las facturas que se van a pagar. La firma el dueño y recién ahí se paga.',
+          'Sin factura: con «Sumar mercadería por remito» la mercadería suma con su remito y se dice cómo se pagó (ver esa sección).',
         ],
       },
       {

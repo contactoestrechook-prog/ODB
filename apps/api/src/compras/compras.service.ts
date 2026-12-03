@@ -3,12 +3,14 @@ import { diferenciasConLoRegistrado, diferenciasDeEncabezado } from './corregir-
 import { rolesDe } from '../auth/roles';
 import { NO_PAGA_NI_ANULA, pagaYAnulaFacturas } from './pagar-anular-facturas';
 import { controlarCuenta } from './cuenta-servidor';
-import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE } from '../supabase.provider';
 import { RecepcionService } from '../recepcion/recepcion.service';
 import { cuantos } from '../comun/texto-claro';
 import { FORMAS_PAGO, pagoAnotadoEnLaCarga } from './forma-pago';
+import { PERMISO_CAJA_DUENO } from '../caja-dueno/caja-dueno';
+import { motivosDelPago, puedeSacarDeLaCaja, revisarPago, textoDelPago, type PagoPedido } from './remito-pago';
 
 // cómo se llama cada dato de la factura para una persona (igual que ETIQ en FacturasCompraWorkspace)
 const NOMBRE_DEL_CAMPO: Record<string, string> = {
@@ -128,6 +130,20 @@ export type EntradaDirectaDto = {
   cuenta?: unknown;
 };
 
+// SUMAR MERCADERÍA POR REMITO (3/12/2026): sin proveedor va a «Proveedores varios»; el pago es obligatorio.
+export type SumarPorRemitoDto = {
+  proveedorId?: string | null;
+  sucursalId: string;
+  numeroRemito?: string | null;
+  items: { sku: string; cantidad: number; costo: number; vencimiento?: string; margenPct?: number; fijarMargen?: boolean }[];
+  margenPct?: number;
+  // lo que se recibió en la puerta y se cierra con este remito
+  recepcionIds?: string[];
+  pago: PagoPedido;
+  // la persona dijo que es otro remito con el mismo número
+  permitirDuplicado?: boolean;
+};
+
 // LO DEVUELTO SE PAGA RECIÉN CON LA NOTA DE CRÉDITO (Leandro, 4/11/2026): «la
 // factura sigue su curso en administración y esperamos la nota de crédito para
 // firmar y procesar el pago». La factura nace con espera_nc; la base no deja
@@ -138,6 +154,18 @@ export function esperaDeNotaCredito(devueltos?: { descripcion: string; importe?:
   if (!lista.length) return {};
   const detalle = lista.map((d) => String(d.descripcion).trim() + (Number(d.importe) > 0 ? ` ($${Math.round(Number(d.importe)).toLocaleString('es-AR')})` : '')).join(' · ');
   return { espera_nc: true, espera_nc_motivo: `Devuelto en la entrega: ${detalle}`.slice(0, 500) };
+}
+
+/** Lo que está mal en un renglón de una entrada, nombrándolo; null si está bien. */
+export function renglonMalo(i: { sku?: string | null; cantidad: unknown; costo?: unknown; descripcionLeida?: string; valorizaOc?: string }, n: number): string | null {
+  const cual = i.descripcionLeida?.trim() || i.sku || `renglón ${n + 1}`;
+  const cantidad = Number(i.cantidad);
+  const costo = Number(i.costo);
+  if (!Number.isFinite(cantidad) || cantidad <= 0) return `${cual}: la cantidad tiene que ser un número mayor a cero`;
+  if (i.costo != null && (!Number.isFinite(costo) || costo < 0)) return `${cual}: el costo no es un número válido`;
+  if (!i.sku) return `${cual}: falta elegir a qué producto corresponde`;
+  if (i.valorizaOc && !(costo >= PRECIO_SIMBOLICO)) return `${cual}: para ponerle precio a lo que entró sin precio hace falta el costo real`;
+  return null;
 }
 
 @Injectable()
@@ -490,16 +518,7 @@ export class ComprasService {
     // el panel mostraba un error de Postgres que no le dice nada a nadie. La
     // guardia de la RPC tampoco lo agarra: comparar NULL contra cero no da ni
     // verdadero ni falso, así que pasaba de largo.
-    const malos: string[] = [];
-    dto.items.forEach((i, n) => {
-      const cual = i.descripcionLeida?.trim() || i.sku || `renglón ${n + 1}`;
-      const cantidad = Number(i.cantidad);
-      const costo = Number(i.costo);
-      if (!Number.isFinite(cantidad) || cantidad <= 0) malos.push(`${cual}: la cantidad tiene que ser un número mayor a cero`);
-      else if (i.costo != null && (!Number.isFinite(costo) || costo < 0)) malos.push(`${cual}: el costo no es un número válido`);
-      else if (!i.sku) malos.push(`${cual}: falta elegir a qué producto corresponde`);
-      else if (i.valorizaOc && !(costo >= PRECIO_SIMBOLICO)) malos.push(`${cual}: para ponerle precio a lo que entró sin precio hace falta el costo real`);
-    });
+    const malos: string[] = dto.items.map(renglonMalo).filter((m): m is string => !!m);
     // PRECIO SIMBÓLICO (3/11/2026): lo que viene a $0,10 entra al stock como
     // lo que entra a $0 —sin costo, esperando precio— y no remarca nada. Antes
     // dejaba el producto con costo $0,13 y el precio de venta salía de ahí.
@@ -547,23 +566,9 @@ export class ComprasService {
     }
 
     // regla de oro con el margen del rubro de cada producto (o el % indicado)
-    const skus = dto.items.map((i) => i.sku);
-    const { data: prods } = await this.db
-      .from('productos')
-      .select('sku, categoria:categorias(margen_sugerido)')
-      .in('sku', skus);
-    const margenPor = new Map<string, number | null>(
-      ((prods ?? []) as any[]).map((p) => [p.sku, p.categoria?.margen_sugerido ?? null]),
-    );
-    // Remarcación por renglón (lo que el usuario editó en la pantalla), con
-    // fallback al override general → margen del rubro → default.
     // una compra eventual no toca costo ni precio de venta: sin esta lista la base no remarca
-    const itemsPrecio = eventual ? [] : dto.items
-      .filter((i) => Number(i.costo) > 0)
-      .map((i) => {
-        const margen = margenAplicable(i.margenPct ?? dto.margenPct, margenPor.get(i.sku) ?? null);
-        return { sku: i.sku, costo: Number(i.costo), precio: precioDesdeCosto(Number(i.costo), margen) };
-      });
+    const itemsPrecio = await this.itemsPrecioDeEntrada(dto.items, dto.margenPct);
+    if (eventual) itemsPrecio.length = 0;
 
     const args = {
       p_proveedor: dto.proveedorId,
@@ -703,6 +708,249 @@ export class ComprasService {
       });
     }
     return resultado;
+  }
+
+  // Regla de oro: el costo de cada renglón y el precio de venta que sale de él. Remarcación por
+  // renglón (lo que el usuario editó en la pantalla), con fallback al override general → margen
+  // del rubro → default.
+  private async itemsPrecioDeEntrada(items: { sku: string; costo?: unknown; margenPct?: number }[], margenPct?: number) {
+    const skus = items.map((i) => i.sku);
+    const { data: prods } = await this.db
+      .from('productos')
+      .select('sku, categoria:categorias(margen_sugerido)')
+      .in('sku', skus);
+    const margenPor = new Map<string, number | null>(
+      ((prods ?? []) as any[]).map((p) => [p.sku, p.categoria?.margen_sugerido ?? null]),
+    );
+    return items
+      .filter((i) => Number(i.costo) > 0)
+      .map((i) => {
+        const margen = margenAplicable(i.margenPct ?? margenPct, margenPor.get(i.sku) ?? null);
+        return { sku: i.sku, costo: Number(i.costo), precio: precioDesdeCosto(Number(i.costo), margen) };
+      });
+  }
+
+  // ---------- SUMAR MERCADERÍA POR REMITO (Leandro, 3/12/2026) ----------
+  // «sumar mercaderia por remito que se llame»: el stock suma con el remito, en el momento (la
+  // excepción aprobada a la regla del 1/12), queda «por remito, sin factura» y se dice cómo se
+  // pagó. Stock, pago y lo recibido en la puerta van en UNA transacción (sumar_por_remito): o
+  // entra todo o no entra nada. Si un día llega la factura, se cruza con el remito y no suma de nuevo.
+
+  /** «Sin proveedor» = «Proveedores varios (sin clasificar)» (rubro 'varios'). */
+  private async proveedorVarios(): Promise<{ id: string; nombre: string } | null> {
+    const { data } = await this.db.from('proveedores').select('id, razon_social').eq('rubro', 'varios').eq('activo', true).order('razon_social').limit(1);
+    const p = ((data ?? []) as any[])[0];
+    return p ? { id: String(p.id), nombre: String(p.razon_social) } : null;
+  }
+
+  private async personaDe(usuarioId: string) {
+    const { data } = await this.db.from('usuarios').select('id, rol, roles, permisos, activo').eq('id', usuarioId).maybeSingle();
+    const u = data as any;
+    if (!u || u.activo === false) return null;
+    const roles = [...new Set([u.rol, ...(Array.isArray(u.roles) ? u.roles : [])].filter(Boolean).map(String))];
+    return { id: String(u.id), roles, permisos: Array.isArray(u.permisos) ? u.permisos.map(String) : [] as string[] };
+  }
+
+  /** Lo que ofrece «¿Cómo se pagó?» a esta persona: sus cajas abiertas y si lleva la caja del dueño. */
+  async opcionesPagoRemito(usuarioId?: string) {
+    const persona = usuarioId ? await this.personaDe(usuarioId) : null;
+    if (!persona) throw new ForbiddenException('No sé quién sos: volvé a entrar al sistema');
+    const [{ data: sesiones, error }, varios] = await Promise.all([
+      this.db.from('sesiones_caja')
+        .select('id, usuario_id, abierta_en, caja:cajas(nombre, permiso, sucursal:sucursales(id, nombre)), usuario:usuarios!sesiones_caja_usuario_id_fkey(nombre)')
+        .is('cerrada_en', null).order('abierta_en', { ascending: false }),
+      this.proveedorVarios(),
+    ]);
+    if (error) throw new BadRequestException(this.traducirError(error.message));
+    const suyas = ((sesiones ?? []) as any[])
+      .filter((s) => puedeSacarDeLaCaja({ usuarioId: s.usuario_id ?? null, permiso: s.caja?.permiso ?? null }, persona));
+    // cuánto efectivo hay en cada una (lo mismo que espera el arqueo): la caja nunca queda en
+    // negativo (3/12/2026), y si no alcanza la base lo frena igual
+    const cajas = await Promise.all(suyas.map(async (s) => {
+      const { data: hay, error: errHay } = await this.db.rpc('efectivo_en_caja', { p_sesion: s.id });
+      return {
+        sesionId: String(s.id), caja: s.caja?.nombre ?? 'Caja', sucursal: s.caja?.sucursal?.nombre ?? null, sucursalId: s.caja?.sucursal?.id ?? null,
+        abrio: s.usuario?.nombre ?? null, abiertaEn: s.abierta_en, propia: s.usuario_id === persona.id,
+        hay: errHay || hay == null ? null : Math.round(Number(hay) * 100) / 100,
+      };
+    }));
+    return { cajas, cajaDueno: persona.permisos.includes(PERMISO_CAJA_DUENO), sinProveedor: varios };
+  }
+
+  async sumarPorRemito(dto: SumarPorRemitoDto, usuarioId?: string, subirFoto?: () => Promise<string | null>) {
+    if (!usuarioId) throw new ForbiddenException('No sé quién sos: volvé a entrar al sistema');
+    if (!dto?.sucursalId) throw new BadRequestException('Elegí la sucursal');
+    if (!Array.isArray(dto.items) || !dto.items.length) throw new BadRequestException('Agregá al menos un producto');
+    const malos = dto.items.map((i, n) => (i?.costo == null || String(i.costo).trim() === '' ? `${i?.sku || `renglón ${n + 1}`}: falta el costo` : renglonMalo(i, n))).filter((m): m is string => !!m);
+    if (malos.length) {
+      throw new BadRequestException(malos.length === 1 ? `No pude sumar la mercadería — ${malos[0]}.` : `No pude sumar la mercadería. Revisá estos renglones: ${malos.join(' · ')}.`);
+    }
+    const pago = revisarPago(dto.pago);
+    if (typeof pago === 'string') throw new BadRequestException(pago);
+
+    // el proveedor: el elegido, o «Sin proveedor» (Proveedores varios)
+    let proveedor: { id: string; nombre: string; varios: boolean };
+    if (dto.proveedorId) {
+      const { data } = await this.db.from('proveedores').select('id, razon_social, rubro, activo').eq('id', dto.proveedorId).maybeSingle();
+      if (!data || (data as any).activo === false) throw new BadRequestException('Ese proveedor no existe o está dado de baja');
+      proveedor = { id: String((data as any).id), nombre: String((data as any).razon_social), varios: (data as any).rubro === 'varios' };
+    } else {
+      const v = await this.proveedorVarios();
+      if (!v) throw new BadRequestException('Falta el proveedor «Proveedores varios (sin clasificar)»: elegí un proveedor');
+      proveedor = { ...v, varios: true };
+    }
+
+    // EL MISMO REMITO NO ENTRA DOS VECES: sumaría el stock y pagaría otra vez. Se frena antes.
+    const numero = String(dto.numeroRemito ?? '').trim() || null;
+    if (numero && !dto.permitirDuplicado) {
+      const { data: previos } = await this.db.from('remitos')
+        .select('id, numero, creado_en, estado, quien:usuarios!remitos_confirmado_por_fkey(nombre)')
+        .eq('proveedor_id', proveedor.id).neq('estado', 'anulado').order('creado_en', { ascending: false }).limit(2000);
+      const previo = ((previos ?? []) as any[]).find((r) => mismoNumero(r.numero, numero));
+      if (previo) {
+        const cuando = new Date(previo.creado_en).toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric', timeZone: 'America/Argentina/Buenos_Aires' });
+        throw new ConflictException({
+          message: `El remito ${numero} de ${proveedor.varios ? 'este proveedor' : proveedor.nombre} ya se cargó el ${cuando}${previo.quien?.nombre ? ` (${previo.quien.nombre})` : ''}: su mercadería ya sumó al stock. Si es otro remito con el mismo número, cargalo igual.`,
+          repetido: true,
+        });
+      }
+    }
+
+    const renglones = fusionarRenglonesPorSku(
+      dto.items.map((i) => ({ ...i, sku: String(i.sku), cantidad: Number(i.cantidad), costo: esPrecioSimbolico(Number(i.costo)) ? 0 : Number(i.costo) || 0 })),
+    );
+    const [items, { data: prods }] = await Promise.all([
+      Promise.all(renglones.map(async (i) => ({
+        producto_id: await this.productoIdPorSku(i.sku),
+        cantidad: Number(i.cantidad),
+        costo_unitario: Number(i.costo) || 0,
+        lote: null,
+        vencimiento: (i as any).vencimiento || null,
+      }))),
+      this.db.from('productos').select('sku, nombre').in('sku', renglones.map((r) => r.sku)),
+    ]);
+    // Sin proveedor no cambia el costo ni el precio de venta del catálogo (como la compra
+    // eventual): es una compra suelta, y «Proveedores varios» no pasa a ser el de esos productos.
+    const itemsPrecio = proveedor.varios ? [] : await this.itemsPrecioDeEntrada(renglones, dto.margenPct);
+    const nombreDe = new Map(((prods ?? []) as any[]).map((p) => [String(p.sku), String(p.nombre)]));
+    const motivos = motivosDelPago({
+      numero, proveedor: proveedor.varios ? null : proveedor.nombre,
+      renglones: renglones.map((r) => ({ nombre: nombreDe.get(r.sku) ?? r.sku, cantidad: Number(r.cantidad) })),
+    });
+
+    // la foto, recién cuando todo lo demás está bien (si no, quedaría suelta en el bucket)
+    const archivoUrl = subirFoto ? await subirFoto() : null;
+
+    const { data, error } = await this.db.rpc('sumar_por_remito', {
+      p_datos: {
+        usuario_id: usuarioId, proveedor_id: proveedor.id, sucursal_id: dto.sucursalId, numero_remito: numero, archivo_url: archivoUrl,
+        items, items_precio: itemsPrecio.length ? itemsPrecio : null,
+        pago: { forma: pago.forma, monto: pago.monto, medio: pago.medio, nota: pago.nota, sesion_id: pago.sesionId, motivo_caja: motivos.caja, motivo_dueno: motivos.dueno },
+        recepciones: proveedor.varios ? [] : [...new Set((dto.recepcionIds ?? []).map(String))],
+      },
+    });
+    if (error) throw new BadRequestException(this.errorDelRemito(error.message));
+    invalidarAbastecimiento(); // entró mercadería
+    const r = data as any;
+    // con proveedor de verdad, la próxima vez trae el vínculo y la remarcación
+    if (!proveedor.varios) await this.aprenderVinculos(proveedor.id, renglones.map((x) => ({ ...x, costo: Number(x.costo) })));
+    return {
+      ok: true, remitoId: r.remito_id, ocId: r.oc_id, total: Number(r.total) || 0, repreciados: Number(r.repreciados) || 0,
+      proveedor: proveedor.varios ? null : proveedor.nombre, recepcionesCerradas: Number(r.recepciones_cerradas) || 0,
+      pago: { forma: r.pago?.forma, monto: Number(r.pago?.monto) || pago.monto, texto: textoDelPago({ forma: r.pago?.forma, medio: r.pago?.medio, caja: r.pago?.caja, nota: pago.nota }) },
+    };
+  }
+
+  // los errores de la base que no están en castellano
+  private errorDelRemito(mensaje: string): string {
+    if (/Renglon invalido/i.test(mensaje)) return 'Hay un renglón con la cantidad o el costo mal: revisalo';
+    if (/lock timeout|canceling statement due to lock/i.test(mensaje)) return 'La base está ocupada: probá de nuevo en un momento. No se sumó nada.';
+    return this.traducirError(mensaje);
+  }
+
+  /** Lo que quedó a pagar con un remito y todavía no tiene factura (Compras › Órdenes de pago). */
+  async remitosAPagar() {
+    const { data, error } = await this.db.from('remitos')
+      .select('id, numero, creado_en, pago_monto, archivo_url, oc_id, proveedor:proveedores(id, razon_social, rubro), sucursal:sucursales(nombre), quien:usuarios!remitos_confirmado_por_fkey(nombre)')
+      .eq('pago_forma', 'a_pagar').is('factura_id', null).neq('estado', 'anulado')
+      .order('creado_en', { ascending: true }).limit(500);
+    if (error) throw new BadRequestException(this.traducirError(error.message));
+    const filas = (data ?? []) as any[];
+    const ocs = filas.map((r) => r.oc_id).filter(Boolean);
+    const porOc = new Map<string, number>();
+    if (ocs.length) {
+      const items = await enLotes<any>(ocs, (lote) => this.db.from('ordenes_compra_items').select('oc_id').in('oc_id', lote));
+      for (const it of items) porOc.set(it.oc_id, (porOc.get(it.oc_id) ?? 0) + 1);
+    }
+    return filas.map((r) => ({
+      id: r.id, numero: r.numero ?? null, fecha: r.creado_en, monto: Number(r.pago_monto) || 0, tieneFoto: !!r.archivo_url,
+      proveedor: r.proveedor?.rubro === 'varios' ? null : r.proveedor?.razon_social ?? null, sucursal: r.sucursal?.nombre ?? null,
+      quien: r.quien?.nombre ?? null, productos: porOc.get(r.oc_id) ?? 0,
+    }));
+  }
+
+  /** Pagar después un remito que quedó a pagar. */
+  async pagarRemito(remitoId: string, dto: PagoPedido, usuarioId?: string) {
+    if (!usuarioId) throw new ForbiddenException('No sé quién sos: volvé a entrar al sistema');
+    const pago = revisarPago(dto, { aPagar: false });
+    if (typeof pago === 'string') throw new BadRequestException(pago);
+    const { data: rem } = await this.db.from('remitos')
+      .select('id, numero, oc_id, proveedor:proveedores(razon_social, rubro)').eq('id', remitoId).maybeSingle();
+    if (!rem) throw new BadRequestException('Ese remito no existe');
+    const { data: oi } = (rem as any).oc_id
+      ? await this.db.from('ordenes_compra_items').select('cantidad_recibida, producto:productos(nombre)').eq('oc_id', (rem as any).oc_id)
+      : { data: [] as any[] };
+    const motivos = motivosDelPago({
+      numero: (rem as any).numero ?? null,
+      proveedor: (rem as any).proveedor?.rubro === 'varios' ? null : (rem as any).proveedor?.razon_social ?? null,
+      renglones: ((oi ?? []) as any[]).map((x) => ({ nombre: x.producto?.nombre ?? 'Producto', cantidad: Number(x.cantidad_recibida) || 0 })),
+    });
+    const { data, error } = await this.db.rpc('pagar_remito', {
+      p_remito: remitoId,
+      p_pago: { forma: pago.forma, monto: pago.monto, medio: pago.medio, nota: pago.nota, sesion_id: pago.sesionId, motivo_caja: motivos.caja, motivo_dueno: motivos.dueno },
+      p_usuario: usuarioId,
+    });
+    if (error) throw new BadRequestException(this.errorDelRemito(error.message));
+    const r = data as any;
+    return { ok: true, pago: { forma: r?.forma, monto: Number(r?.monto) || pago.monto, texto: textoDelPago({ forma: r?.forma, medio: r?.medio, caja: r?.caja, nota: pago.nota }) } };
+  }
+
+  /** La foto del remito: un enlace firmado que vence en una hora (el bucket es privado). */
+  async fotoRemito(remitoId: string) {
+    const { data } = await this.db.from('remitos').select('archivo_url').eq('id', remitoId).maybeSingle();
+    const ruta = (data as any)?.archivo_url;
+    if (!ruta) throw new BadRequestException('Ese remito no tiene foto');
+    const { data: firma } = await this.db.storage.from('comprobantes').createSignedUrl(ruta, 3600);
+    if (!firma?.signedUrl) throw new BadRequestException('No se pudo abrir la foto: probá de nuevo');
+    return { url: firma.signedUrl };
+  }
+
+  /**
+   * LLEGÓ LA FACTURA DE UN REMITO QUE YA SE PAGÓ (3/12/2026): lo pagado con el remito queda como
+   * pago de la factura, así nadie la paga otra vez. Hasta el saldo; nunca frena la conciliación.
+   */
+  private async pagoDelRemitoALaFactura(facturaId: string, remitos: { numero?: string | null; pago_forma?: string | null; pago_monto?: unknown; pago_medio?: string | null }[], usuarioId?: string) {
+    const pagados = remitos.filter((r) => ['caja', 'caja_dueno', 'otro'].includes(String(r.pago_forma)) && Number(r.pago_monto) > 0);
+    if (!pagados.length) return null;
+    try {
+      const { data: f } = await this.db.from('facturas_proveedor').select('monto, monto_pagado, estado').eq('id', facturaId).maybeSingle();
+      if (!f || ['pagada', 'en_pago', 'anulada'].includes((f as any).estado)) return null;
+      const saldo = Math.round((Number((f as any).monto) - Number((f as any).monto_pagado || 0)) * 100) / 100;
+      const pagado = Math.round(pagados.reduce((s, r) => s + Number(r.pago_monto), 0) * 100) / 100;
+      const monto = Math.min(saldo, pagado);
+      if (!(monto > 0)) return null;
+      const medios = [...new Set(pagados.map((r) => r.pago_medio || 'efectivo'))];
+      const numeros = pagados.map((r) => r.numero).filter(Boolean);
+      const { error } = await this.db.rpc('registrar_pago_factura', {
+        p_factura: facturaId, p_monto: monto, p_medio: medios.length === 1 ? medios[0] : 'varios',
+        p_nota: `Pagado al recibir la mercadería${numeros.length ? ` con el remito ${numeros.join(', ')}` : ' con el remito'}`, p_usuario: usuarioId ?? null, p_fecha: null,
+      });
+      if (error) throw new Error(error.message);
+      return { monto };
+    } catch (e: any) {
+      this.log.error(`la factura ${facturaId} quedó cruzada, pero no pude pasarle el pago del remito: ${e?.message ?? e}`);
+      return { error: 'La factura quedó cruzada con su remito. El pago que se hizo con el remito no se le pudo anotar: registralo a mano en la factura.' };
+    }
   }
 
   /**
@@ -882,10 +1130,12 @@ export class ComprasService {
     const inicioMes = new Date();
     inicioMes.setDate(1);
     inicioMes.setHours(0, 0, 0, 0);
-    const [ocs, sug, facturas] = await Promise.all([
+    const [ocs, sug, facturas, remitosAPagar] = await Promise.all([
       this.db.from('ordenes_compra').select('estado, total, creado_en'),
       this.db.from('sugerencias_compra').select('sku'),
       this.db.from('facturas_proveedor').select('monto, estado'),
+      // lo que quedó a pagar con un remito, sin factura (Sumar mercadería por remito, 3/12/2026)
+      this.db.from('remitos').select('pago_monto').eq('pago_forma', 'a_pagar').is('factura_id', null).neq('estado', 'anulado'),
     ]);
     const o = (ocs.data ?? []) as any[];
     const compradoMes = o
@@ -893,7 +1143,8 @@ export class ComprasService {
       .reduce((s, x) => s + Number(x.total), 0);
     const deuda = ((facturas.data ?? []) as any[])
       .filter((f) => f.estado !== 'pagada')
-      .reduce((s, f) => s + Number(f.monto), 0);
+      .reduce((s, f) => s + Number(f.monto), 0)
+      + ((remitosAPagar?.data ?? []) as any[]).reduce((s, r) => s + (Number(r.pago_monto) || 0), 0);
     return {
       compradoMes: Math.round(compradoMes),
       pendientesAprobacion: o.filter((x) => x.estado === 'pendiente_aprobacion').length,
@@ -2313,12 +2564,16 @@ export class ComprasService {
     const cruce = await this.cruceRemitosFactura(facturaId, remitoIds);
     const diferencias = cruce.coincide ? null : { filas: cruce.filas.filter((x) => x.diferencia !== 0), sinMatch: cruce.sinMatch };
     const estado = cruce.coincide ? 'conciliado' : 'con_diferencias';
-    const { error } = await this.db
+    const { data: cruzados, error } = await this.db
       .from('remitos')
       .update({ factura_id: facturaId, estado, conciliado_en: new Date().toISOString(), conciliado_por: usuarioId ?? null, diferencias })
       .in('id', remitoIds)
-      .in('estado', ['pendiente_conciliar', 'sin_factura']);
+      .in('estado', ['pendiente_conciliar', 'sin_factura'])
+      .select('id, numero, pago_forma, pago_monto, pago_medio');
     if (error) throw new BadRequestException(error.message);
+    // lo que ya se pagó con el remito (Sumar mercadería por remito) pasa a la factura: no se paga dos veces.
+    // Lo que quedó a pagar sale solo de la lista: la deuda ahora es la factura.
+    const pagoDelRemito = await this.pagoDelRemitoALaFactura(facturaId, (cruzados ?? []) as any[], usuarioId);
     await this.db.from('auditoria').insert({
       usuario_id: usuarioId ?? null,
       accion: 'conciliar_remito_factura',
@@ -2326,7 +2581,7 @@ export class ComprasService {
       entidad_id: facturaId,
       datos_despues: { remitos: remitoIds, estado, diferencias: cruce.resumen },
     });
-    return { ok: true, estado, resumen: cruce.resumen };
+    return { ok: true, estado, resumen: cruce.resumen, ...(pagoDelRemito ? { pagoDelRemito } : {}) };
   }
 
   // Guarda los renglones de la factura (para el cruce y el detalle)
