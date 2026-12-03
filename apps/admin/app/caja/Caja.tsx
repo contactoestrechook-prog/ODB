@@ -321,6 +321,9 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
   const [movTipo, setMovTipo] = useState<'ingreso' | 'egreso'>('egreso');
   const [movMonto, setMovMonto] = useState('');
   const [movMotivo, setMovMotivo] = useState('');
+  // LA CAJA NUNCA QUEDA EN NEGATIVO (Leandro, 3/12/2026: «no tienen que poder hacer retiros si la
+  // caja esta en 0»): lo que hay en efectivo en el turno, para no retirar de más. null = no se sabe.
+  const [efectivoCaja, setEfectivoCaja] = useState<number | null>(null);
   const [devVentas, setDevVentas] = useState<any[]>([]);
   const [devVenta, setDevVenta] = useState<any | null>(null);
   const [devolver, setDevolver] = useState<Record<string, number>>({});
@@ -1128,6 +1131,16 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
     setProcesando(false);
   }
 
+  function abrirMovimiento() {
+    setModalExtra('movimiento'); setMovMonto(''); setMovMotivo(''); setEfectivoCaja(null);
+    if (!sesion) return;
+    fetch(`/api/caja?recurso=efectivo&sesionId=${encodeURIComponent(sesion.sesionId)}`, { cache: 'no-store' })
+      .then(async (r) => { const d = await r.json().catch(() => null); if (r.ok && typeof d?.efectivo === 'number') setEfectivoCaja(d.efectivo); })
+      .catch(() => null);
+  }
+  // un retiro no puede pasarse de lo que hay (la base igual lo frena)
+  const retiroSinEfectivo = movTipo === 'egreso' && efectivoCaja !== null && (efectivoCaja <= 0 || Number(movMonto) > efectivoCaja);
+
   async function registrarMovimiento() {
     if (!sesion) return;
     const monto = Number(movMonto);
@@ -1135,6 +1148,7 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
       setEstado({ tipo: 'error', texto: 'Completá monto y motivo del movimiento' });
       return;
     }
+    if (retiroSinEfectivo) return;
     setProcesando(true);
     try {
       const r = await fetch('/api/caja', {
@@ -1874,7 +1888,7 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
             ))}
           </select>
           {sesion && (
-            <button type="button" onClick={() => { setModalExtra('movimiento'); setMovMonto(''); setMovMotivo(''); }} className={unir(BOTON_CABECERA, 'bg-white/10 text-crema/80')} title="Ingreso / retiro de efectivo" aria-label="Movimiento de efectivo">
+            <button type="button" onClick={abrirMovimiento} className={unir(BOTON_CABECERA, 'bg-white/10 text-crema/80')} title="Ingreso / retiro de efectivo" aria-label="Movimiento de efectivo">
               <IconoCaja d={ICONO.efectivo} />
               <span className="hidden sm:inline">Mov.</span>
             </button>
@@ -2782,7 +2796,7 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
           ) : modalExtra === 'movimiento' ? (
             <>
               <Boton variante="secundario" onClick={() => setModalExtra(null)}>Cancelar</Boton>
-              <Boton onClick={registrarMovimiento} cargando={procesando}>{procesando ? 'Guardando…' : 'Registrar'}</Boton>
+              <Boton onClick={registrarMovimiento} cargando={procesando} disabled={retiroSinEfectivo}>{procesando ? 'Guardando…' : 'Registrar'}</Boton>
             </>
           ) : !devVenta ? (
             <Boton variante="secundario" onClick={() => setModalExtra(null)}>Cancelar</Boton>
@@ -2843,6 +2857,14 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
               placeholder={movTipo === 'ingreso' ? 'Motivo (ej: cambio de tesorería)' : 'Motivo (ej: retiro a tesorería)'}
               aria-label="Motivo"
             />
+            {/* lo que hay en efectivo: el retiro no puede dejar la caja en negativo (3/12/2026) */}
+            {movTipo === 'egreso' && efectivoCaja !== null && (
+              efectivoCaja <= 0
+                ? <Aviso tono="error" titulo="No hay efectivo en la caja">La caja está en {pesos(0)}: no se puede retirar.</Aviso>
+                : Number(movMonto) > efectivoCaja
+                  ? <Aviso tono="error" titulo="No alcanza el efectivo">En la caja hay {pesos(efectivoCaja)}: no se puede retirar más que eso.</Aviso>
+                  : <p className="text-sm text-tinta/70">En la caja hay <b className="importe font-semibold text-tinta">{pesos(efectivoCaja)}</b> en efectivo.</p>
+            )}
           </div>
         )}
 

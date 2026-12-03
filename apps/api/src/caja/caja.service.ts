@@ -27,6 +27,17 @@ export function puedeUsarCaja(caja: { permiso?: string | null } | null | undefin
 
 const pesos = (n: unknown) => `$${Math.round(Math.abs(Number(n) || 0)).toLocaleString('es-AR')}`;
 
+// LA CAJA NUNCA QUEDA EN NEGATIVO (Leandro, 3/12/2026: «en la caja no tienen que poder hacer
+// retiros si la caja esta en 0 o permitir que la caja quede en negativo»). Lo frena la base en
+// cada retiro (caja_movimiento_sin_negativo); esto es el mismo mensaje para lo que se mira antes.
+export function mensajeSinEfectivo(hay: number, sale: number, para: 'retirar' | 'devolver' = 'retirar'): string | null {
+  const h = Math.round((Number(hay) || 0) * 100) / 100;
+  const s = Math.round((Number(sale) || 0) * 100) / 100;
+  if (s <= h && h > 0) return null;
+  if (para === 'devolver') return `En la caja hay ${pesos(Math.max(h, 0))} en efectivo: no alcanza para devolver ${pesos(s)} en efectivo. Devolvelo por otro medio.`;
+  return h <= 0 ? `En la caja hay ${pesos(0)} en efectivo: no se puede retirar` : `En la caja hay ${pesos(h)} en efectivo: no se puede retirar ${pesos(s)}, la caja quedaría en negativo`;
+}
+
 // El aviso de un cierre con diferencia: "Caja 1 (Saint Thomas) cerró con un
 // faltante de $3.200". Suelto para poder probarlo sin base.
 export function textoDiferenciaCaja(d: {
@@ -222,6 +233,14 @@ export class CajaService {
       .single();
     if (error) throw new BadRequestException(this.traducirError(error.message));
     return { id: data.id };
+  }
+
+  /** Lo que hay en efectivo en el turno: lo mismo que espera el arqueo del cierre (efectivo_en_caja). */
+  async efectivoEnCaja(sesionId: string): Promise<number> {
+    if (!sesionId) throw new BadRequestException('Falta la sesión de caja');
+    const { data, error } = await this.db.rpc('efectivo_en_caja', { p_sesion: sesionId });
+    if (error) throw new BadRequestException(this.traducirError(error.message));
+    return Math.round((Number(data) || 0) * 100) / 100;
   }
 
   async movimientos(sesionId: string) {

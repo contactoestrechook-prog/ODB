@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, Se
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE } from '../supabase.provider';
 import { FacturacionService } from '../facturacion/facturacion.service';
-import { CajaService } from '../caja/caja.service';
+import { CajaService, mensajeSinEfectivo } from '../caja/caja.service';
 import { etiquetaMedio } from '../caja/cierre';
 import { MercadoPagoService } from '../mercadopago/mercadopago.service';
 import { enviarImagenWhatsapp, enviarTextoWhatsapp } from '../comun/whatsapp';
@@ -428,6 +428,26 @@ export class VentasService {
   // Devolución parcial desde caja: repone stock (RPC atómica con tope por lo ya
   // devuelto), emite la NC real si la venta tiene comprobante, y si el reintegro
   // es en efectivo registra el egreso en la sesión (para que cierre el arqueo).
+  /**
+   * Lo que va a devolver devolver_venta_parcial, con su misma cuenta: el precio del renglón por lo
+   * que se devuelve, sin pasarse de lo cobrado menos las notas de crédito que ya tiene.
+   */
+  private async montoADevolver(ventaId: string, items: { producto_id: string; cantidad: number }[]): Promise<number> {
+    const [{ data: renglones, error: e1 }, { data: venta, error: e2 }, { data: ncs, error: e3 }] = await Promise.all([
+      this.db.from('ventas_items').select('producto_id, precio_unitario').eq('venta_id', ventaId),
+      this.db.from('ventas').select('total').eq('id', ventaId).maybeSingle(),
+      this.db.from('comprobantes_arca').select('monto').eq('venta_id', ventaId).in('tipo', ['NCA', 'NCB']),
+    ]);
+    const error = e1 ?? e2 ?? e3;
+    if (error) throw new BadRequestException(this.traducirError(error.message));
+    const precio = new Map<string, number>();
+    for (const r of (renglones ?? []) as any[]) precio.set(String(r.producto_id), Math.max(precio.get(String(r.producto_id)) ?? 0, Number(r.precio_unitario) || 0));
+    const bruto = items.reduce((a, i) => a + Math.round(Number(i.cantidad) * (precio.get(String(i.producto_id)) ?? 0) * 100) / 100, 0);
+    const total = Number((venta as any)?.total) || 0;
+    const acreditado = ((ncs ?? []) as any[]).reduce((a, n) => a + (n.monto != null ? Number(n.monto) : total), 0);
+    return Math.min(Math.round(bruto * 100) / 100, Math.max(total - acreditado, 0));
+  }
+
   async devolver(ventaId: string, dto: DevolverDto) {
     const items = await Promise.all(
       (dto.items ?? []).map(async (i) => ({
@@ -447,6 +467,13 @@ export class VentasService {
 
     // Por Mercado Pago (1/12/2026): antes de mover stock se mira que se pueda
     if (dto.reintegro === 'mercadopago') await this.exigirDueno(autorizadoPor);
+    // En efectivo, solo lo que hay en la caja (3/12/2026, Leandro: «no permitir que la caja quede en
+    // negativo»). Se mira ANTES: después ya volvió el stock y salió la nota de crédito.
+    if (dto.reintegro === 'efectivo' && dto.sesionCajaId) {
+      const [hay, aDevolver] = await Promise.all([this.caja.efectivoEnCaja(dto.sesionCajaId), this.montoADevolver(ventaId, items)]);
+      const falta = mensajeSinEfectivo(hay, aDevolver, 'devolver');
+      if (falta) throw new BadRequestException(falta);
+    }
     const plan = dto.reintegro === 'mercadopago' ? await this.planDevolucionMP(ventaId, items) : null;
 
     const { data, error } = await this.db.rpc('devolver_venta_parcial', {
@@ -488,13 +515,15 @@ export class VentasService {
 
     // reintegro en efectivo: egreso de la sesión → el arqueo cierra
     if (dto.reintegro === 'efectivo' && dto.sesionCajaId) {
-      await this.db.from('caja_movimientos').insert({
+      const { error: errEgreso } = await this.db.from('caja_movimientos').insert({
         sesion_id: dto.sesionCajaId,
         tipo: 'egreso',
         monto,
         motivo: `Reintegro devolución venta ${ventaId.slice(0, 8)}`,
         usuario_id: dto.usuarioId ?? null,
       });
+      // ya se miró arriba; si igual no entra (otro retiro al mismo tiempo), que quede a la vista en el registro
+      if (errEgreso) this.log.error(`devolución ${ventaId}: el reintegro de ${monto} en efectivo no quedó en la caja (${errEgreso.message})`);
     }
 
     let mp: Reembolso | null = null;

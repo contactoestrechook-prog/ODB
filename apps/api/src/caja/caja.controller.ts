@@ -113,6 +113,13 @@ export class CajaController {
     return this.caja.registrarMovimiento(body, req.usuario?.sub);
   }
 
+  // cuánto efectivo hay en el turno: el retiro no puede pasarse de eso (3/12/2026)
+  @Roles('cajero', 'gerente', 'dueno')
+  @Get('caja/efectivo')
+  async efectivo(@Query('sesionId') sesionId: string) {
+    return { efectivo: await this.caja.efectivoEnCaja(sesionId) };
+  }
+
   @Roles('cajero', 'gerente', 'dueno')
   @Get('caja/movimientos')
   movimientos(@Query('sesionId') sesionId: string) {

@@ -317,6 +317,7 @@ const ESCRITAS: Seccion[] = [
         tipo: 'ojo',
         puntos: [
           'Todo retiro o ingreso de efectivo que no sea una venta se carga como movimiento de caja, con monto y motivo, en el momento.',
+          'Un retiro nunca deja la caja en negativo: al elegir «Retiro» se ve cuánto efectivo hay (lo de la apertura, más las ventas en efectivo, más los ingresos, menos los retiros). Con la caja en $0 no se puede retirar nada, y no se puede retirar más de lo que hay. Lo mismo para devolver en efectivo: si no alcanza, se devuelve por otro medio.',
           'Una caja que queda abierta de un día para otro ensucia el arqueo del día siguiente.',
         ],
       },
