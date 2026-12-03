@@ -51,7 +51,7 @@ export const SECCIONES_PANTALLAS: Seccion[] = [
       {
         tipo: 'texto',
         texto:
-          'Arriba, «Facturado hoy», «Tickets», «Ticket promedio» y «Descuentos». Las tarjetas de sucursal y de medio de pago (Efectivo, Mercado Pago, Tarjeta, Cuenta corriente) se tocan para filtrar: la elegida queda con borde rojo. Las pestañas son «Del día», «Por sucursal», «Medios de pago», «Anuladas» y «Buscar ticket».',
+          'Arriba, «Facturado hoy», «Tickets», «Ticket promedio» y «Descuentos». Las tarjetas de sucursal y de medio de pago (Efectivo, Mercado Pago, Tarjeta, Transferencia, Cuenta corriente, PedidosYa) se tocan para filtrar: la elegida queda con borde rojo. En «Medios de pago», «PedidosYa» muestra solo lo que se cobró por PedidosYa, también de días anteriores. Las pestañas son «Del día», «Por sucursal», «Medios de pago», «Anuladas» y «Buscar ticket».',
       },
       {
         tipo: 'pasos',

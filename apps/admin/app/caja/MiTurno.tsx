@@ -33,6 +33,7 @@ const MEDIOS: { valor: string; etiqueta: string; terminal?: string }[] = [
   { valor: 'tarjeta', etiqueta: 'Tarjeta Clover', terminal: 'clover' },
   { valor: 'transferencia', etiqueta: 'Transferencia' },
   { valor: 'cta_cte', etiqueta: 'Cuenta corriente' },
+  { valor: 'pedidosya', etiqueta: 'PedidosYa' },
 ];
 
 type Resumen = {

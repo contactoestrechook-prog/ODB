@@ -499,3 +499,61 @@ describe('VentasService.pedirDevolucion: el aviso por WhatsApp', () => {
     expect(log).toContainEqual({ update: 'devoluciones_pendientes', datos: { avisos: [{ usuario: 'Juan Pablo', campanita: true, whatsapp: false }] } });
   });
 });
+
+describe('VentasService.listar por medio de pago (PedidosYa, 3/12/2026)', () => {
+  // Antes se miraban las últimas 300 ventas y se filtraba ahí: una venta de
+  // PedidosYa de unos días atrás ya no salía. Ahora se buscan primero sus pagos.
+  function dbListado(pagosDelMedio: { venta_id: string }[], ventas: any[]) {
+    const consultas: { tabla: string; ops: any[] }[] = [];
+    const db: any = {
+      from(tabla: string) {
+        const ops: any[] = [];
+        consultas.push({ tabla, ops });
+        const q: any = {};
+        for (const m of ['select', 'eq', 'in', 'gte', 'order', 'limit']) q[m] = (...a: any[]) => { ops.push([m, ...a]); return q; };
+        q.then = (ok: any, err: any) => {
+          let data: any[] = [];
+          if (tabla === 'pagos') data = pagosDelMedio;
+          if (tabla === 'ventas') {
+            const ids = ops.find(([m, campo]) => m === 'in' && campo === 'id')?.[2];
+            data = ids ? ventas.filter((v) => ids.includes(v.id)) : ventas;
+          }
+          return Promise.resolve({ data, error: null }).then(ok, err);
+        };
+        return q;
+      },
+    };
+    return { db, consultas };
+  }
+  const svc = (db: any) => new VentasService(db, facturacionFalsa() as any, cajaFalsa() as any, mpFalso() as any);
+
+  it('trae las ventas de PedidosYa aunque no estén entre las últimas', async () => {
+    const { db, consultas } = dbListado(
+      [{ venta_id: 'v-py-1' }, { venta_id: 'v-py-2' }, { venta_id: 'v-py-1' }],
+      [
+        { id: 'v-efe', pagos: [{ medio: 'efectivo', monto: 100 }] },
+        { id: 'v-py-1', pagos: [{ medio: 'pedidosya', monto: 12400 }] },
+        { id: 'v-py-2', pagos: [{ medio: 'pedidosya', monto: 5000 }, { medio: 'efectivo', monto: 300 }] },
+      ],
+    );
+    const filas = await svc(db).listar({ medioPago: 'pedidosya' });
+    expect(filas.map((v: any) => v.id)).toEqual(['v-py-1', 'v-py-2']);
+    // la venta dividida muestra TODOS sus pagos, no solo el de PedidosYa
+    expect(filas[1].pagos).toHaveLength(2);
+    expect(consultas[0].tabla).toBe('pagos');
+    expect(consultas[0].ops).toContainEqual(['eq', 'medio', 'pedidosya']);
+    expect(consultas[1].ops).toContainEqual(['in', 'id', ['v-py-1', 'v-py-2']]);
+  });
+
+  it('sin ventas de ese medio no consulta las ventas', async () => {
+    const { db, consultas } = dbListado([], [{ id: 'v-efe', pagos: [{ medio: 'efectivo', monto: 100 }] }]);
+    await expect(svc(db).listar({ medioPago: 'pedidosya' })).resolves.toEqual([]);
+    expect(consultas.map((c) => c.tabla)).toEqual(['pagos']);
+  });
+
+  it('sin medio elegido sigue como antes', async () => {
+    const { db, consultas } = dbListado([], [{ id: 'v-1', pagos: [] }]);
+    await expect(svc(db).listar({})).resolves.toHaveLength(1);
+    expect(consultas.map((c) => c.tabla)).toEqual(['ventas']);
+  });
+});

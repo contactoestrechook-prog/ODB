@@ -15,6 +15,18 @@ describe('cierre de caja — cómo terminó cada medio', () => {
       ['Transferencia', 700, 1],
     ]);
   });
+  it('PedidosYa y la cuenta corriente salen aparte, con su nombre (3/12/2026)', () => {
+    const r = agruparPorMedio([
+      { medio: 'efectivo', monto: 1000 },
+      { medio: 'pedidosya', monto: 12400 }, { medio: 'pedidosya', monto: 8600 },
+      { medio: 'cta_cte', monto: 5000 },
+    ]);
+    expect(r.map((x) => [x.etiqueta, x.monto, x.pagos])).toEqual([
+      ['Efectivo', 1000, 1],
+      ['PedidosYa', 21000, 2],
+      ['Cuenta corriente', 5000, 1],
+    ]);
+  });
   it('un medio desconocido no rompe: se muestra capitalizado', () => {
     expect(etiquetaMedio('vale_compra')).toBe('Vale compra');
     expect(agruparPorMedio([])).toEqual([]);

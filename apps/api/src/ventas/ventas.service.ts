@@ -831,6 +831,21 @@ export class VentasService {
   }
 
   async listar(f: { limite?: number; estado?: string; sucursalId?: string; medioPago?: string; dias?: number; buscar?: string } = {}) {
+    // Con un medio elegido se buscan primero los pagos de ese medio: antes se
+    // miraban las últimas 300 ventas y se filtraba ahí, así que una venta de
+    // PedidosYa de hace unos días ya no aparecía (3/12/2026).
+    let ventasDelMedio: string[] | null = null;
+    if (f.medioPago) {
+      const { data: ps, error: errPagos } = await this.db
+        .from('pagos')
+        .select('venta_id')
+        .eq('medio', f.medioPago)
+        .order('creado_en', { ascending: false })
+        .limit(200);
+      if (errPagos) throw new BadRequestException(errPagos.message);
+      ventasDelMedio = [...new Set(((ps ?? []) as any[]).map((p) => p.venta_id).filter(Boolean))];
+      if (!ventasDelMedio.length) return [];
+    }
     let query = this.db
       .from('ventas')
       .select(
@@ -842,6 +857,7 @@ export class VentasService {
       )
       .order('vendida_en', { ascending: false })
       .limit(Math.min((f.medioPago || f.buscar) ? 300 : (f.limite ?? 30), 300));
+    if (ventasDelMedio) query = query.in('id', ventasDelMedio);
     if (f.estado) query = query.eq('estado', f.estado);
     if (f.sucursalId) query = query.eq('sucursal_id', f.sucursalId);
     if (f.dias) query = query.gte('vendida_en', new Date(Date.now() - f.dias * 86400_000).toISOString());
@@ -1162,6 +1178,7 @@ export class VentasService {
       if (p.medio === 'tarjeta') return `Anulá ${monto} en el posnet${p.terminal === 'getnet' ? ' Getnet' : p.terminal === 'clover' ? ' Clover' : ''}.`;
       if (p.medio === 'cta_cte') return `La deuda de ${monto} no se saca sola: corregila en Cuentas corrientes.`;
       if (p.medio === 'transferencia') return `Los ${monto} de la transferencia se devuelven desde el banco: avisale a administración.`;
+      if (p.medio === 'pedidosya') return `Los ${monto} los cobró PedidosYa: el pedido se cancela o se reclama desde PedidosYa. Avisale a administración.`;
       return `Quedan ${monto} para devolver (${etiquetaMedio(p.medio, p.terminal)}).`;
     });
     await this.control('anulacion', ventaId, v.sucursal_id, {
