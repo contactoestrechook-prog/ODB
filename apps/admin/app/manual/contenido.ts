@@ -177,7 +177,9 @@ const ESCRITAS: Seccion[] = [
           ['Efectivo', 'Entra al arqueo del turno.'],
           ['Mercado Pago (QR)', 'Al tocar Cobrar, el importe viaja al QR de tu caja: el cliente escanea el mismo QR de siempre, ve el monto ya cargado y solo confirma. La venta se registra y el ticket se imprime solos cuando Mercado Pago aprueba el pago; "Cancelar cobro" no registra nada. Si el cliente ya pagó por fuera o Mercado Pago no responde, "registrar igual". La primera vez, la caja te pide elegir cuál de los QR de la cuenta es el que está en tu mostrador (queda guardado).'],
           ['Tarjeta (posnet)', 'Elegí la terminal que usaste. El sistema después cruza contra lo que liquida la tarjeta.'],
+          ['Dólares', 'El cliente paga con dólares en billete. La caja muestra el total en dólares con el dólar blue de Ámbito (la venta; el valor está arriba, en «Dólar», y se actualiza solo cada 10 minutos). Anotá con cuántos dólares paga (o tocá un atajo: lo justo, o un billete redondo) y la caja dice el vuelto, que se da en pesos. Si no alcanzan, «Dividir pago» y el resto por otro medio. Paga precio de contado, igual que en efectivo. Los dólares se cuentan aparte al cerrar.'],
           ['Cuenta corriente', 'Solo si el cliente la tiene habilitada y le queda disponible. No baja plata: sube la deuda.'],
+          ['PedidosYa', 'Para todo lo que sale por PedidosYa. Lo cobra PedidosYa: no entra plata a la caja y no hace falta el DNI. Esas ventas se ven aparte en Mi turno, en el cierre y en Ventas › Medios de pago.'],
           ['Cheque', 'Queda en cartera y se ve en la pantalla de Cheques.'],
         ],
       },
@@ -185,7 +187,7 @@ const ESCRITAS: Seccion[] = [
         tipo: 'pasos',
         titulo: 'Si se corta el internet',
         pasos: [
-          'La caja sigue vendiendo, SOLO en efectivo. Arriba aparece "SIN CONEXIÓN" con la cantidad de ventas sin mandar. Tocalo para ver cada una.',
+          'La caja sigue vendiendo, SOLO en efectivo (en pesos, o en dólares con la última cotización que tenía la máquina). Arriba aparece "SIN CONEXIÓN" con la cantidad de ventas sin mandar. Tocalo para ver cada una.',
           'Cada venta se guarda en el disco de esa máquina antes de mandarla y sale sola cuando vuelve la conexión, también si se corta la luz o se cae el sistema. No se borra hasta que el sistema confirma que la registró.',
           'Si mientras tanto cambió un precio o se cerró la caja, la venta entra igual por lo que se cobró, con la hora en que se hizo. Administración la ve en Controles de caja.',
           'Si dice que la computadora no pudo guardar la venta, no cierres la pantalla ni borres el ticket: avisá a un encargado y volvé a tocar Cobrar cuando haya conexión.',
@@ -221,6 +223,7 @@ const ESCRITAS: Seccion[] = [
           'La pantalla dice qué hacer con la plata: devolverla en efectivo, anularla en el posnet o avisarle a administración.',
           'Los tickets pagados con Mercado Pago los anula un dueño con su usuario. Primero vuelve la plata y después se anula. Si Mercado Pago no confirma, el ticket no se anula.',
           'También los anula un dueño si son de otra caja, si la caja ya se cerró, si se pagaron con cuenta corriente o si ya tuvieron una devolución.',
+          'Si se cobró por PedidosYa, la plata la devuelve PedidosYa: la caja no saca efectivo. Al devolver, queda elegido «Otro medio».',
         ],
       },
       {
@@ -307,8 +310,8 @@ const ESCRITAS: Seccion[] = [
         tipo: 'pasos',
         pasos: [
           '"Cerrar caja · arqueo" al terminar el turno.',
-          'Aparece la planilla de cierre: cuántas ventas hubo, cuánto se cobró por cada medio (efectivo, Mercado Pago, tarjeta por posnet, transferencia, cuenta corriente) y el efectivo que tiene que haber en el cajón: base inicial más ventas en efectivo, más ingresos, menos retiros.',
-          'Contá el cajón y cargá lo que hay de verdad.',
+          'Aparece la planilla de cierre: cuántas ventas hubo, cuánto se cobró por cada medio (efectivo, Mercado Pago, tarjeta por posnet, transferencia, dólares, cuenta corriente, PedidosYa) y el efectivo que tiene que haber en el cajón: base inicial más ventas en efectivo, menos los vueltos en pesos de los cobros en dólares, más ingresos, menos retiros.',
+          'Contá el cajón y cargá lo que hay de verdad. Si en el turno entraron dólares, se cuentan aparte: la caja pide «Dólares contados» y no cierra sin ese número.',
           'Al cerrar queda la planilla final con la diferencia. Se imprime con el botón "Imprimir cierre" y queda guardada en Cierres → Histórico (botón Ver).',
           'Si hay diferencia, se registra. No la ajustes para que dé cero: la diferencia sirve justamente para encontrar el error.',
         ],
@@ -511,7 +514,7 @@ const ESCRITAS: Seccion[] = [
       {
         tipo: 'ojo',
         puntos: [
-          'Lo que recibís queda en prebodega y no cambia el stock. Pasa a bodega y suma una sola vez, cuando administración registra la factura. Un remito solo no pasa lo recibido a bodega.',
+          'Lo que recibís queda en prebodega y no cambia el stock. Pasa a bodega y suma una sola vez, cuando administración registra la factura. Un remito solo no pasa lo recibido a bodega, salvo que administración lo cargue con «Sumar mercadería por remito».',
           'Si llega un producto que no está en el sistema, contalo igual. Administración recibe el aviso cuando carga esa factura.',
           'Lo que se lleva por kilo se carga en kilos: si preguntan «¿Cuántos kilos llegaron?», pesalo. Dos hormas no son dos kilos.',
           'Mientras está en prebodega, en «Lo que ya se recibió» podés tocar «Seguir cargando o corregir» o «Deshacer». Una deshecha se recupera con «Volver a ponerla».',
@@ -570,7 +573,7 @@ const ESCRITAS: Seccion[] = [
     titulo: 'Stock, conteos, ajustes y mermas',
     area: 'Depósito',
     roles: ['deposito', 'administrativo', 'gerente', 'dueno'],
-    pantallas: ['/stock'],
+    pantallas: ['/stock', '/retiros-socios'],
     bajada: 'Cómo se corrige el stock sin romper el número.',
     bloques: [
       {
@@ -584,6 +587,7 @@ const ESCRITAS: Seccion[] = [
           ['Arqueo de stock', 'Contás una parte del local (o todo) con el celular y el sistema muestra las diferencias contra lo que tenía. Es la forma limpia de corregir: ver «Arqueo de stock».'],
           ['Ajuste', 'Corrección puntual de un producto. Pide motivo.'],
           ['Merma', 'Lo que se rompió, venció o se perdió. Pide motivo.'],
+          ['Retiro de socio', 'Lo que se lleva un socio. No es venta ni merma: en «Retiros de socios» se elige el socio, la sucursal y los productos; sale del stock y queda a su nombre, al costo del día (y a precio de góndola, de referencia). Solo un dueño lo anula, y el stock vuelve.'],
           ['Transferencia', 'Mercadería que se manda a la otra sucursal. La sucursal que recibe la confirma.'],
         ],
       },
@@ -844,6 +848,48 @@ const ESCRITAS: Seccion[] = [
           'Sale de cuentas a pagar, de la deuda con el proveedor y del libro IVA.',
           'Si la factura tiene un pago cargado, primero hay que anular el pago. Si está en una orden de pago, primero hay que sacarla de la orden. La que se tildó como pagada al cargarla no tiene un pago cargado (en "Pagos registrados" dice "Pago anotado en la factura"): se anula directo.',
           'Si la mercadería entró con el remito de la pistola, el stock no se toca (lo contó el depósito) y el remito vuelve a esperar la factura correcta.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'compras-por-remito',
+    titulo: 'Sumar mercadería por remito (sin factura) y decir cómo se pagó',
+    area: 'Compras',
+    roles: ['administrativo', 'comprador', 'gerente', 'dueno'],
+    pantallas: ['/compras'],
+    bajada: 'Llegó mercadería con su remito y sin factura: suma al stock en el momento y queda anotado cómo se pagó.',
+    bloques: [
+      {
+        tipo: 'pasos',
+        pasos: [
+          'En Compras tocá «Sumar mercadería por remito».',
+          'Elegí el proveedor. Si no hay, elegí «Sin proveedor»: queda en «Proveedores varios».',
+          'Elegí la sucursal donde entra. El número del remito y la foto son opcionales: la foto se guarda con el remito y la IA no la lee.',
+          'Buscá cada producto y escribí la cantidad y el costo de cada uno, como dice el remito. Con proveedor, también la remarcación, como en una factura.',
+          'Abajo, en «¿Cómo se pagó?», elegí una de las cuatro formas. El monto arranca en el total de los renglones; si pagaron otra cosa, cambialo y se ve la diferencia.',
+          'Tocá «Sumar al stock». La pantalla dice cuánto sumó y cómo quedó el pago.',
+        ],
+      },
+      {
+        tipo: 'campos',
+        titulo: 'Las cuatro formas de pago',
+        filas: [
+          ['Todavía no', 'Queda a pagar. Aparece en Compras › Órdenes de pago, en «Remitos sin factura que quedaron a pagar», con su botón «Pagar». También suma en «Deuda proveedores».'],
+          ['Efectivo de una caja abierta', 'Elegís la caja (dice cuánto efectivo hay): sale como retiro de esa caja, con el remito, el proveedor y los productos, y entra en su arqueo. Si no alcanza el efectivo, no deja: la caja nunca queda en negativo. La Caja Administración la usan solo quienes tienen su llave. Otra caja la usa quien la abrió, un gerente o un dueño.'],
+          ['Lo pagó el dueño', 'Se anota la salida en la caja del dueño. Solo para quien lleva esa caja.'],
+          ['Transferencia u otro medio', 'Transferencia, Mercado Pago, cheque u otro (con qué, escrito). Queda anotado y no toca ninguna caja.'],
+        ],
+      },
+      {
+        tipo: 'ojo',
+        puntos: [
+          'Es la excepción a la regla de la factura: con «Sumar mercadería por remito» la mercadería pasa a bodega en el momento, sin esperar la factura.',
+          'Stock y pago van juntos: si el pago no se puede anotar (la caja se cerró, falta la llave), no suma nada. Se corrige y se vuelve a tocar «Sumar al stock».',
+          'Queda como «por remito, sin factura» y se ve en Facturas de compra › Conciliaciones › «Sin factura». Si un día llega la factura, al cargarla se cruza con este remito y no vuelve a sumar. Si el remito ya estaba pagado, ese pago queda en la factura.',
+          'Si en la puerta ya se recibió esa entrega del mismo proveedor, aparece arriba de los productos: tildala y se cierra con este remito. «Pasar estos productos a los renglones» copia lo que se contó.',
+          'Si el mismo número de remito de ese proveedor ya se cargó, avisa antes de sumar. Si es otro remito con el mismo número, tocá «Es otro remito: cargarlo igual».',
+          '«Sin proveedor» es una compra suelta: no cambia el costo ni el precio de venta del catálogo.',
         ],
       },
     ],
@@ -1278,6 +1324,7 @@ const ESCRITAS: Seccion[] = [
           'Factura y conciliación, juntas: al cargar la factura, administración ve lo que se recibió de ese proveedor. Si es el mismo número o la misma foto, ya viene unida; si no, elige la entrega (o varias). Compara cada producto y con «Que entre lo que llegó» entra lo que llegó de verdad. Si llegó un producto que no está en el sistema, avisa antes de registrar y hay que decir cuál es (si se contó en unidades y se lleva por kilo, pide los kilos). Al registrar, la entrega pasa a bodega, suma al stock y queda conciliada.',
           'En Facturas de compra › Conciliaciones se ve lo que falta: para revisar, en espera, conciliadas y compras sin factura. Se puede buscar, agrupar, elegir varias, juntar entregas en una factura, copiar el reclamo, esperar la nota de crédito y deshacer un cruce.',
           'Orden de pago: junta las facturas que se van a pagar. La firma el dueño y recién ahí se paga.',
+          'Sin factura: con «Sumar mercadería por remito» la mercadería suma con su remito y se dice cómo se pagó (ver esa sección).',
         ],
       },
       {

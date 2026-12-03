@@ -114,6 +114,8 @@ export const GRUPOS: Grupo[] = [
       { href: '/inventario', label: 'Inventario de producto', icono: 'analista', familia: 'Stock' },
       { href: '/arqueo', label: 'Arqueo de stock', icono: 'stock', familia: 'Stock' },
       { href: '/fraccionar', label: 'Fraccionar', icono: 'stock', familia: 'Stock' },
+      // lo que se lleva cada socio: sale del stock y queda a su nombre, al costo (3/12/2026)
+      { href: '/retiros-socios', label: 'Retiros de socios', icono: 'stock', familia: 'Stock' },
       { href: '/precios', label: 'Precios', icono: 'productos', familia: 'Precios y canales' },
       { href: '/listas-venta', label: 'Listas de venta', icono: 'listas', familia: 'Precios y canales' },
       { href: '/promociones', label: 'Promociones', icono: 'promociones', familia: 'Precios y canales' },
@@ -221,6 +223,7 @@ export const TITULOS: Record<string, { titulo: string; bajada: string }> = {
   '/balanzas': { titulo: 'Balanzas', bajada: 'La lista de PLU con el precio de la caja, lista para cargar en las balanzas Kretz con iTegra' },
   '/stock': { titulo: 'Stock', bajada: 'Quiebres, reposición y vencimientos por sucursal' },
   '/inventario': { titulo: 'Inventario de producto', bajada: 'Buscá un producto y mirá cuánto hay, cómo se movió, cuánto se vende y a cuánto se compra' },
+  '/retiros-socios': { titulo: 'Retiros de socios', bajada: 'La mercadería que se lleva cada socio: sale del stock y queda a su nombre, al costo' },
   '/conteo': { titulo: 'Conteo de inventario', bajada: 'Contá el depósito y ajustá diferencias con autorización' },
   '/arqueo': { titulo: 'Arqueo de stock', bajada: 'El equipo cuenta con el celular; gerencia revisa las diferencias y aplica' },
   '/promociones': { titulo: 'Promociones', bajada: 'Descuentos vigentes, programados y Comunidad ODB' },

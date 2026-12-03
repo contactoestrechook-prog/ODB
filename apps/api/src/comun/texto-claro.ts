@@ -143,7 +143,7 @@ export function cuantos(n: number, uno: string, varios = `${uno}s`): string {
 }
 
 const PALABRAS: Record<string, string> = {
-  cta_cte: 'Cuenta corriente', mercadopago: 'Mercado Pago', mercado_pago: 'Mercado Pago', debito: 'Débito', credito: 'Crédito',
+  cta_cte: 'Cuenta corriente', mercadopago: 'Mercado Pago', mercado_pago: 'Mercado Pago', debito: 'Débito', credito: 'Crédito', dolares: 'Dólares',
   tarjeta_debito: 'Tarjeta de débito', tarjeta_credito: 'Tarjeta de crédito', echeq: 'eCheq', qr: 'QR', pedidosya: 'PedidosYa',
   nota_credito: 'Nota de crédito', en_preparacion: 'En preparación', pickup: 'Retira en el local', domicilio: 'Envío', dueno: 'Dueño',
 };

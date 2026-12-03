@@ -15,6 +15,10 @@ import {
 import { NotasTicket, type NotaTicket } from './NotasTicket';
 import { cuentaDePedidos, EVENTO_CUENTA, type CuentaPedidos } from '../ui/AvisoPedidoNuevo';
 import { cuantos } from '../lib/texto-claro';
+import {
+  aPesos, ajustarDolares, billetesSugeridos, cobroEnDolares, comoDolares, deCuando, dolaresQueAlcanzan, textoUsd, vueltoDeDolares,
+  type DolarCaja,
+} from '../lib/dolares';
 
 type Producto = {
   imagenUrl: string | null;
@@ -91,7 +95,10 @@ type Cliente = {
   faltanParaPerfil?: number;
 };
 
-type Pago = { medio: string; monto: number; terminal?: string };
+// en dólares (3/12/2026): usd = los dólares que entrega el cliente; cotizacion_id = la lectura del
+// blue de Ámbito que mostró la caja (la base pone la cotización y el vuelto). cotizacion y vuelto,
+// solo para el papel.
+type Pago = { medio: string; monto: number; terminal?: string; usd?: number; cotizacion_id?: string; cotizacion?: number; vuelto?: number };
 
 type SesionCaja = { sesionId: string; cajaId: string; cajaNombre: string; abiertaEn?: string };
 
@@ -136,7 +143,14 @@ const MEDIOS = [
   // en el local se acepta transferencia (pedido de Leandro, 22/10/2026: hacía falta
   // para la prueba en paralelo y la caja no la tenía; la base ya la aceptaba)
   { id: 'transferencia', label: 'Transferencia' },
+  // el cliente paga con dólares en billete: la caja lo pasa a pesos con el blue de Ámbito (3/12/2026)
+  { id: 'dolares', label: 'Dólares' },
   { id: 'cta_cte', label: 'Cta. cte.' },
+  // Lo que se vende por PedidosYa queda aparte de todo lo demás: en el turno, en
+  // el cierre y en Ventas › Medios de pago (Leandro, 3/12/2026: «que en caja se
+  // pueda discriminar todas las op de pedidos ya es suficiente»). La base ya lo
+  // aceptaba (pagos_medio_valido) y los pedidos de PedidosYa entregados ya lo usaban.
+  { id: 'pedidosya', label: 'PedidosYa' },
 ];
 const MEDIO_LABEL: Record<string, string> = Object.fromEntries(MEDIOS.map((m) => [m.id, m.label]));
 
@@ -158,6 +172,8 @@ const NOTA_MEDIO: Record<string, string> = {
   tarjeta: 'Cobrá en el posnet',
   transferencia: 'El cliente transfiere a la cuenta del local: verificá que llegó antes de entregar',
   cta_cte: 'Se carga a la cuenta corriente del cliente',
+  pedidosya: 'Lo cobra PedidosYa: no entra plata a la caja',
+  dolares: 'Al dólar blue de Ámbito (venta). El vuelto se da en pesos.',
 };
 
 // ---- persistencia local (la caja tiene que sobrevivir a un F5 y a un corte de internet) ----
@@ -166,6 +182,7 @@ const LS = {
   carrito: 'odb_caja_carrito',
   estacionados: 'odb_caja_estacionados',
   autoprint: 'odb_caja_autoprint',
+  dolar: 'odb_caja_dolar', // la última cotización: sirve también sin conexión
 };
 const leerLS = <T,>(k: string, def: T): T => {
   try {
@@ -322,6 +339,15 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
   const [estado, setEstado] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
   const [cobrando, setCobrando] = useState(false);
   const [pagaCon, setPagaCon] = useState('');
+  // cobro en dólares: cuántos dólares entrega el cliente y el blue de Ámbito que usa la caja
+  const [pagaUsd, setPagaUsd] = useState('');
+  const [dolar, setDolar] = useState<DolarCaja | null>(null);
+  const [verDolar, setVerDolar] = useState(false);
+  const [dolarDias, setDolarDias] = useState<{ dia: string; compra: number; venta: number }[] | null>(null);
+  const [actualizandoDolar, setActualizandoDolar] = useState(false);
+  // cierre: los dólares del turno (para pedir que se cuenten) y los contados
+  const [dolaresTurno, setDolaresTurno] = useState<number | null>(null);
+  const [usdBuf, setUsdBuf] = useState('');
   const [buscando, setBuscando] = useState(false);
   const [catalogoLocal, setCatalogoLocal] = useState<any[]>([]);
   // teclado numérico: qué edita ('linea' cantidad, 'pago' monto, o pagaCon)
@@ -359,6 +385,14 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
   type DevPedido = { id: string; monto: number; estado: 'pendiente' | 'aprobada' | 'rechazada' | 'error'; respuesta?: string | null; resueltaPor?: string | null; resultado?: any; error?: string | null; avisados?: string[] };
   const [devPedido, setDevPedido] = useState<DevPedido | null>(null);
   const [devMedio, setDevMedio] = useState<'efectivo' | 'mercadopago' | 'otro'>('efectivo');
+  // Lo que se cobró por PedidosYa lo devuelve PedidosYa: la caja no propone
+  // sacar efectivo (3/12/2026).
+  const cobradaPorPedidosYa = (v: any) => (v?.pagos ?? []).length > 0 && (v.pagos as any[]).every((p) => p.medio === 'pedidosya');
+  function elegirParaDevolver(v: any) {
+    setDevVenta(v);
+    setDevolver({});
+    if (cobradaPorPedidosYa(v)) setDevMedio('otro');
+  }
   const [procesando, setProcesando] = useState(false);
 
   // tickets estacionados + cola offline + impresión
@@ -472,6 +506,69 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
     }
   }
 
+  // ---- EL DÓLAR BLUE DE ÁMBITO (3/12/2026) ----
+  // La caja muestra la última lectura y la usa para cobrar en dólares. Si quedó vieja (la API no
+  // pudo leer Ámbito en la última hora), pide leerla de nuevo una vez y lo avisa en pantalla.
+  useEffect(() => {
+    setDolar(leerLS<DolarCaja | null>(LS.dolar, null));
+    let vivo = true;
+    let pedidaOtraVez = false;
+    const traer = async () => {
+      try {
+        const r = await fetch('/api/caja?recurso=dolar', { cache: 'no-store' });
+        const d = await r.json().catch(() => null);
+        if (!vivo || !r.ok || d?.dolar === undefined) return;
+        setDolar(d.dolar ?? null);
+        escribirLS(LS.dolar, d.dolar ?? null);
+        if (d.dolar?.vieja && !pedidaOtraVez) {
+          pedidaOtraVez = true;
+          const a = await fetch('/api/caja', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accion: 'dolar-actualizar' }) });
+          const da = await a.json().catch(() => null);
+          if (vivo && a.ok && da?.dolar) { setDolar(da.dolar); escribirLS(LS.dolar, da.dolar); }
+        }
+      } catch {}
+    };
+    void traer();
+    const id = setInterval(traer, 10 * 60 * 1000);
+    const alVolver = () => { if (document.visibilityState === 'visible') void traer(); };
+    document.addEventListener('visibilitychange', alVolver);
+    return () => { vivo = false; clearInterval(id); document.removeEventListener('visibilitychange', alVolver); };
+  }, []);
+
+  async function abrirVerDolar() {
+    setVerDolar(true);
+    setDolarDias(null);
+    try {
+      const r = await fetch('/api/caja?recurso=dolar-dias&dias=7', { cache: 'no-store' });
+      const d = await r.json().catch(() => null);
+      if (r.ok && Array.isArray(d)) setDolarDias(d);
+    } catch {}
+  }
+  async function actualizarDolarAhora() {
+    setActualizandoDolar(true);
+    try {
+      const r = await fetch('/api/caja', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accion: 'dolar-actualizar' }) });
+      const d = await r.json().catch(() => null);
+      if (r.ok && d?.dolar) { setDolar(d.dolar); escribirLS(LS.dolar, d.dolar); }
+      if (r.ok && (d?.estado === 'sin_respuesta' || d?.estado === 'descartada')) {
+        setEstado({ tipo: 'error', texto: 'Ámbito no contestó: sigue la última cotización que hubo.' });
+      }
+    } catch {}
+    setActualizandoDolar(false);
+  }
+
+  // Cerrar: si en el turno entraron dólares, se piden contados aparte
+  function abrirCierre() {
+    setModalCaja('cerrar');
+    setMontoBuf('');
+    setUsdBuf('');
+    setDolaresTurno(null);
+    if (!sesion) return;
+    fetch(`/api/caja?recurso=turno-resumen&sesionId=${encodeURIComponent(sesion.sesionId)}`, { cache: 'no-store' })
+      .then(async (r) => { const d = await r.json().catch(() => null); if (r.ok && d) setDolaresTurno(Number(d.dolares) || 0); })
+      .catch(() => {});
+  }
+
   async function cerrarCaja() {
     if (!sesion || cerrando) return;
     const contado = Number(montoBuf);
@@ -488,11 +585,17 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
       const r = await fetch('/api/caja', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ accion: 'cerrar', sesionId: sesion.sesionId, montoCierre: contado }),
+        body: JSON.stringify({
+          accion: 'cerrar', sesionId: sesion.sesionId, montoCierre: contado,
+          // los dólares del cajón se cuentan aparte (3/12/2026)
+          ...(usdBuf !== '' || (dolaresTurno ?? 0) > 0 ? { dolaresContados: Number(usdBuf) || 0 } : {}),
+        }),
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.message ?? 'No se pudo cerrar la caja');
       setArqueo({ esperado: Number(d.esperado ?? 0), contado: Number(d.contado ?? contado), diferencia: Number(d.diferencia ?? 0) });
+      setUsdBuf('');
+      setDolaresTurno(null);
       setSesionCerradaId(sesion.sesionId);
       setSesion(null);
       setMontoBuf('');
@@ -565,7 +668,8 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
   const medioDelPrecio = dividido && pagos.length
     ? pagos.reduce((a, b) => (Number(b.monto) > Number(a.monto) ? b : a)).medio
     : medio;
-  const esContado = medioDelPrecio === 'efectivo' || medioDelPrecio === 'transferencia';
+  // los dólares en billete son contado: mismo precio que en efectivo (la base hace lo mismo)
+  const esContado = medioDelPrecio === 'efectivo' || medioDelPrecio === 'transferencia' || medioDelPrecio === 'dolares';
   const precioNormal = (r: Renglon | Producto) => {
     const conMayorista = mayorista && r.precioMayorista != null;
     const contado = conMayorista ? r.precioContadoMayorista : r.precioContado;
@@ -593,14 +697,22 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
   const totalFinal = Math.max(0, Math.round((total - (descuento?.monto ?? 0)) * 100) / 100);
 
   // pagos efectivos a enviar: divididos, o todo con el medio activo
-  const pagosVenta: Pago[] = useMemo(
-    () => (dividido ? pagos : [{ medio, monto: totalFinal, ...(medio === 'tarjeta' && terminal ? { terminal } : {}) }]),
-    [dividido, pagos, medio, totalFinal, terminal],
-  );
+  const pagaUsdN = Number(pagaUsd) || 0;
+  const pagosVenta: Pago[] = useMemo(() => {
+    // dividido: el pago en dólares cubre lo que dejan los otros, hasta lo que valen sus dólares
+    if (dividido) return ajustarDolares(pagos, totalFinal, dolar);
+    if (medio === 'dolares') return [{ medio: 'dolares', monto: totalFinal, usd: pagaUsdN, ...(dolar ? { cotizacion_id: dolar.id } : {}) }];
+    return [{ medio, monto: totalFinal, ...(medio === 'tarjeta' && terminal ? { terminal } : {}) }];
+  }, [dividido, pagos, medio, totalFinal, terminal, pagaUsdN, dolar]);
   const pagado = pagosVenta.reduce((s, p) => s + p.monto, 0);
   const restante = Math.round((totalFinal - pagado) * 100) / 100;
   const esEfectivoSimple = !dividido && medio === 'efectivo';
+  const esDolaresSimple = !dividido && medio === 'dolares';
   const vuelto = esEfectivoSimple && pagaConN > 0 ? pagaConN - totalFinal : null;
+  // con dólares: lo que cubren, el vuelto en pesos (sale del cajón) y lo que falta
+  const cobroUsd = esDolaresSimple && dolar && pagaUsdN > 0 ? cobroEnDolares(totalFinal, pagaUsdN, dolar.valor) : null;
+  const vueltoUsd = vueltoDeDolares(pagosVenta, dolar);
+  const hayDolares = pagosVenta.some((p) => p.medio === 'dolares');
   const usaCtaCte = pagosVenta.some((p) => p.medio === 'cta_cte' && p.monto > 0);
 
   // Cuenta corriente y Factura A necesitan identificar al cliente (CUIT / cuenta).
@@ -918,7 +1030,12 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
     } else if (foco?.tipo === 'pago') {
       const nb = apply(cantBuf);
       setCantBuf(nb);
-      setPagos((ps) => ps.map((p, i) => (i === foco.idx ? { ...p, monto: Number(nb) || 0 } : p)));
+      // en el pago en dólares se teclean los DÓLARES que entrega; los pesos salen solos
+      setPagos((ps) => ps.map((p, i) => (i !== foco.idx ? p
+        : p.medio === 'dolares' ? { ...p, usd: Number(nb) || 0, monto: dolar ? aPesos(Number(nb) || 0, dolar.valor) : 0 }
+        : { ...p, monto: Number(nb) || 0 })));
+    } else if (medio === 'dolares' && !dividido) {
+      setPagaUsd((p) => apply(p));
     } else {
       setPagaCon((p) => apply(p));
     }
@@ -928,14 +1045,29 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
   // ---- pagos divididos ----
   function activarDividido() {
     setDividido(true);
-    setPagos([{ medio, monto: totalFinal, ...(medio === 'tarjeta' && terminal ? { terminal } : {}) }]);
+    if (medio === 'dolares') {
+      // lo que ya dijo que entrega en dólares queda como primer pago; el resto, por otro medio
+      const usd = pagaUsdN || (dolar ? dolaresQueAlcanzan(totalFinal, dolar.valor) : 0);
+      setPagos([{ medio: 'dolares', usd, monto: dolar ? aPesos(usd, dolar.valor) : 0 }]);
+    } else {
+      setPagos([{ medio, monto: totalFinal, ...(medio === 'tarjeta' && terminal ? { terminal } : {}) }]);
+    }
     setPagaCon('');
+    setPagaUsd('');
     setFoco(null);
   }
   function agregarPago(m: { id: string; terminal?: string }) {
+    if (m.id === 'dolares') {
+      if (!dolar) { setEstado({ tipo: 'error', texto: 'Todavía no hay cotización del dólar: no se puede cobrar en dólares.' }); return; }
+      const ya = pagos.findIndex((p) => p.medio === 'dolares');
+      if (ya >= 0) { setFoco({ tipo: 'pago', idx: ya }); setCantBuf(''); return; } // uno solo: se corrige ése
+    }
     setPagos((ps) => {
-      const falta = Math.max(0, Math.round((totalFinal - ps.reduce((s, p) => s + p.monto, 0)) * 100) / 100);
-      const nuevos = [...ps, { medio: m.id, monto: falta, ...(m.terminal ? { terminal: m.terminal } : {}) }];
+      const falta = Math.max(0, Math.round((totalFinal - ajustarDolares(ps, totalFinal, dolar).reduce((s, p) => s + p.monto, 0)) * 100) / 100);
+      const usd = m.id === 'dolares' && dolar ? dolaresQueAlcanzan(falta, dolar.valor) : 0;
+      const nuevos = [...ps, m.id === 'dolares' && dolar
+        ? { medio: 'dolares', usd, monto: aPesos(usd, dolar.valor) }
+        : { medio: m.id, monto: falta, ...(m.terminal ? { terminal: m.terminal } : {}) }];
       setFoco({ tipo: 'pago', idx: nuevos.length - 1 });
       setCantBuf('');
       return nuevos;
@@ -1140,6 +1272,7 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
     setReceptorCuit('');
     setReceptorNombre('');
     setPagaCon('');
+    setPagaUsd('');
     setFoco(null);
     setDividido(false);
     setPagos([]);
@@ -1265,7 +1398,7 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
       const lista = r.ok ? await r.json() : [];
       setDevVentas(lista);
       const v = (lista ?? []).find((x: any) => x.id === ventaId);
-      if (v) setDevVenta(v);
+      if (v) elegirParaDevolver(v);
     } catch { setDevVentas([]); }
   }
 
@@ -1402,8 +1535,10 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
       items: base.items,
       total: base.total,
       descuento: base.descuento,
-      pagos: pagosVenta,
-      vuelto: vuelto != null && vuelto > 0 ? vuelto : null,
+      // en dólares, el papel dice cuántos dólares y a cuánto
+      pagos: pagosVenta.map((p) => (p.medio === 'dolares' && dolar
+        ? { ...p, cotizacion: dolar.valor, vuelto: Math.max(0, aPesos(p.usd ?? 0, dolar.valor) - p.monto) } : p)),
+      vuelto: vuelto != null && vuelto > 0 ? vuelto : vueltoUsd > 0 ? vueltoUsd : null,
       dni: dni.trim() || undefined,
       ...extras,
     };
@@ -1597,9 +1732,28 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
     if (carrito.length === 0 || cobrando) return;
     // La restricción del candado también acá: el botón puede haber quedado
     // elegido de ANTES del corte (o el pago dividido esquiva los botones).
-    if (sinRed && (medio !== 'efectivo' || (dividido && pagos.some((p: any) => p.medio !== 'efectivo')))) {
+    // sin red: efectivo, y dólares en billete si la caja ya tiene la cotización guardada
+    const anda = (m: string) => m === 'efectivo' || (m === 'dolares' && !!dolar);
+    if (sinRed && (dividido ? pagos.some((p: any) => !anda(p.medio)) : !anda(medio))) {
       setEstado({ tipo: 'error', texto: 'Sin conexión: solo se puede cobrar en efectivo. La venta queda guardada y se envía sola al volver la red.' });
       return;
+    }
+    // DÓLARES (3/12/2026): con la cotización, cuántos entregó y que alcancen
+    if (hayDolares) {
+      if (!dolar) { setEstado({ tipo: 'error', texto: 'Todavía no hay cotización del dólar: cobrá en pesos o esperá a que cargue.' }); return; }
+      const enUsd = pagosVenta.filter((p) => p.medio === 'dolares');
+      if (enUsd.some((p) => !(Number(p.usd) > 0))) {
+        setEstado({ tipo: 'error', texto: '¿Con cuántos dólares paga? Anotalos en el teclado.' });
+        return;
+      }
+      if (cobroUsd && cobroUsd.falta > 0) {
+        setEstado({ tipo: 'error', texto: `Con ${textoUsd(pagaUsdN)} no alcanza: faltan ${pesos(cobroUsd.falta)}. Pedí más dólares o tocá «Dividir pago» para cobrar el resto con otro medio.` });
+        return;
+      }
+      if (dividido && enUsd.some((p) => !(p.monto > 0))) {
+        setEstado({ tipo: 'error', texto: 'Los otros medios ya pagan todo: sacá el pago en dólares.' });
+        return;
+      }
     }
     if (faltaCliente) {
       setEstado({ tipo: 'error', texto: comprobante === 'A' ? 'Factura A: cargá el CUIT del receptor' : 'Cuenta corriente: identificá al cliente' });
@@ -1719,7 +1873,7 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
         void pedirMP({ accion: 'venta', id: cobroMPRef.current.id, ventaId });
       }
       fijarCobroMP(null);
-      const vueltoTxt = vuelto != null && vuelto > 0 ? ` · VUELTO ${pesos(vuelto)}` : '';
+      const vueltoTxt = vuelto != null && vuelto > 0 ? ` · VUELTO ${pesos(vuelto)}` : vueltoUsd > 0 ? ` · VUELTO ${pesos(vueltoUsd)} en pesos` : '';
       const compTxt = datos.prueba ? 'PRUEBA (sin ARCA)' : numero ?? ETIQUETA_COMP[comprobante];
       setEstado({
         tipo: 'ok',
@@ -1883,7 +2037,7 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
 
   const lineaFoco = foco?.tipo === 'linea' ? carrito.find((r) => r.sku === foco.sku) || null : null;
   const pagoFoco = foco?.tipo === 'pago' ? pagos[foco.idx] : null;
-  const tecladoVisible = !!lineaFoco || !!pagoFoco || esEfectivoSimple;
+  const tecladoVisible = !!lineaFoco || !!pagoFoco || esEfectivoSimple || (esDolaresSimple && !!dolar);
 
   // botón Cobrar: el mismo en la barra del celular y al pie de la columna en escritorio
   const cobrarDeshabilitado = carrito.length === 0 || cobrando || faltaCliente || (dividido && restante !== 0);
@@ -1966,6 +2120,17 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
               <option key={s.id} value={s.id} className="text-tinta">{s.nombre}</option>
             ))}
           </select>
+          {/* el dólar blue de Ámbito que usa la caja (3/12/2026) */}
+          <button
+            type="button"
+            onClick={abrirVerDolar}
+            className={unir(BOTON_CABECERA, dolar?.vieja ? 'bg-marca text-white' : 'bg-white/10 text-crema/80')}
+            title={dolar ? `Dólar blue de Ámbito · compra ${pesos(dolar.compra)} · venta ${pesos(dolar.venta)}` : 'Dólar blue: todavía no hay cotización'}
+            aria-label="Dólar blue"
+          >
+            <span className="text-xs font-semibold">Dólar</span>
+            <span className="importe">{dolar ? pesos(dolar.valor) : '—'}</span>
+          </button>
           {sesion && (
             <button type="button" onClick={abrirMovimiento} className={unir(BOTON_CABECERA, 'bg-white/10 text-crema/80')} title="Ingreso / retiro de efectivo" aria-label="Movimiento de efectivo">
               <IconoCaja d={ICONO.efectivo} />
@@ -1987,7 +2152,7 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
             <span className="hidden sm:inline">Dev.</span>
           </button>
           {sesion && (
-            <button type="button" onClick={() => { setModalCaja('cerrar'); setMontoBuf(''); }} className={unir(BOTON_CABECERA, 'bg-white/10 text-crema/80')} aria-label="Cerrar caja">
+            <button type="button" onClick={abrirCierre} className={unir(BOTON_CABECERA, 'bg-white/10 text-crema/80')} aria-label="Cerrar caja">
               <IconoCaja d={ICONO.candado} />
               <span className="hidden sm:inline">Cerrar caja</span>
             </button>
@@ -2488,12 +2653,13 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
                   vuelva la conexión, y el rechazo llegaría con el cliente ya ido. */}
               {sinRed && (
                 <p className="rounded-xl bg-marca-suave px-3 py-2 text-xs font-medium text-marca-hondo">
-                  Sin conexión: solo efectivo. La venta queda guardada en esta máquina y se envía sola al volver la red.
+                  Sin conexión: solo efectivo{dolar ? ' (pesos o dólares)' : ''}. La venta queda guardada en esta máquina y se envía sola al volver la red.
                 </p>
               )}
               <div className="grid grid-cols-2 gap-2">
                 {medios.map((m) => {
-                  const bloqueado = sinRed && m.id !== 'efectivo';
+                  // sin red, efectivo; y dólares si la cotización ya está guardada en la máquina
+                  const bloqueado = (sinRed && m.id !== 'efectivo' && !(m.id === 'dolares' && dolar)) || (m.id === 'dolares' && !dolar);
                   const elegido = medio === m.id && terminal === m.terminal;
                   return (
                   <button
@@ -2501,7 +2667,7 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
                     type="button"
                     disabled={bloqueado}
                     aria-pressed={elegido}
-                    title={bloqueado ? 'Sin conexión: solo efectivo' : undefined}
+                    title={bloqueado ? (m.id === 'dolares' ? 'Todavía no hay cotización del dólar' : 'Sin conexión: solo efectivo') : undefined}
                     onClick={() => { setMedio(m.id); setTerminal(m.terminal); }}
                     className={unir(
                       'min-h-12 rounded-xl border-2 px-2 py-3 text-base font-medium active:scale-[0.98] disabled:opacity-30',
@@ -2520,6 +2686,17 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
                   Dividir pago
                 </button>
               </div>
+              {/* EN DÓLARES: el total pasado a dólares con el blue de Ámbito (3/12/2026) */}
+              {esDolaresSimple && dolar && (
+                <div className="rounded-xl border-2 border-black/10 bg-white px-3 py-2.5">
+                  <p className="flex items-baseline justify-between gap-3">
+                    <span className="text-sm text-tinta/70">Total en dólares</span>
+                    <span className="importe text-2xl font-bold text-tinta">{textoUsd(comoDolares(totalFinal, dolar.valor))}</span>
+                  </p>
+                  <p className="text-xs text-tinta/60">Blue de Ámbito, venta {pesos(dolar.valor)} · {deCuando(dolar.fechaFuente)}</p>
+                  {dolar.vieja && <p className="mt-1 text-xs font-semibold text-marca-hondo">No se pudo actualizar desde {deCuando(dolar.verificadaEn)}: avisá a administración.</p>}
+                </div>
+              )}
             </>
           ) : (
             <div className="flex flex-col gap-1.5 rounded-xl border-2 border-black/10 p-2">
@@ -2529,11 +2706,15 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
               </div>
               {pagos.map((p, i) => {
                 const sel = foco?.tipo === 'pago' && foco.idx === i;
+                const enUsd = p.medio === 'dolares';
                 return (
                   <div key={i} className={'flex items-center gap-2 rounded-xl border-2 py-1 pl-3 pr-1 ' + (sel ? 'border-marca bg-marca-suave' : 'border-transparent bg-crema/60')}>
-                    <span className="min-w-0 flex-1 break-words text-sm font-medium">{p.medio === 'tarjeta' && p.terminal ? `Tarjeta ${TERMINAL_LABEL[p.terminal] ?? p.terminal}` : MEDIO_LABEL[p.medio] ?? p.medio}</span>
+                    <span className="min-w-0 flex-1 break-words text-sm font-medium">
+                      {p.medio === 'tarjeta' && p.terminal ? `Tarjeta ${TERMINAL_LABEL[p.terminal] ?? p.terminal}` : MEDIO_LABEL[p.medio] ?? p.medio}
+                      {enUsd && <span className="block text-xs font-normal text-tinta/60">cubre {pesos(pagosVenta[i]?.monto ?? 0)}{dolar ? ` · a ${pesos(dolar.valor)}` : ''}</span>}
+                    </span>
                     <button type="button" onClick={() => { setFoco({ tipo: 'pago', idx: i }); setCantBuf(''); }} className={unir('importe min-h-11 shrink-0 rounded-xl px-1 text-lg font-semibold', FOCO)}>
-                      {pesos(p.monto)}
+                      {enUsd ? textoUsd(p.usd ?? 0) : pesos(p.monto)}
                     </button>
                     <button type="button" onClick={() => quitarPago(i)} className={unir('grid size-11 shrink-0 place-items-center rounded-xl text-tinta/60 hover:text-marca-hondo', FOCO)} aria-label="Quitar pago">
                       <IconoCerrar className="size-5" />
@@ -2551,6 +2732,9 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
               <p className={'flex items-center justify-center gap-1 text-center text-sm font-semibold ' + (restante === 0 ? 'text-ok' : 'text-marca-hondo')}>
                 {restante === 0 ? <><IconoOk className="size-4 shrink-0" />Pagos completos</> : restante > 0 ? `Falta asignar ${pesos(restante)}` : `Sobran ${pesos(-restante)}`}
               </p>
+              {vueltoUsd > 0 && (
+                <p className="importe rounded-xl bg-ok-suave px-3 py-2 text-center text-base font-semibold text-ok">Vuelto {pesos(vueltoUsd)} en pesos</p>
+              )}
             </div>
           )}
 
@@ -2563,9 +2747,21 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
                   <span className="importe text-2xl font-semibold">{lineaFoco.cantidad}</span>
                 </>
               ) : pagoFoco ? (
+                pagoFoco.medio === 'dolares' ? (
+                  <>
+                    <span className="mr-2 truncate text-sm text-tinta/70">Dólares que entrega</span>
+                    <span className="importe text-2xl font-semibold">{textoUsd(pagoFoco.usd ?? 0)}</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="mr-2 truncate text-sm text-tinta/70">Monto · {MEDIO_LABEL[pagoFoco.medio]}</span>
+                    <span className="importe text-2xl font-semibold">{pesos(pagoFoco.monto)}</span>
+                  </>
+                )
+              ) : esDolaresSimple ? (
                 <>
-                  <span className="mr-2 truncate text-sm text-tinta/70">Monto · {MEDIO_LABEL[pagoFoco.medio]}</span>
-                  <span className="importe text-2xl font-semibold">{pesos(pagoFoco.monto)}</span>
+                  <span className="text-sm text-tinta/70">Paga con</span>
+                  <span className="importe text-2xl font-semibold">{textoUsd(pagaUsdN)}</span>
                 </>
               ) : (
                 <>
@@ -2582,6 +2778,17 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
               <button type="button" onClick={() => setPagaCon(String(total))} className={unir('min-h-11 rounded-xl border border-ok/20 bg-ok-suave py-2.5 text-sm font-semibold text-ok active:scale-[0.98]', FOCO)}>Justo</button>
               {[1000, 2000, 5000].map((n) => (
                 <button key={n} type="button" onClick={() => sumarCash(n)} className={unir('min-h-11 rounded-xl border border-black/10 bg-white py-2.5 text-sm font-medium active:scale-[0.98]', FOCO)}>+{n / 1000}k</button>
+              ))}
+            </div>
+          )}
+
+          {/* atajos de dólares: lo justo y los billetes redondos */}
+          {!lineaFoco && !pagoFoco && esDolaresSimple && dolar && (
+            <div className="grid grid-cols-4 gap-2">
+              {billetesSugeridos(totalFinal, dolar.valor).map((n, i) => (
+                <button key={n} type="button" onClick={() => { setFoco(null); setPagaUsd(String(n)); }} className={unir('importe min-h-11 rounded-xl border py-2.5 text-sm font-semibold active:scale-[0.98]', i === 0 ? 'border-ok/20 bg-ok-suave text-ok' : 'border-black/10 bg-white text-tinta', FOCO)}>
+                  {textoUsd(n)}
+                </button>
               ))}
             </div>
           )}
@@ -2610,6 +2817,15 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
           {vuelto != null && (
             <div className={`importe rounded-xl px-4 py-3 text-center text-lg font-semibold ${vuelto < 0 ? 'bg-marca-suave text-marca-hondo' : 'bg-ok-suave text-ok'}`}>
               {vuelto < 0 ? `Faltan ${pesos(-vuelto)}` : `Vuelto ${pesos(vuelto)}`}
+            </div>
+          )}
+          {cobroUsd && (
+            <div className={`rounded-xl px-4 py-3 text-center ${cobroUsd.falta > 0 ? 'bg-marca-suave text-marca-hondo' : 'bg-ok-suave text-ok'}`}>
+              <p className="importe text-lg font-semibold">
+                {cobroUsd.falta > 0 ? `Faltan ${pesos(cobroUsd.falta)}` : `Vuelto ${pesos(cobroUsd.vuelto)} en pesos`}
+              </p>
+              <p className="importe text-xs opacity-80">{textoUsd(pagaUsdN)} × {pesos(dolar?.valor ?? 0)} = {pesos(cobroUsd.recibido)}</p>
+              {cobroUsd.falta > 0 && <p className="text-xs">Pedí más dólares o tocá «Dividir pago» para el resto.</p>}
             </div>
           )}
 
@@ -2721,7 +2937,7 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
         ) : (
           <>
             <Boton variante="secundario" onClick={() => setModalCaja(null)}>Cancelar</Boton>
-            <Boton onClick={cerrarCaja} disabled={cerrando || montoBuf === ''} cargando={cerrando}>
+            <Boton onClick={cerrarCaja} disabled={cerrando || montoBuf === '' || ((dolaresTurno ?? 0) > 0 && usdBuf === '')} cargando={cerrando}>
               {cerrando ? 'Cerrando…' : 'Cerrar y arquear'}
             </Boton>
           </>
@@ -2778,18 +2994,79 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
             <Entrada
               value={montoBuf}
               onChange={(e) => setMontoBuf(e.target.value.replace(/[^\d]/g, ''))}
-              placeholder="Efectivo contado"
-              aria-label="Efectivo contado"
+              placeholder="Efectivo contado (pesos)"
+              aria-label="Efectivo contado en pesos"
               inputMode="numeric"
               autoFocus
               className="mt-3"
             />
+            {/* en el turno entraron dólares: se cuentan aparte (3/12/2026) */}
+            {(dolaresTurno ?? 0) > 0 && (
+              <div className="mt-3">
+                <p className="mb-1 text-sm text-tinta/70">En este turno entraron <b className="importe text-tinta">{textoUsd(dolaresTurno ?? 0)}</b>. Contalos aparte:</p>
+                <Entrada
+                  value={usdBuf}
+                  onChange={(e) => setUsdBuf(e.target.value.replace(/[^\d]/g, ''))}
+                  placeholder="Dólares contados (US$)"
+                  aria-label="Dólares contados"
+                  inputMode="numeric"
+                />
+              </div>
+            )}
             {cola.length > 0 && (
               <Aviso tono="atencion" className="mt-2">
                 {cuantos(cola.length, 'venta')} sin mandar. Al cerrar se {cola.length === 1 ? 'manda' : 'mandan'} primero. Si no hay conexión, la caja no se cierra hasta que {cola.length === 1 ? 'salga' : 'salgan'}.
               </Aviso>
             )}
           </>
+        )}
+      </Modal>
+
+      {/* ---- el dólar blue de Ámbito ---- */}
+      <Modal
+        abierto={verDolar}
+        onCerrar={() => { setVerDolar(false); setTimeout(() => inputRef.current?.focus(), 60); }}
+        titulo="Dólar blue · Ámbito"
+        descripcion="Con este valor la caja pasa a pesos lo que el cliente paga en dólares."
+        pie={<>
+          <Boton variante="secundario" onClick={actualizarDolarAhora} cargando={actualizandoDolar}>{actualizandoDolar ? 'Leyendo…' : 'Actualizar ahora'}</Boton>
+          <Boton onClick={() => setVerDolar(false)}>Listo</Boton>
+        </>}
+      >
+        {dolar ? (
+          <div className="space-y-3 text-tinta">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-xl border-2 border-black/10 px-4 py-3">
+                <p className={ROTULO}>Compra</p>
+                <p className="importe text-3xl font-bold">{pesos(dolar.compra)}</p>
+              </div>
+              <div className="rounded-xl bg-tinta px-4 py-3 text-white">
+                <p className="text-xs font-semibold uppercase tracking-[0.08em] text-white/60">Venta · la usa la caja</p>
+                <p className="importe text-3xl font-bold">{pesos(dolar.venta)}</p>
+              </div>
+            </div>
+            <p className="text-sm text-tinta/70">Publicado por Ámbito {deCuando(dolar.fechaFuente)}. Se vuelve a leer cada 10 minutos.</p>
+            {dolar.vieja && (
+              <Aviso tono="error" titulo="No se pudo actualizar">
+                La última lectura buena es de {deCuando(dolar.verificadaEn)}. Tocá «Actualizar ahora» o avisá a administración.
+              </Aviso>
+            )}
+            {dolarDias && dolarDias.length > 0 && (
+              <div>
+                <p className={ROTULO}>Los últimos días</p>
+                <ul className="mt-1 divide-y divide-black/5">
+                  {dolarDias.map((d) => (
+                    <li key={d.dia} className="flex justify-between gap-3 py-1.5 text-sm">
+                      <span className="text-tinta/70">{new Date(`${d.dia}T12:00:00-03:00`).toLocaleDateString('es-AR', { weekday: 'long', day: '2-digit', month: '2-digit' })}</span>
+                      <span className="importe">compra {pesos(d.compra)} · venta <b>{pesos(d.venta)}</b></span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        ) : (
+          <Aviso tono="atencion" titulo="Todavía no hay cotización">Hasta que cargue, no se puede cobrar en dólares. Tocá «Actualizar ahora».</Aviso>
         )}
       </Modal>
 
@@ -2962,7 +3239,7 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
                 <button
                   key={v.id}
                   type="button"
-                  onClick={() => { setDevVenta(v); setDevolver({}); }}
+                  onClick={() => elegirParaDevolver(v)}
                   className={unir('min-h-11 rounded-xl border-2 border-black/10 px-3 py-2.5 text-left hover:border-marca', FOCO)}
                 >
                   <span className="flex justify-between gap-3">
@@ -3005,7 +3282,8 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
                 <option value="otro">Otro medio</option>
               </Selector>
               <p className="mt-1 text-xs text-tinta/70">
-                {devMedio === 'mercadopago' ? 'Solo si se pagó con Mercado Pago. La autoriza un dueño: con su PIN acá o a distancia desde su celular.'
+                {cobradaPorPedidosYa(devVenta) && devMedio !== 'efectivo' ? 'Se cobró por PedidosYa: la plata la devuelve PedidosYa, no sale de esta caja.'
+                  : devMedio === 'mercadopago' ? 'Solo si se pagó con Mercado Pago. La autoriza un dueño: con su PIN acá o a distancia desde su celular.'
                   : devMedio === 'otro' ? 'Si se pagó con tarjeta, devolvela en el mismo posnet con el que se cobró.'
                   : 'Queda anotada como egreso de esta caja.'}
               </p>
@@ -3139,8 +3417,8 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
               items: d.items.map((i: any) => ({ cantidad: i.cantidad, nombre: i.nombre, precioUnitario: i.precioUnitario, total: i.total })),
               total: d.total,
               descuento: d.descuento,
-              pagos: d.pagos.map((p: any) => ({ medio: p.medio, monto: p.monto, terminal: p.terminal ?? undefined })),
-              vuelto: null,
+              pagos: d.pagos.map((p: any) => ({ medio: p.medio, monto: p.monto, terminal: p.terminal ?? undefined, usd: p.usd ?? undefined, cotizacion: p.cotizacion ?? undefined })),
+              vuelto: d.pagos.reduce((s: number, p: any) => s + (Number(p.vuelto) || 0), 0) || null,
               dni: d.cliente?.dni ?? undefined,
             });
           }}
@@ -3259,7 +3537,7 @@ function TicketPrint({ t }: { t: TicketData | null }) {
         </div>
         {t.pagos.map((p, i) => (
           <div key={i} style={{ display: 'flex', justifyContent: 'space-between' }}>
-            <span>{MEDIO_LABEL[p.medio] ?? p.medio}</span>
+            <span>{p.medio === 'dolares' && p.usd ? `Dólares ${textoUsd(p.usd)}${p.cotizacion ? ` a ${pesos(p.cotizacion)}` : ''}` : MEDIO_LABEL[p.medio] ?? p.medio}</span>
             <span>{pesos(p.monto)}</span>
           </div>
         ))}

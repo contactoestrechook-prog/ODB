@@ -5,7 +5,9 @@ import { BotonAnular } from './BotonAnular';
 import { Boton, BotonLink, Cargando, Entrada, Kpi, Monto, Pestanas, TablaResponsiva, Tarjeta, TarjetaCabecera, FOCO, unir } from './kit';
 import { fechaHora, pesos } from '../lib/formato';
 
-const MEDIO_LABEL: Record<string, string> = { efectivo: 'Efectivo', mercadopago: 'Mercado Pago', tarjeta: 'Tarjeta', cta_cte: 'Cuenta corriente' };
+const MEDIO_LABEL: Record<string, string> = {
+  efectivo: 'Efectivo', dolares: 'Dólares', mercadopago: 'Mercado Pago', tarjeta: 'Tarjeta', transferencia: 'Transferencia', cta_cte: 'Cuenta corriente', pedidosya: 'PedidosYa',
+};
 
 const TABS = [['dia', 'Del día'], ['sucursal', 'Por sucursal'], ['medios', 'Medios de pago'], ['anuladas', 'Anuladas'], ['buscar', 'Buscar ticket']] as const;
 
@@ -76,7 +78,7 @@ export function VentasWorkspace({ resumen, ventas, sucursales }: { resumen: any;
       )}
 
       {tab === 'medios' && (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {Object.entries(MEDIO_LABEL).map(([k, label]) => (
             <button key={k} type="button" aria-pressed={medio === k} onClick={() => setMedio(medio === k ? '' : k)} className={tarjetaFiltro(medio === k)}>
               <p className="truncate text-sm font-semibold text-tinta">{label}</p>

@@ -57,6 +57,7 @@ const RUTAS_POR_ROL: Record<string, string[]> = {
     '/comparador', // proveedores y sus listas
     '/listas', // listas de precios de proveedor
     '/stock', // stock completo: existencias, ajustes, mermas, transferencias
+    '/retiros-socios', // lo que se lleva cada socio, al costo (3/12/2026); anular, solo el dueño
     '/inventario', // inventario de un producto: cuánto hay, cómo se movió, ventas y costos (5/11/2026)
     '/productos', // catálogo: alta de productos que llegan sin estar cargados
     '/precios', // verificador de precios del salón (equipo de mano con lector)

@@ -53,6 +53,7 @@ import { GpsModule } from './gps/gps.module';
 import { ListasVentaModule } from './listas-venta/listas-venta.module';
 import { ChequesModule } from './cheques/cheques.module';
 import { CajaDuenoModule } from './caja-dueno/caja-dueno.module';
+import { RetirosSociosModule } from './retiros-socios/retiros-socios.module';
 import { PresupuestosModule } from './presupuestos/presupuestos.module';
 import { SyncModule } from './sync/sync.module';
 import { TiendanubeModule } from './tiendanube/tiendanube.module';
@@ -125,6 +126,7 @@ import { ScheduleModule } from '@nestjs/schedule';
     ListasVentaModule,
     ChequesModule,
     CajaDuenoModule,
+    RetirosSociosModule,
     PresupuestosModule,
     SyncModule,
     TiendanubeModule,

@@ -9,6 +9,8 @@ export type RecepcionGuardada = {
   forma: 'foto' | 'escaneo' | 'mano' | null; lecturaId: string | null; tieneFoto: boolean;
   creadoEn: string; quien: string | null; modificadoEn: string | null; modifico: string | null;
   cerradaCon: string | null; cerradaEn: string | null; motivo: string | null;
+  /** pasó a bodega con «Sumar mercadería por remito», sin factura (3/12/2026) */
+  cerradaPorRemito?: boolean;
   proveedor: { id: string; nombre: string } | null; sucursal: { id: string; nombre: string } | null;
   sePuedeCorregir: boolean;
   items: { sku: string | null; nombre: string; cantidad: number; papel: number | null; vencimiento: string | null; unidad?: Unidad }[];

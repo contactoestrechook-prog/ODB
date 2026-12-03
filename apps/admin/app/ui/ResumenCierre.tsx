@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Aviso, Boton, Cargando, IconoOk, ROTULO, TextoClaro, unir } from './kit';
 import { fechaHora, pesos } from '../lib/formato';
 import { cuantos } from '../lib/texto-claro';
+import { textoUsd } from '../lib/dolares';
 
 // Planilla de cierre de una sesión de caja. Con la caja ABIERTA dice cómo va
 // (qué tendría que haber en el cajón); CERRADA, cómo terminó: ventas, cada
@@ -12,9 +13,12 @@ import { cuantos } from '../lib/texto-claro';
 export type ResumenCierreDatos = {
   sesion: { id: string; caja: string | null; sucursal: string | null; cajero: string | null; abiertaEn: string; cerradaEn: string | null; cerrada: boolean };
   ventas: { cantidad: number; total: number; anuladas: number };
-  medios: { clave: string; medio: string; etiqueta: string; monto: number; pagos: number }[];
+  medios: { clave: string; medio: string; etiqueta: string; monto: number; pagos: number; usd?: number }[];
   cobrado: number;
-  efectivo: { base: number; ventas: number; ingresos: number; egresos: number; esperado: number; contado: number | null; diferencia: number | null };
+  // vueltosDolares: el vuelto en pesos de los cobros en dólares (sale del cajón de pesos)
+  efectivo: { base: number; ventas: number; ingresos: number; egresos: number; vueltosDolares?: number; esperado: number; contado: number | null; diferencia: number | null };
+  // los dólares del cajón (3/12/2026): solo si en el turno entraron dólares
+  dolares?: { esperado: number; contado: number | null; diferencia: number | null } | null;
   movimientos: { tipo: string; monto: number; motivo: string; creadoEn: string; usuario: string | null }[];
 };
 
@@ -48,16 +52,20 @@ function imprimirPlanilla(d: ResumenCierreDatos) {
 <table><tr><th>Ventas</th><th class="n">Total</th></tr>
 <tr><td>${cuantos(d.ventas.cantidad, 'venta')}${d.ventas.anuladas ? ' · ' + cuantos(d.ventas.anuladas, 'anulada') : ''}</td><td class="n">${pesos(d.ventas.total)}</td></tr></table>
 <table><tr><th>Cobrado por medio</th><th class="n">Cobros</th><th class="n">Monto</th></tr>
-${d.medios.map((m) => `<tr><td>${esc(m.etiqueta)}</td><td class="n">${m.pagos}</td><td class="n">${pesos(m.monto)}</td></tr>`).join('')}
+${d.medios.map((m) => `<tr><td>${esc(m.etiqueta)}${m.usd ? ' (' + textoUsd(m.usd) + ')' : ''}</td><td class="n">${m.pagos}</td><td class="n">${pesos(m.monto)}</td></tr>`).join('')}
 <tr class="tot"><td>Total cobrado</td><td></td><td class="n">${pesos(d.cobrado)}</td></tr></table>
 <table><tr><th>Arqueo de efectivo</th><th class="n"></th></tr>
 <tr><td>Base inicial</td><td class="n">${pesos(d.efectivo.base)}</td></tr>
 <tr><td>+ Ventas en efectivo</td><td class="n">${pesos(d.efectivo.ventas)}</td></tr>
+${d.efectivo.vueltosDolares ? `<tr><td>− Vueltos de cobros en dólares</td><td class="n">${pesos(d.efectivo.vueltosDolares)}</td></tr>` : ''}
 ${d.efectivo.ingresos ? `<tr><td>+ Ingresos de caja</td><td class="n">${pesos(d.efectivo.ingresos)}</td></tr>` : ''}
 ${d.efectivo.egresos ? `<tr><td>− Retiros de caja</td><td class="n">${pesos(d.efectivo.egresos)}</td></tr>` : ''}
 <tr class="tot"><td>${d.sesion.cerrada ? 'Tenía que haber' : 'Tiene que haber en el cajón'}</td><td class="n">${pesos(d.efectivo.esperado)}</td></tr>
 ${filaDif}</table>
-${d.movimientos.length ? `<table><tr><th>Movimientos de caja</th><th></th><th class="n"></th></tr>${d.movimientos.map((m) => `<tr><td class="small">${fechaHora(m.creadoEn)}</td><td>${esc(m.motivo)}${m.usuario ? ' · ' + esc(m.usuario) : ''}</td><td class="n">${m.tipo === 'egreso' ? '−' : '+'}${pesos(m.monto)}</td></tr>`).join('')}</table>` : ''}
+${d.dolares ? `<table><tr><th>Dólares</th><th class="n"></th></tr>
+<tr class="tot"><td>${d.sesion.cerrada ? 'Tenía que haber' : 'Tiene que haber en el cajón'}</td><td class="n">${textoUsd(d.dolares.esperado)}</td></tr>
+${d.sesion.cerrada && d.dolares.contado != null ? `<tr><td>Contado</td><td class="n">${textoUsd(d.dolares.contado)}</td></tr><tr class="dif"><td>${!d.dolares.diferencia ? 'Cerró justo' : d.dolares.diferencia < 0 ? 'Faltaron dólares' : 'Sobraron dólares'}</td><td class="n">${!d.dolares.diferencia ? '' : (d.dolares.diferencia > 0 ? '+' : '') + textoUsd(d.dolares.diferencia)}</td></tr>` : ''}</table>` : ''}
+${d.movimientos.length ? `<table><tr><th>Movimientos de caja</th><th></th><th class="n"></th></tr>${d.movimientos.map((m) => `<tr><td class="small">${fechaHora(m.creadoEn)}</td><td>${esc(m.motivo).replace(/\n/g, '<br>')}${m.usuario ? '<br><span class="small">' + esc(m.usuario) + '</span>' : ''}</td><td class="n">${m.tipo === 'egreso' ? '−' : '+'}${pesos(m.monto)}</td></tr>`).join('')}</table>` : ''}
 <p class="small">Impreso ${new Date().toLocaleString('es-AR')}</p>
 <script>window.onload = function(){ window.print(); }</script>
 </body></html>`;
@@ -87,6 +95,7 @@ export function ResumenCierre({ sesionId, recargar = 0, imprimible = true }: { s
   const filas: [string, string, string?][] = [
     ['Base inicial', pesos(d.efectivo.base)],
     ['+ Ventas en efectivo', pesos(d.efectivo.ventas)],
+    ...(d.efectivo.vueltosDolares ? [['− Vueltos de cobros en dólares', pesos(d.efectivo.vueltosDolares)] as [string, string]] : []),
     ...(d.efectivo.ingresos ? [['+ Ingresos de caja', pesos(d.efectivo.ingresos)] as [string, string]] : []),
     ...(d.efectivo.egresos ? [['− Retiros de caja', pesos(d.efectivo.egresos)] as [string, string]] : []),
   ];
@@ -124,6 +133,7 @@ export function ResumenCierre({ sesionId, recargar = 0, imprimible = true }: { s
               <li key={m.clave} className="flex items-baseline gap-3 border-t border-black/[0.06] px-3 py-2">
                 <div className="min-w-0 flex-1">
                   <span className="break-words">{m.etiqueta}</span>
+                  {m.usd ? <span className="importe ml-2 whitespace-nowrap text-xs font-semibold text-tinta">{textoUsd(m.usd)}</span> : null}
                   <span className="ml-2 whitespace-nowrap text-xs text-tinta/60">{m.pagos} cobro{m.pagos === 1 ? '' : 's'}</span>
                 </div>
                 <span className="importe shrink-0 font-medium">{pesos(m.monto)}</span>
@@ -153,6 +163,25 @@ export function ResumenCierre({ sesionId, recargar = 0, imprimible = true }: { s
           )}
         </div>
       </section>
+
+      {/* dólares: se cuentan aparte de los pesos (3/12/2026) */}
+      {d.dolares && (
+        <section className="overflow-hidden rounded-xl border border-black/[0.06]">
+          <p className={unir(ROTULO, cabeceraSeccion)}>Dólares</p>
+          <div className="px-3 py-2 text-sm">
+            <p className="flex justify-between gap-3 font-semibold"><span className="min-w-0">{d.sesion.cerrada ? 'Tenía que haber' : 'Tiene que haber en el cajón'}</span><span className="importe shrink-0">{textoUsd(d.dolares.esperado)}</span></p>
+            {d.sesion.cerrada && d.dolares.contado != null && (
+              <>
+                <p className="flex justify-between gap-3 py-0.5"><span className="text-tinta/70">Contado</span><span className="importe shrink-0">{textoUsd(d.dolares.contado)}</span></p>
+                <p className={'mt-1 flex justify-between gap-3 rounded-xl px-2 py-1.5 font-bold ' + (!d.dolares.diferencia ? 'bg-ok-suave text-ok' : d.dolares.diferencia < 0 ? 'bg-marca-suave text-marca-hondo' : 'bg-atencion-suave text-atencion')}>
+                  <span className="inline-flex min-w-0 items-center gap-1">{!d.dolares.diferencia ? <>Cerró justo <IconoOk className="size-4 shrink-0" /></> : d.dolares.diferencia < 0 ? 'Faltaron dólares' : 'Sobraron dólares'}</span>
+                  <span className="importe shrink-0">{!d.dolares.diferencia ? '' : (d.dolares.diferencia > 0 ? '+' : '') + textoUsd(d.dolares.diferencia)}</span>
+                </p>
+              </>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* movimientos */}
       {d.movimientos.length > 0 && (

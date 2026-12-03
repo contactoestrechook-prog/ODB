@@ -853,11 +853,11 @@ export class ListasService {
       .map(([, v]) => String(v).replace(/\D/g, ''));
   }
 
-  /** El original al bucket privado; null si no se pudo (no frena nada). */
-  private async guardarOriginal(archivo: { buffer: Buffer; mimetype: string }, esPdf: boolean): Promise<string | null> {
+  /** El original al bucket privado; null si no se pudo (no frena nada). También la foto de un remito (carpeta 'remitos'). */
+  async guardarOriginal(archivo: { buffer: Buffer; mimetype: string }, esPdf: boolean, carpeta: 'facturas' | 'remitos' = 'facturas'): Promise<string | null> {
     try {
       const ext = esPdf ? 'pdf' : (archivo.mimetype.split('/')[1] || 'jpg').replace('jpeg', 'jpg');
-      const ruta = `facturas/${new Date().toISOString().slice(0, 7)}/${crypto.randomUUID()}.${ext}`;
+      const ruta = `${carpeta}/${new Date().toISOString().slice(0, 7)}/${crypto.randomUUID()}.${ext}`;
       const { error: errSubida } = await this.db.storage
         .from('comprobantes')
         .upload(ruta, archivo.buffer, { contentType: esPdf ? 'application/pdf' : archivo.mimetype });

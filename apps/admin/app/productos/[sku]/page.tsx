@@ -15,6 +15,7 @@ const TIPO_MOV: Record<string, string> = {
   merma: 'Merma',
   transferencia_salida: 'Transf. salida',
   transferencia_entrada: 'Transf. entrada',
+  retiro_socio: 'Retiro de socio',
 };
 
 export const dynamic = 'force-dynamic';

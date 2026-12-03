@@ -3,7 +3,7 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE } from '../supabase.provider';
 import { FacturacionService } from '../facturacion/facturacion.service';
 import { CajaService, mensajeSinEfectivo } from '../caja/caja.service';
-import { etiquetaMedio } from '../caja/cierre';
+import { etiquetaMedio, etiquetaPago } from '../caja/cierre';
 import { MercadoPagoService } from '../mercadopago/mercadopago.service';
 import { enviarImagenWhatsapp, enviarTextoWhatsapp } from '../comun/whatsapp';
 import { cartelPedido, nombreParaCartel } from '../comun/cartel-pedido';
@@ -24,7 +24,9 @@ export type CrearVentaDto = {
   // encargado (gondolaToken, atado a ese producto y a ese precio)
   items: { sku: string; cantidad: number; precioGondola?: number; gondolaToken?: string }[];
   // terminal: con cuál posnet se cobró la tarjeta (getnet/clover) — Sant Thomas tiene los dos
-  pagos: { medio: string; monto: number; terminal?: string }[];
+  // en dólares (medio 'dolares'): usd = los dólares que entregó el cliente y cotizacion_id = la
+  // lectura del blue que mostró la caja; la base pone la cotización y el vuelto (3/12/2026)
+  pagos: { medio: string; monto: number; terminal?: string; usd?: number; cotizacion_id?: string }[];
   clienteDni?: string;
   // el cliente que se eligió en la caja (3/12/2026): los de cuenta corriente y las
   // empresas suelen tener CUIT y no DNI, y un CUIT puede ser varias cuentas
@@ -843,6 +845,21 @@ export class VentasService {
   }
 
   async listar(f: { limite?: number; estado?: string; sucursalId?: string; medioPago?: string; dias?: number; buscar?: string } = {}) {
+    // Con un medio elegido se buscan primero los pagos de ese medio: antes se
+    // miraban las últimas 300 ventas y se filtraba ahí, así que una venta de
+    // PedidosYa de hace unos días ya no aparecía (3/12/2026).
+    let ventasDelMedio: string[] | null = null;
+    if (f.medioPago) {
+      const { data: ps, error: errPagos } = await this.db
+        .from('pagos')
+        .select('venta_id')
+        .eq('medio', f.medioPago)
+        .order('creado_en', { ascending: false })
+        .limit(200);
+      if (errPagos) throw new BadRequestException(errPagos.message);
+      ventasDelMedio = [...new Set(((ps ?? []) as any[]).map((p) => p.venta_id).filter(Boolean))];
+      if (!ventasDelMedio.length) return [];
+    }
     let query = this.db
       .from('ventas')
       .select(
@@ -854,6 +871,7 @@ export class VentasService {
       )
       .order('vendida_en', { ascending: false })
       .limit(Math.min((f.medioPago || f.buscar) ? 300 : (f.limite ?? 30), 300));
+    if (ventasDelMedio) query = query.in('id', ventasDelMedio);
     if (f.estado) query = query.eq('estado', f.estado);
     if (f.sucursalId) query = query.eq('sucursal_id', f.sucursalId);
     if (f.dias) query = query.gte('vendida_en', new Date(Date.now() - f.dias * 86400_000).toISOString());
@@ -893,7 +911,7 @@ export class VentasService {
          sucursal:sucursales(nombre),
          cliente:clientes(id, dni, nombre, tipo),
          items:ventas_items(cantidad, precio_unitario, producto:productos(sku, nombre)),
-         pagos(id, medio, monto, terminal, mp_payment_id)`,
+         pagos(id, medio, monto, terminal, mp_payment_id, monto_usd, cotizacion, vuelto)`,
       )
       .eq('id', ventaId)
       .maybeSingle();
@@ -938,7 +956,11 @@ export class VentasService {
         terminal: p.terminal ?? null,
         monto: Number(p.monto),
         mpPaymentId: p.mp_payment_id ?? null,
-        etiqueta: etiquetaMedio(p.medio, p.terminal),
+        // en dólares: cuántos entregó, a cuánto y el vuelto en pesos (3/12/2026)
+        usd: p.monto_usd != null ? Number(p.monto_usd) : null,
+        cotizacion: p.cotizacion != null ? Number(p.cotizacion) : null,
+        vuelto: p.vuelto != null ? Number(p.vuelto) : null,
+        etiqueta: etiquetaPago({ medio: p.medio, terminal: p.terminal, usd: p.monto_usd, cotizacion: p.cotizacion }),
       })),
       comprobantes: (comprobantes ?? []).map((c: any) => ({
         id: c.id,
@@ -1111,7 +1133,7 @@ export class VentasService {
     const motivo = String(d.motivo ?? '').trim().slice(0, 300);
     const { data: fila, error: errVenta } = await this.db
       .from('ventas')
-      .select('id, total, estado, es_prueba, sucursal_id, sesion:sesiones_caja(usuario_id, cerrada_en), pagos(medio, monto, terminal)')
+      .select('id, total, estado, es_prueba, sucursal_id, sesion:sesiones_caja(usuario_id, cerrada_en), pagos(medio, monto, terminal, monto_usd, vuelto)')
       .eq('id', ventaId)
       .maybeSingle();
     frenarSiEsCorte(errVenta);
@@ -1119,7 +1141,10 @@ export class VentasService {
     if (!fila) throw new BadRequestException('Ese ticket no existe');
     const v = fila as any;
     if (v.estado !== 'completada') throw new BadRequestException('Ese ticket ya está anulado');
-    const pagos = ((v.pagos ?? []) as any[]).map((p) => ({ medio: String(p.medio), monto: Number(p.monto), terminal: p.terminal ?? null }));
+    const pagos = ((v.pagos ?? []) as any[]).map((p) => ({
+      medio: String(p.medio), monto: Number(p.monto), terminal: p.terminal ?? null,
+      ...(p.medio === 'dolares' ? { usd: Number(p.monto_usd) || 0, vuelto: Number(p.vuelto) || 0 } : {}),
+    }));
 
     if (!d.esDueno && pagos.some((p) => p.medio === 'mercadopago')) {
       throw new ForbiddenException('Se pagó con Mercado Pago, así que la plata la devuelve un dueño. Este ticket lo anula un dueño con su usuario.');
@@ -1170,10 +1195,15 @@ export class VentasService {
     const queHacer = pagos.map((p) => {
       const monto = plata(p.monto);
       if (p.medio === 'efectivo') return `Devolvele ${monto} en efectivo.`;
+      if (p.medio === 'dolares') {
+        const usd = `US$ ${Number((p as any).usd || 0).toLocaleString('es-AR', { maximumFractionDigits: 2 })}`;
+        return Number((p as any).vuelto) > 0 ? `Devolvele ${usd} y que te devuelva el vuelto de ${plata((p as any).vuelto)}.` : `Devolvele ${usd}.`;
+      }
       if (p.medio === 'mercadopago') return porMP ? `Mercado Pago ya devolvió ${plata(plan!.disponible)}.` : v.es_prueba ? `Los ${monto} de Mercado Pago se cobraron con el Crack: devolvelos desde ahí.` : `Devolvé ${monto} desde la app de Mercado Pago: no vuelven solos.`;
       if (p.medio === 'tarjeta') return `Anulá ${monto} en el posnet${p.terminal === 'getnet' ? ' Getnet' : p.terminal === 'clover' ? ' Clover' : ''}.`;
       if (p.medio === 'cta_cte') return `La deuda de ${monto} no se saca sola: corregila en Cuentas corrientes.`;
       if (p.medio === 'transferencia') return `Los ${monto} de la transferencia se devuelven desde el banco: avisale a administración.`;
+      if (p.medio === 'pedidosya') return `Los ${monto} los cobró PedidosYa: el pedido se cancela o se reclama desde PedidosYa. Avisale a administración.`;
       return `Quedan ${monto} para devolver (${etiquetaMedio(p.medio, p.terminal)}).`;
     });
     await this.control('anulacion', ventaId, v.sucursal_id, {

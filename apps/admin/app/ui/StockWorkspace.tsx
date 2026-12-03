@@ -29,7 +29,7 @@ const num = (n: any) => numero(n ?? 0);
 const MOV_LABEL: Record<string, string> = {
   venta: 'Venta', devolucion: 'Devolución', compra: 'Compra', ajuste: 'Ajuste', merma: 'Merma',
   transferencia_salida: 'Transf. salida', transferencia_entrada: 'Transf. entrada',
-  reserva: 'Reserva', liberacion_reserva: 'Reserva liberada',
+  reserva: 'Reserva', liberacion_reserva: 'Reserva liberada', retiro_socio: 'Retiro de socio',
 };
 
 // Productos va primero: la lista con todos los filtros (10/11/2026)

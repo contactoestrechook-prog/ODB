@@ -13,21 +13,16 @@
 //    estaba haciendo; tocándola se vuelve a abrir. Si llega algo nuevo, se despliega solo.
 // Los avisos nunca se desmontan (solo se esconden): la alarma sigue sonando hasta que alguien
 // los atienda, como manda la regla con candado (lib/alarma-pedido.ts).
+//
+// 3/12/2026 (Leandro: «los carteles emergentes no se pueden minimizar. corregir»): «Achicar»
+// salía solo con una ventana abierta; con la pantalla libre los avisos tapaban lo de abajo sin
+// forma de correrlos. Ahora se achican siempre que haya alguno, con ventana o sin ella.
 
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { FOCO, unir } from './kit';
 import { nombreDeAviso, textoDeSolapa } from '../lib/pila-avisos';
 
-const suscribirVentana = (avisar: () => void) => {
-  const mo = new MutationObserver(avisar);
-  mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-modal-abierto'] });
-  return () => mo.disconnect();
-};
-const hayVentana = () => document.documentElement.dataset.modalAbierto === '1';
-const enServidor = () => false;
-
 export function PilaAvisos({ className, children }: { className?: string; children: ReactNode }) {
-  const ventana = useSyncExternalStore(suscribirVentana, hayVentana, enServidor);
   const caja = useRef<HTMLDivElement>(null);
   const [avisos, setAvisos] = useState<string[]>([]);
   const [achicada, setAchicada] = useState(false);
@@ -51,14 +46,14 @@ export function PilaAvisos({ className, children }: { className?: string; childr
     return () => { mo.disconnect(); cancelAnimationFrame(primera); };
   }, []);
 
-  const conVentana = ventana && avisos.length > 0;
-  const esconder = conVentana && achicada;
+  const hayAvisos = avisos.length > 0;
+  const esconder = hayAvisos && achicada;
 
   return (
     <div className={className}>
-      {conVentana && (achicada ? (
+      {hayAvisos && (achicada ? (
         <button type="button" onClick={() => setAchicada(false)} aria-label={`Ver: ${avisos.map(nombreDeAviso).join(', ')}`}
-          className={unir('flex w-full items-center gap-2 rounded-full bg-marca py-2 pl-3 pr-4 text-left text-sm font-semibold text-white shadow-flotante hover:bg-marca-hondo', FOCO)}>
+          className={unir('flex min-h-11 w-full items-center gap-2 rounded-full bg-marca py-2 pl-3 pr-4 text-left text-sm font-semibold text-white shadow-flotante hover:bg-marca-hondo', FOCO)}>
           <span className="relative flex size-2.5 shrink-0" aria-hidden="true">
             <span className="absolute inline-flex size-full animate-ping rounded-full bg-white/70 motion-reduce:animate-none" />
             <span className="relative inline-flex size-2.5 rounded-full bg-white" />
@@ -68,8 +63,8 @@ export function PilaAvisos({ className, children }: { className?: string; childr
         </button>
       ) : (
         <button type="button" onClick={() => setAchicada(true)}
-          className={unir('flex w-full items-center justify-center gap-1.5 rounded-xl bg-tinta px-3 py-2 text-xs font-semibold text-white shadow-flotante hover:bg-tinta-2', FOCO)}>
-          <span aria-hidden="true">↘</span> Achicar y seguir con lo que estabas haciendo
+          className={unir('flex min-h-11 w-full items-center justify-center rounded-xl bg-tinta px-3 py-2 text-sm font-semibold text-white shadow-flotante hover:bg-tinta-2', FOCO)}>
+          {avisos.length > 1 ? 'Achicar los avisos' : 'Achicar el aviso'}
         </button>
       ))}
       {/* siempre montados: escondidos o no, siguen mirando y sonando */}

@@ -22,7 +22,11 @@ export type Tarjeta = {
   comoSeCruzo?: 'numero' | 'foto' | 'persona' | null;
   revisada?: { quien: string | null; en: string; nota: string | null } | null;
   reclamo?: string;
-  remito?: { id: string; numero: string | null; orden: number | null; total: number; quien: string | null; sinPrecio: boolean; marcadoSinFactura: boolean; nuncaFactura: boolean; items: { sku: string | null; nombre: string; cantidad: number }[] };
+  remito?: {
+    id: string; numero: string | null; orden: number | null; total: number; quien: string | null; sinPrecio: boolean; marcadoSinFactura: boolean; nuncaFactura: boolean; items: { sku: string | null; nombre: string; cantidad: number }[];
+    // cargado con «Sumar mercadería por remito» (3/12/2026): ya dice cómo se pagó
+    porRemito?: boolean; tieneFoto?: boolean; pago?: { forma: string; monto: number; texto: string } | null;
+  };
   remitosPosibles?: { id: string; numero: string | null; creadoEn: string; orden: number | null }[];
 };
 export type Tablero = { tarjetas: Tarjeta[]; resumen: { revisar: number; espera: number; lista: number; sinFactura: number; solas: number; aReclamar: number } };
@@ -63,7 +67,7 @@ export function sePuedeConVarias(ts: Tarjeta[]): { unir: boolean; revisar: boole
   }
   if (todas((t) => t.clase === 'cruce' && t.estado === 'revisar')) return { ...no, revisar: true };
   if (todas((t) => t.clase === 'remito' && t.estado === 'espera' && !t.remito?.sinPrecio)) return { ...no, sinFactura: true };
-  if (todas((t) => t.clase === 'remito' && !!t.remito?.marcadoSinFactura && t.estado === 'sin_factura')) return { ...no, esperar: true };
+  if (todas((t) => t.clase === 'remito' && !!t.remito?.marcadoSinFactura && !t.remito?.porRemito && t.estado === 'sin_factura')) return { ...no, esperar: true };
   return { ...no, porque: ts.length > 1 ? 'Estas tarjetas no tienen una acción en común. Usá los botones de cada una.' : 'Usá los botones de la tarjeta.' };
 }
 
