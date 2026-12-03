@@ -5,7 +5,7 @@ import { BotonAnular } from './BotonAnular';
 import { Boton, BotonLink, Cargando, Entrada, Kpi, Monto, Pestanas, TablaResponsiva, Tarjeta, TarjetaCabecera, FOCO, unir } from './kit';
 import { fechaHora, pesos } from '../lib/formato';
 
-const MEDIO_LABEL: Record<string, string> = { efectivo: 'Efectivo', mercadopago: 'Mercado Pago', tarjeta: 'Tarjeta', cta_cte: 'Cuenta corriente' };
+const MEDIO_LABEL: Record<string, string> = { efectivo: 'Efectivo', dolares: 'Dólares', mercadopago: 'Mercado Pago', tarjeta: 'Tarjeta', cta_cte: 'Cuenta corriente' };
 
 const TABS = [['dia', 'Del día'], ['sucursal', 'Por sucursal'], ['medios', 'Medios de pago'], ['anuladas', 'Anuladas'], ['buscar', 'Buscar ticket']] as const;
 

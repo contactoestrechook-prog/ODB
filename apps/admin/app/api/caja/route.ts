@@ -12,6 +12,9 @@ const GET_RECURSOS: Record<string, string> = {
   'turno-resumen': '/caja/turno/resumen',
   'turno-ventas': '/caja/turno/ventas',
   'modo-prueba': '/caja/modo-prueba', // provisorio (22/10/2026): prueba en paralelo con el sistema viejo
+  // el dólar blue de Ámbito para cobrar en dólares (3/12/2026)
+  dolar: '/caja/dolar',
+  'dolar-dias': '/caja/dolar/dias',
 };
 export async function GET(req: Request) {
   const token = (await cookies()).get('odb_token')?.value;
@@ -30,7 +33,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const token = (await cookies()).get('odb_token')?.value;
   const { accion, ...d } = await req.json().catch(() => ({}));
-  const ruta = accion === 'abrir' ? '/caja/abrir' : accion === 'cerrar' ? '/caja/cerrar' : accion === 'arca' ? '/arca/emitir' : accion === 'movimiento' ? '/caja/movimiento' : accion === 'autorizar' ? '/caja/autorizar' : accion === 'autorizar-encargado' ? '/caja/autorizar-encargado' : accion === 'modo-prueba' ? '/caja/modo-prueba' : null;
+  const ruta = accion === 'abrir' ? '/caja/abrir' : accion === 'cerrar' ? '/caja/cerrar' : accion === 'arca' ? '/arca/emitir' : accion === 'movimiento' ? '/caja/movimiento' : accion === 'autorizar' ? '/caja/autorizar' : accion === 'autorizar-encargado' ? '/caja/autorizar-encargado' : accion === 'modo-prueba' ? '/caja/modo-prueba' : accion === 'dolar-actualizar' ? '/caja/dolar/actualizar' : null;
   if (!ruta) return NextResponse.json({ message: 'Acción inválida' }, { status: 400 });
   const res = await fetch(`${API}${ruta}`, {
     method: 'POST',

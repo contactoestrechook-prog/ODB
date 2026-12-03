@@ -3,7 +3,7 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE } from '../supabase.provider';
 import { contarNotasYReimpresiones } from '../ventas/notas-venta.service';
 import { FrenoDePin, frenoDePin, registrarPinErrado } from '../comun/freno-pin';
-import { agruparPorMedio, etiquetaMedio } from './cierre';
+import { agruparPorMedio, etiquetaPago } from './cierre';
 import { UUID, frenarSiEsCorte } from '../ventas/venta-segura';
 
 // Lo que puede autorizar un encargado (Juan Pablo, 1/12/2026: «pin autorizante de
@@ -43,16 +43,33 @@ export function mensajeSinEfectivo(hay: number, sale: number, para: 'retirar' | 
 export function textoDiferenciaCaja(d: {
   caja: string; sucursal?: string | null; cerro: string; cajero?: string | null;
   diferencia: number; esperado?: number | null; contado?: number | null;
+  // los dólares del cajón (3/12/2026), cuando en el turno entraron dólares
+  dolares?: { esperado?: number | null; contado?: number | null; diferencia?: number | null } | null;
 }): { titulo: string; detalle: string } {
-  const falta = d.diferencia < 0;
   const donde = `${d.caja}${d.sucursal ? ` (${d.sucursal})` : ''}`;
-  const titulo = `${donde} cerró con ${falta ? 'un faltante' : 'un sobrante'} de ${pesos(d.diferencia)}`;
+  const enPesos = Math.round((Number(d.diferencia) || 0) * 100) !== 0;
+  const difUsd = Number(d.dolares?.diferencia ?? 0) || 0;
+  const enDolares = Math.round(difUsd * 100) !== 0;
+  const cuanto = (dif: number, texto: string) => `${dif < 0 ? 'un faltante' : 'un sobrante'} de ${texto}`;
+  const titulo = `${donde} cerró con ${[
+    enPesos ? cuanto(d.diferencia, pesos(d.diferencia)) : null,
+    enDolares ? cuanto(difUsd, dolares(Math.abs(difUsd))) : null,
+  ].filter(Boolean).join(' y ') || cuanto(d.diferencia, pesos(d.diferencia))}`;
   const partes = [
     `Cerró ${d.cerro}${d.cajero && d.cajero !== d.cerro ? ` (la caja era de ${d.cajero})` : ''}.`,
     d.esperado != null && d.contado != null ? `Tenía que haber ${pesos(d.esperado)} y se contaron ${pesos(d.contado)}.` : null,
+    enDolares && d.dolares?.esperado != null && d.dolares?.contado != null
+      ? `En dólares tenía que haber ${dolares(d.dolares.esperado)} y se contaron ${dolares(d.dolares.contado)}.` : null,
     'El detalle está en Cierres → Diferencias.',
   ].filter(Boolean);
   return { titulo, detalle: partes.join(' ') };
+}
+
+/** «US$ 100», «US$ 12,50», «−US$ 20» */
+export function dolares(n: number): string {
+  const v = Math.round(Math.abs(Number(n) || 0) * 100) / 100;
+  const txt = v.toLocaleString('es-AR', { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 });
+  return `${Number(n) < 0 ? '−' : ''}US$ ${txt}`;
 }
 
 @Injectable()
@@ -142,7 +159,8 @@ export class CajaService {
   }
 
   // usuarioId/rol: un cajero solo puede cerrar SU sesión; gerencia cierra cualquiera.
-  async cerrar(sesionId: string, montoCierre: number, usuarioId?: string, rol?: string) {
+  // dolaresContados: los dólares del cajón, contados aparte (la base lo pide si en el turno entraron)
+  async cerrar(sesionId: string, montoCierre: number, usuarioId?: string, rol?: string, dolaresContados?: number) {
     const { data: deLaCaja } = await this.db.from('sesiones_caja').select('caja:cajas(nombre, permiso)').eq('id', sesionId).maybeSingle();
     await this.exigirCaja((deLaCaja as any)?.caja, usuarioId);
     if (rol === 'cajero') {
@@ -156,9 +174,13 @@ export class CajaService {
         throw new BadRequestException('Solo podés cerrar tu propia caja (pedile a un supervisor para cerrar la de otro)');
       }
     }
+    if (dolaresContados !== undefined && !(Number.isFinite(dolaresContados) && dolaresContados >= 0)) {
+      throw new BadRequestException('Los dólares contados tienen que ser un número (0 si no hay)');
+    }
     const { data, error } = await this.db.rpc('cerrar_sesion_caja', {
       p_sesion: sesionId,
       p_monto_cierre: montoCierre,
+      ...(dolaresContados !== undefined ? { p_contado_usd: dolaresContados } : {}),
     });
     if (error) throw new BadRequestException(this.traducirError(error.message));
 
@@ -176,7 +198,8 @@ export class CajaService {
     }
 
     const diferencia = Number((data as any)?.diferencia ?? 0);
-    if (Number.isFinite(diferencia) && Math.round(diferencia * 100) !== 0) {
+    const difUsd = Number((data as any)?.dolares?.diferencia ?? 0);
+    if ((Number.isFinite(diferencia) && Math.round(diferencia * 100) !== 0) || (Number.isFinite(difUsd) && Math.round(difUsd * 100) !== 0)) {
       await this.avisarDiferencia(sesionId, data as any, usuarioId).catch((e) =>
         this.log.warn(`aviso de diferencia de caja ${sesionId} no salió: ${e instanceof Error ? e.message : e}`),
       );
@@ -186,7 +209,7 @@ export class CajaService {
 
   // Un cierre con faltante o sobrante va a la campanita de la dirección (sin
   // destinatario: la ven dueños y gerentes) con la caja, el monto y quién cerró.
-  private async avisarDiferencia(sesionId: string, arqueo: { diferencia?: number; esperado?: number; contado?: number }, usuarioId?: string) {
+  private async avisarDiferencia(sesionId: string, arqueo: { diferencia?: number; esperado?: number; contado?: number; dolares?: { esperado?: number; contado?: number | null; diferencia?: number | null } | null }, usuarioId?: string) {
     const [{ data: sesion }, { data: quien }] = await Promise.all([
       this.db
         .from('sesiones_caja')
@@ -205,13 +228,18 @@ export class CajaService {
       diferencia: Number(arqueo.diferencia ?? 0),
       esperado: arqueo.esperado,
       contado: arqueo.contado,
+      dolares: arqueo.dolares ?? null,
     });
     const { error } = await this.db.from('alertas_internas').insert({
       para_usuario: null,
       tipo: 'caja_diferencia',
       titulo,
       detalle,
-      referencia: { sesionId, diferencia: Number(arqueo.diferencia ?? 0), link: '/cierres' },
+      referencia: {
+        sesionId, diferencia: Number(arqueo.diferencia ?? 0),
+        ...(arqueo.dolares?.diferencia ? { diferenciaUsd: Number(arqueo.dolares.diferencia) } : {}),
+        link: '/cierres',
+      },
     });
     if (error) throw new Error(error.message);
   }
@@ -390,7 +418,7 @@ export class CajaService {
   async resumenSesion(sesionId: string, usuarioId?: string, rol?: string) {
     const { data: sesion, error } = await this.db
       .from('sesiones_caja')
-      .select(`id, usuario_id, monto_inicial, monto_cierre, diferencia, abierta_en, cerrada_en,
+      .select(`id, usuario_id, monto_inicial, monto_cierre, diferencia, monto_cierre_usd, diferencia_usd, abierta_en, cerrada_en,
                caja:cajas(nombre, sucursal:sucursales(nombre)),
                usuario:usuarios!sesiones_caja_usuario_id_fkey(nombre)`)
       .eq('id', sesionId)
@@ -406,7 +434,7 @@ export class CajaService {
     const { data: agregado, error: errorAgregado } = await this.db.rpc('caja_turno_resumen', { p_sesion: sesionId });
     if (errorAgregado) throw new BadRequestException(this.traducirError(errorAgregado.message));
     const ag = (agregado ?? {}) as any;
-    const pagos: any[] = (ag.medios ?? []).map((m: any) => ({ medio: m.medio, terminal: m.terminal, monto: m.monto }));
+    const pagos: any[] = (ag.medios ?? []).map((m: any) => ({ medio: m.medio, terminal: m.terminal, monto: m.monto, usd: m.usd }));
 
     const { data: movs } = await this.db
       .from('caja_movimientos').select('tipo, monto, motivo, creado_en, usuario:usuarios(nombre)')
@@ -416,9 +444,13 @@ export class CajaService {
     const egresos = movimientos.filter((m) => m.tipo === 'egreso').reduce((a, m) => a + m.monto, 0);
     const medios = agruparPorMedio(pagos);
     const ventasEfectivo = medios.find((m) => m.medio === 'efectivo')?.monto ?? 0;
+    // cobros en dólares (3/12/2026): los dólares van aparte y el vuelto en pesos sale del cajón
+    const usd = Number(ag.dolares ?? 0) || 0;
+    const vueltosDolares = Number(ag.vueltosDolares ?? 0) || 0;
     const base = Number(s.monto_inicial) || 0;
-    const esperado = base + ventasEfectivo + ingresos - egresos;
+    const esperado = base + ventasEfectivo - vueltosDolares + ingresos - egresos;
     const cerrada = !!s.cerrada_en;
+    const conDolares = usd > 0 || s.monto_cierre_usd != null;
     return {
       sesion: {
         id: s.id, caja: s.caja?.nombre ?? null, sucursal: s.caja?.sucursal?.nombre ?? null, cajero: s.usuario?.nombre ?? null,
@@ -432,11 +464,16 @@ export class CajaService {
       medios,
       cobrado: Math.round(medios.reduce((a, m) => a + m.monto, 0) * 100) / 100,
       efectivo: {
-        base, ventas: ventasEfectivo, ingresos, egresos,
+        base, ventas: ventasEfectivo, ingresos, egresos, vueltosDolares,
         esperado: Math.round(esperado * 100) / 100,
         contado: cerrada ? Number(s.monto_cierre) : null,
         diferencia: cerrada ? Number(s.diferencia) : null,
       },
+      dolares: conDolares ? {
+        esperado: Math.round(usd * 100) / 100,
+        contado: cerrada && s.monto_cierre_usd != null ? Number(s.monto_cierre_usd) : null,
+        diferencia: cerrada && s.diferencia_usd != null ? Number(s.diferencia_usd) : null,
+      } : null,
       movimientos,
     };
   }
@@ -468,10 +505,12 @@ export class CajaService {
     const { data, error } = await this.db.rpc('caja_turno_resumen', { p_sesion: sesionId });
     if (error) throw new BadRequestException(this.traducirError(error.message));
     const r = (data ?? {}) as any;
+    const cobros = new Map<string, number>();
+    for (const m of (r.medios ?? []) as any[]) cobros.set(m.terminal ? `${m.medio}:${m.terminal}` : m.medio, Number(m.pagos) || 0);
     const medios = agruparPorMedio(
-      (r.medios ?? []).map((m: any) => ({ medio: m.medio, terminal: m.terminal, monto: m.monto })),
-    ).map((m, i) => ({ ...m, pagos: (r.medios ?? [])[i]?.pagos ?? m.pagos }));
-    return { ...r, medios };
+      (r.medios ?? []).map((m: any) => ({ medio: m.medio, terminal: m.terminal, monto: m.monto, usd: m.usd })),
+    ).map((m) => ({ ...m, pagos: cobros.get(m.clave) ?? m.pagos }));
+    return { ...r, dolares: Number(r.dolares ?? 0) || 0, vueltosDolares: Number(r.vueltosDolares ?? 0) || 0, medios };
   }
 
   async turnoVentas(
@@ -502,7 +541,7 @@ export class CajaService {
         pagos: (v.pagos ?? []).map((p: any) => ({
           ...p,
           monto: Number(p.monto),
-          etiqueta: etiquetaMedio(p.medio, p.terminal),
+          etiqueta: etiquetaPago(p),
         })),
       })),
     };

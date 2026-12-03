@@ -3,6 +3,7 @@ import { CajaService } from './caja.service';
 import type { ParaEncargado } from './caja.service';
 import { ArcaService } from './arca.service';
 import { ControlesCajaService, diaDe } from './controles.service';
+import { DolarService } from './dolar.service';
 import { Roles } from '../auth/decorators';
 
 @Controller()
@@ -11,7 +12,29 @@ export class CajaController {
     private readonly caja: CajaService,
     private readonly arca: ArcaService,
     private readonly controles: ControlesCajaService,
+    private readonly dolar: DolarService,
   ) {}
+
+  // El dólar blue de Ámbito que usa la caja para cobrar en dólares (3/12/2026)
+  @Roles('cajero', 'gerente', 'dueno')
+  @Get('caja/dolar')
+  async dolarHoy() {
+    return { dolar: await this.dolar.paraCaja() };
+  }
+
+  @Roles('cajero', 'gerente', 'dueno')
+  @Get('caja/dolar/dias')
+  dolarPorDia(@Query('dias') dias?: string) {
+    return this.dolar.porDia(Number(dias) || 10);
+  }
+
+  // volver a leer Ámbito ya (la caja lo pide cuando la cotización quedó vieja)
+  @Roles('cajero', 'gerente', 'dueno')
+  @Post('caja/dolar/actualizar')
+  async dolarActualizar() {
+    const r = await this.dolar.actualizar();
+    return { estado: r.estado, dolar: r.dolar, motivo: 'motivo' in r ? r.motivo : null };
+  }
 
   @Roles('gerente', 'dueno')
   @Get('caja/resumen')
@@ -57,8 +80,10 @@ export class CajaController {
 
   @Roles('cajero', 'gerente', 'dueno')
   @Post('caja/cerrar')
-  cerrar(@Body() body: { sesionId: string; montoCierre: number }, @Req() req: any) {
-    return this.caja.cerrar(body.sesionId, Number(body.montoCierre), req.usuario?.sub, req.usuario?.rol);
+  cerrar(@Body() body: { sesionId: string; montoCierre: number; dolaresContados?: number | null }, @Req() req: any) {
+    // los dólares del cajón se cuentan aparte (solo si en el turno entraron dólares)
+    const usd = body.dolaresContados == null || (body.dolaresContados as any) === '' ? undefined : Number(body.dolaresContados);
+    return this.caja.cerrar(body.sesionId, Number(body.montoCierre), req.usuario?.sub, req.usuario?.rol, usd);
   }
 
   // planilla de cierre de una sesión (abierta = cómo va; cerrada = cómo terminó)

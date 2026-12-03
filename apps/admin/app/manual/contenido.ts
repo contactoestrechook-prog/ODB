@@ -177,6 +177,7 @@ const ESCRITAS: Seccion[] = [
           ['Efectivo', 'Entra al arqueo del turno.'],
           ['Mercado Pago (QR)', 'Al tocar Cobrar, el importe viaja al QR de tu caja: el cliente escanea el mismo QR de siempre, ve el monto ya cargado y solo confirma. La venta se registra y el ticket se imprime solos cuando Mercado Pago aprueba el pago; "Cancelar cobro" no registra nada. Si el cliente ya pagó por fuera o Mercado Pago no responde, "registrar igual". La primera vez, la caja te pide elegir cuál de los QR de la cuenta es el que está en tu mostrador (queda guardado).'],
           ['Tarjeta (posnet)', 'Elegí la terminal que usaste. El sistema después cruza contra lo que liquida la tarjeta.'],
+          ['Dólares', 'El cliente paga con dólares en billete. La caja muestra el total en dólares con el dólar blue de Ámbito (la venta; el valor está arriba, en «Dólar», y se actualiza solo cada 10 minutos). Anotá con cuántos dólares paga (o tocá un atajo: lo justo, o un billete redondo) y la caja dice el vuelto, que se da en pesos. Si no alcanzan, «Dividir pago» y el resto por otro medio. Paga precio de contado, igual que en efectivo. Los dólares se cuentan aparte al cerrar.'],
           ['Cuenta corriente', 'Solo si el cliente la tiene habilitada y le queda disponible. No baja plata: sube la deuda.'],
           ['Cheque', 'Queda en cartera y se ve en la pantalla de Cheques.'],
         ],
@@ -185,7 +186,7 @@ const ESCRITAS: Seccion[] = [
         tipo: 'pasos',
         titulo: 'Si se corta el internet',
         pasos: [
-          'La caja sigue vendiendo, SOLO en efectivo. Arriba aparece "SIN CONEXIÓN" con la cantidad de ventas sin mandar. Tocalo para ver cada una.',
+          'La caja sigue vendiendo, SOLO en efectivo (en pesos, o en dólares con la última cotización que tenía la máquina). Arriba aparece "SIN CONEXIÓN" con la cantidad de ventas sin mandar. Tocalo para ver cada una.',
           'Cada venta se guarda en el disco de esa máquina antes de mandarla y sale sola cuando vuelve la conexión, también si se corta la luz o se cae el sistema. No se borra hasta que el sistema confirma que la registró.',
           'Si mientras tanto cambió un precio o se cerró la caja, la venta entra igual por lo que se cobró, con la hora en que se hizo. Administración la ve en Controles de caja.',
           'Si dice que la computadora no pudo guardar la venta, no cierres la pantalla ni borres el ticket: avisá a un encargado y volvé a tocar Cobrar cuando haya conexión.',
@@ -307,8 +308,8 @@ const ESCRITAS: Seccion[] = [
         tipo: 'pasos',
         pasos: [
           '"Cerrar caja · arqueo" al terminar el turno.',
-          'Aparece la planilla de cierre: cuántas ventas hubo, cuánto se cobró por cada medio (efectivo, Mercado Pago, tarjeta por posnet, transferencia, cuenta corriente) y el efectivo que tiene que haber en el cajón: base inicial más ventas en efectivo, más ingresos, menos retiros.',
-          'Contá el cajón y cargá lo que hay de verdad.',
+          'Aparece la planilla de cierre: cuántas ventas hubo, cuánto se cobró por cada medio (efectivo, Mercado Pago, tarjeta por posnet, transferencia, dólares, cuenta corriente) y el efectivo que tiene que haber en el cajón: base inicial más ventas en efectivo, menos los vueltos en pesos de los cobros en dólares, más ingresos, menos retiros.',
+          'Contá el cajón y cargá lo que hay de verdad. Si en el turno entraron dólares, se cuentan aparte: la caja pide «Dólares contados» y no cierra sin ese número.',
           'Al cerrar queda la planilla final con la diferencia. Se imprime con el botón "Imprimir cierre" y queda guardada en Cierres → Histórico (botón Ver).',
           'Si hay diferencia, se registra. No la ajustes para que dé cero: la diferencia sirve justamente para encontrar el error.',
         ],

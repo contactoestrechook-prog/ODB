@@ -5,6 +5,7 @@ import { fecha, numero, pesos } from '../lib/formato';
 
 const MEDIO_LABEL: Record<string, string> = {
   efectivo: 'Efectivo',
+  dolares: 'Dólares',
   mercadopago: 'Mercado Pago',
   tarjeta: 'Tarjeta',
   cta_cte: 'Cuenta corriente',
