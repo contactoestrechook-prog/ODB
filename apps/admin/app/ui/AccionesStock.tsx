@@ -281,7 +281,7 @@ export function AccionesStock({
         titulo={modo === 'ajuste' ? 'Ajustar stock' : modo === 'merma' ? 'Registrar merma' : 'Transferencia entre sucursales'}
         descripcion={
           modo === 'ajuste'
-            ? 'Corrige el stock con un movimiento auditado (positivo suma, negativo resta).'
+            ? 'Corrige el stock con un movimiento auditado (positivo suma, negativo resta). Si llegó mercadería con un remito, cargala en Compras › «Sumar mercadería por remito»: ahí queda el costo y cómo se pagó.'
             : modo === 'merma'
               ? 'Rotura, vencimiento o pérdida: descuenta stock y queda en el historial.'
               : 'La mercadería sale de origen ya; el stock entra a destino cuando la reciben.'

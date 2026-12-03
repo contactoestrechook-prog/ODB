@@ -35,6 +35,8 @@ import { aplicarBorrador, borradorDe, borradorVacio } from '../lib/borrador-fact
 import { BORRADOR_FACTURA_PROVEEDOR, borrarBorrador, guardarBorrador, leerBorrador } from '../lib/borrador-local';
 import { aplicarCambiosIA, frenarReglasAbsurdas, aplicarPapel, cuentaDelPapel, entraDeRenglon, marcarComoDevolucion, papelDeLectura, tablaParaIA, type EntraComo, type Papel, conInternoDelPapel, renglonAgregado, esRenglonAgregado, facturadoDe, faltanteDe, cantidadQueEntra, separarRenglon, cambiarDatoDelPapel, vistaDelPapel, type CampoPapel, juntarRegalos, paresDeRegalo, separarRegalos, sinCargoDe, regalosAlAbrir } from '../lib/tabla-factura';
 import { AgregarRenglon } from './AgregarRenglon';
+import { SumarPorRemito } from './SumarPorRemito';
+import { RemitosAPagar } from './RemitosAPagar';
 import {
   Aviso, Boton, CLASES_ENTRADA, Cargando, Etiqueta, FOCO, FOCO_ADENTRO, Girador, IconoAtencion, IconoCerrar, IconoError, IconoInfo, IconoOk, Kpi, Modal as Ventana,
   Pestanas, PlacaRoja, TablaResponsiva, Tarjeta, TarjetaCabecera, Vacio, clasesBoton, unir, useConfirmar, type TonoEtiqueta,
@@ -193,6 +195,8 @@ export function ComprasWorkspace({ resumen, ordenes, proveedores, sugerencias, s
     tipoModalAntes.current = modal?.tipo ?? null;
   }, [modal?.tipo]);
   const [deuda, setDeuda] = useState<any[] | null>(null);
+  // se vuelve a pedir la lista de remitos a pagar después de sumar uno
+  const [remitosVersion, setRemitosVersion] = useState(0);
   const [pagos, setPagos] = useState<any[] | null>(null);
   const [aviso, setAviso] = useState('');
 
@@ -256,7 +260,7 @@ export function ComprasWorkspace({ resumen, ordenes, proveedores, sugerencias, s
       </div>
       <div className="flex flex-wrap gap-2 sm:justify-end">
         <Boton variante="secundario" onClick={() => setModal({ tipo: 'entradaFoto' })}>Entrada por foto</Boton>
-        <Boton variante="secundario" onClick={() => setModal({ tipo: 'entradaDirecta' })}>Entrada directa (sin OC)</Boton>
+        <Boton variante="secundario" onClick={() => setModal({ tipo: 'sumarPorRemito' })}>Sumar mercadería por remito</Boton>
         <Boton onClick={() => setModal({ tipo: 'nuevaOC', items: [] })}>+ Nueva orden de compra</Boton>
       </div>
 
@@ -412,6 +416,7 @@ export function ComprasWorkspace({ resumen, ordenes, proveedores, sugerencias, s
                 </div>
               ))}
           </Tarjeta>
+          <RemitosAPagar key={remitosVersion} alCambiar={() => router.refresh()} />
           {pagos && pagos.length > 0 && (
             <Tarjeta relleno={false}>
               <TarjetaCabecera titulo="Órdenes de pago" />
@@ -469,7 +474,13 @@ export function ComprasWorkspace({ resumen, ordenes, proveedores, sugerencias, s
         </Tarjeta>
       )}
 
-      {modal && <Modal modal={modal} setModal={setModal} post={post} proveedores={proveedores} sucursales={sucursales} ordenes={ordenes} aviso={aviso} categorias={categorias} onLecturasEncoladas={(t: string) => { setAvisoBandeja(t); cargarBandeja(); }} onAvisoTrasRegistrar={setAvisoBandeja} />}
+      {/* SUMAR MERCADERÍA POR REMITO (3/12/2026): reemplaza a «Entrada directa (sin OC)» */}
+      {modal?.tipo === 'sumarPorRemito' && (
+        <SumarPorRemito proveedores={proveedores} sucursales={sucursales} sucursalInicial={sucursalHabitual(sucursales ?? [], ordenes, sucursalGuardada())}
+          onCerrar={() => setModal(null)}
+          onListo={() => { router.refresh(); if (tab === 'pagos') setRemitosVersion((v) => v + 1); }} />
+      )}
+      {modal && modal.tipo !== 'sumarPorRemito' && <Modal modal={modal} setModal={setModal} post={post} proveedores={proveedores} sucursales={sucursales} ordenes={ordenes} aviso={aviso} categorias={categorias} onLecturasEncoladas={(t: string) => { setAvisoBandeja(t); cargarBandeja(); }} onAvisoTrasRegistrar={setAvisoBandeja} />}
     </div>
   );
 }
@@ -495,7 +506,7 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
   // última elegida en esta compu o la que más mercadería recibe
   const [f, setF] = useState<any>(() => {
     const base = modal.prov ?? modal;
-    if (!['entradaFoto', 'entradaDirecta', 'nuevaOC'].includes(modal.tipo) || base.sucursalId) return base;
+    if (!['entradaFoto', 'nuevaOC'].includes(modal.tipo) || base.sucursalId) return base;
     return { ...base, sucursalId: sucursalHabitual(sucursales ?? [], ordenes, sucursalGuardada()) };
   });
   const set = (k: string, v: any) => setF((x: any) => ({ ...x, [k]: v }));
@@ -535,7 +546,7 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
     } catch { /* si no se puede consultar, se usa el del rubro como siempre */ }
   }, [remarca]);
 
-  // Al abrir "recibir" o "entrada directa", se consulta qué remarcación quedó
+  // Al abrir "recibir", se consulta qué remarcación quedó
   // aprendida para esos productos con ese proveedor y se propone en cada
   // renglón. Es lo que evita tener que acordarse del porcentaje de memoria cada
   // vez que entra la misma mercadería.
@@ -545,18 +556,6 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
       traerRemarcacion(modal.oc?.proveedor_id ?? '', skus);
     }
   }, [modal, traerRemarcacion]);
-
-  useEffect(() => {
-    if (modal?.tipo !== 'entradaDirecta' || !items.length) return;
-    traerRemarcacion(f.proveedorId ?? '', items.map((i: any) => i.sku).filter(Boolean));
-  }, [modal, items, f.proveedorId, traerRemarcacion]);
-
-  // lo aprendido es POR proveedor: si cambian de proveedor, se olvida lo propuesto
-  useEffect(() => {
-    if (modal?.tipo !== 'entradaDirecta') return;
-    setRemarca({});
-    setMargenPorSku({});
-  }, [modal?.tipo, f.proveedorId]);
 
   // Debajo del casillero de %: dice cuál es el habitual, deja volver a él de un
   // toque, y ofrece fijar el nuevo si el cambio vino para quedarse.
@@ -2726,9 +2725,9 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
   // la revisión de una factura necesita ancho SIEMPRE (haya o no documento al lado).
   // Ojo: el Modal del kit llega como mucho a max-w-3xl ('ancho'); antes esta
   // revisión usaba max-w-6xl. Si el kit suma un ancho mayor, va acá.
-  // Recibir y entrada directa también van anchas: su fila (cantidad, costo, %,
-  // vencimiento) no entra en 512 px sin dejar el nombre del producto en cero.
-  const modalAncho = t === 'entradaFoto' && foto && !foto.error ? 'completo' : t === 'recibir' || t === 'entradaDirecta' ? 'ancho' : 'normal';
+  // Recibir también va ancha: su fila (cantidad, costo, %, vencimiento) no
+  // entra en 512 px sin dejar el nombre del producto en cero.
+  const modalAncho = t === 'entradaFoto' && foto && !foto.error ? 'completo' : t === 'recibir' ? 'ancho' : 'normal';
 
   // el título de cada ventana (antes, el <h2> de cada rama)
   const titulo =
@@ -2736,7 +2735,6 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
     : t === 'rechazar' ? <>Rechazar OC #{modal.oc.numero}</>
     : t === 'rechazarOP' ? <>Rechazar OP #{modal.op.numero}</>
     : t === 'recibir' ? <>Recibir OC #{modal.oc.numero}</>
-    : t === 'entradaDirecta' ? 'Entrada directa de mercadería'
     : t === 'entradaFoto' ? (foto?.aMano ? 'Factura cargada a mano' : 'Entrada por foto')
     : t === 'proveedor' ? (modal.prov?.id ? 'Editar proveedor' : 'Nuevo proveedor')
     : t === 'factura' ? 'Registrar factura de proveedor'
@@ -2793,8 +2791,6 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
       <Acciones variante="peligro" cerrar={cerrar} onOk={() => post({ accion: 'rechazarOP', id: modal.op.id, motivo: f.motivo })} okLabel="Rechazar OP" />
     ) : t === 'recibir' ? (
       <Acciones cerrar={cerrar} okLabel="Registrar recepción" onOk={() => post({ accion: 'recibir', id: modal.oc.id, margenPct: f.margenPct ? Number(f.margenPct) : undefined, items: (modal.oc.items ?? []).map((it: any) => ({ sku: it.producto?.sku, cantidad: Number(recibido[it.producto?.sku] ?? (Number(it.cantidad) - Number(it.cantidad_recibida ?? 0))), vencimiento: vencs[it.producto?.sku] || undefined, margenPct: margenPorSku[it.producto?.sku] ? Number(margenPorSku[it.producto?.sku]) : undefined, fijarMargen: !!fijarSku[it.producto?.sku] })).filter((x: any) => x.cantidad > 0) })} />
-    ) : t === 'entradaDirecta' ? (
-      <Acciones cerrar={cerrar} okLabel="Registrar entrada" faltan={faltanSimple(items.length > 0)} ir={irA} info={entraEn} onOk={() => post({ accion: 'entradaDirecta', proveedorId: f.proveedorId, sucursalId: f.sucursalId, numeroRemito: f.numeroRemito, margenPct: f.margenPct ? Number(f.margenPct) : undefined, items: items.map((i: any) => ({ sku: i.sku, cantidad: Number(i.cantidad), costo: Number(i.costo) || 0, vencimiento: i.vencimiento || undefined, margenPct: margenPorSku[i.sku] ? Number(margenPorSku[i.sku]) : undefined, fijarMargen: !!fijarSku[i.sku] })) })} />
     ) : t === 'entradaFoto' ? (
       !foto ? (
         <Acciones cerrar={cerrar} okLabel="—" disabled onOk={() => {}} />
@@ -3034,67 +3030,6 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
             <input type="number" value={f.margenPct ?? ''} onChange={(e) => set('margenPct', e.target.value)} placeholder="rubro" className={unir(CAMPO_FILA_BASE, CAMPO_FILA_COLOR, 'w-20 shrink-0')} />
             <span className="text-xs text-tinta/60">%</span>
           </label>
-          {aviso && <Aviso tono="error">{aviso}</Aviso>}
-        </>)}
-
-        {t === 'entradaDirecta' && (<>
-          <p className="text-xs text-tinta/60">Llegó mercadería <b>sin orden de compra previa</b> (reparto, compra de oportunidad). Genera la OC retroactiva con su remito, suma stock, fija costo y recalcula el precio de venta — todo trazable.</p>
-          <select id="registro-proveedor" aria-label="Proveedor" className={input} value={f.proveedorId ?? ''} onChange={(e) => set('proveedorId', e.target.value)}>
-            <option value="">Proveedor…</option>{proveedores.map((p: any) => <option key={p.id} value={p.id}>{p.razon_social}</option>)}
-          </select>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <select id="registro-sucursal" aria-label="Sucursal" className={input} value={f.sucursalId ?? ''} onChange={(e) => elegirSucursal(e.target.value)}>
-              <option value="">Sucursal…</option>{sucursales.map((s: any) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
-            </select>
-            <input value={f.numeroRemito ?? ''} onChange={(e) => set('numeroRemito', e.target.value)} placeholder="N° de remito del proveedor" aria-label="N° de remito del proveedor" className={input} />
-          </div>
-          <div className="relative">
-            <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Agregar producto…" aria-label="Agregar producto" className={input} />
-            {sug.length > 0 && <div className="absolute z-contenido mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-black/[0.06] bg-white shadow-flotante">
-              {sug.map((p: any) => <button key={p.sku} onClick={() => { setItems((xs) => [...xs, { sku: p.sku, nombre: p.nombre, cantidad: 1, costo: p.costo ?? 0, vencimiento: '' }]); setBusca(''); setSug([]); }} className="min-h-11 w-full border-b border-black/[0.06] px-3 py-2 text-left text-sm text-tinta last:border-0 hover:bg-crema-claro focus-visible:bg-crema-claro focus-visible:outline-none">{conCodigo(p.nombre, p)} <span className="text-xs text-tinta/60">{p.sku}</span></button>)}
-            </div>}
-          </div>
-          {items.length > 0 && (
-            <div className="hidden items-center gap-2 pr-11 text-xs font-semibold uppercase tracking-[0.08em] text-tinta/60 md:flex">
-              <span className="flex-1">Producto</span><span className="w-16 text-right">Cant.</span><span className="w-24 text-right">Costo $</span><span className="w-24 text-right">Remarc. %</span><span className="w-36">Vencimiento</span>
-            </div>
-          )}
-          {items.map((i, idx) => {
-            const info = remarca[i.sku];
-            const margen = margenPorSku[i.sku] !== undefined ? margenPorSku[i.sku] : '';
-            const venta = Number(i.costo) > 0 && margen !== '' ? redondearPrecio(Number(i.costo) * (1 + Number(margen) / 100)) : null;
-            return (
-              <div key={idx} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 border-b border-black/[0.06] pb-3 text-sm last:border-0 md:flex md:items-start md:gap-2 md:border-0 md:pb-0">
-                <span className="col-span-2 min-w-0 self-center break-words text-tinta md:flex-1 md:self-start md:pt-2">
-                  {conCodigo(i.nombre, i)}
-                  {venta != null && <span className="ml-2 text-xs text-tinta/60">vende {pesos(venta)}</span>}
-                </span>
-                <div className="col-start-1 md:w-16"><span className={ROTULO_FILA}>Cant.</span><input type="number" aria-label={`Cantidad de ${i.nombre}`} value={i.cantidad} onChange={(e) => setItems((xs) => xs.map((x, j) => j === idx ? { ...x, cantidad: Number(e.target.value) } : x))} className={unir(CAMPO_FILA, CAMPO_FILA_COLOR)} /></div>
-                <div className="col-start-2 md:w-24"><span className={ROTULO_FILA}>Costo $</span><input type="number" aria-label={`Costo de ${i.nombre}`} value={i.costo} onChange={(e) => setItems((xs) => xs.map((x, j) => j === idx ? { ...x, costo: Number(e.target.value) } : x))} className={unir(CAMPO_FILA, CAMPO_FILA_COLOR)} placeholder="costo" /></div>
-                <div className="col-start-1 min-w-0 md:w-24">
-                  <span className={ROTULO_FILA}>Remarc. %</span>
-                  <input
-                    aria-label={`Remarcación de ${i.nombre}`}
-                    type="number"
-                    value={margen}
-                    onChange={(e) => setMargenPorSku((m) => ({ ...m, [i.sku]: e.target.value }))}
-                    placeholder={info?.margenRubro != null ? String(info.margenRubro) : 'rubro'}
-                    title={info?.margenPct != null ? `La última vez se remarcó ${info.margenPct}%` : 'Sin remarcación previa: se usa la del rubro'}
-                    className={unir(CAMPO_FILA, info?.margenPct != null ? 'border-marca/40 bg-marca-suave' : CAMPO_FILA_COLOR)}
-                  />
-                  <AvisoMargen sku={i.sku} />
-                </div>
-                <div className="col-start-2 md:w-36"><span className={ROTULO_FILA}>Vencimiento</span><input type="date" aria-label={`Vencimiento de ${i.nombre}`} value={i.vencimiento ?? ''} onChange={(e) => setItems((xs) => xs.map((x, j) => j === idx ? { ...x, vencimiento: e.target.value } : x))} className={unir(CAMPO_FILA, CAMPO_FILA_COLOR, 'text-left')} /></div>
-                <button onClick={() => setItems((xs) => xs.filter((_, j) => j !== idx))} aria-label={`Quitar ${i.nombre}`} title="Quitar" className={unir(BOTON_QUITAR, 'col-start-3 row-start-1 justify-self-end')}><IconoCerrar className="size-4" /></button>
-              </div>
-            );
-          })}
-          <label className="mt-1 flex items-center gap-2 border-t border-black/[0.06] pt-3 text-sm">
-            <span className="min-w-0 flex-1 text-tinta/70">% de remarcación <span className="text-xs text-tinta/60">(vacío = usa el del rubro)</span></span>
-            <input type="number" value={f.margenPct ?? ''} onChange={(e) => set('margenPct', e.target.value)} placeholder="rubro" className={unir(CAMPO_FILA_BASE, CAMPO_FILA_COLOR, 'w-20 shrink-0')} />
-            <span className="text-xs text-tinta/60">%</span>
-          </label>
-          {items.length > 0 && <p className="importe text-right text-sm font-semibold text-tinta">Total entrada: {pesos(items.reduce((s: number, i: any) => s + Number(i.cantidad) * Number(i.costo || 0), 0))}</p>}
           {aviso && <Aviso tono="error">{aviso}</Aviso>}
         </>)}
 
@@ -4633,7 +4568,7 @@ function OrdenDetalle({ id, numero, cerrar, verFactura }: { id: string; numero: 
               {d.sucursal?.nombre} · {fecha(d.creado_en)}
               {d.creador?.nombre ? ` · cargó ${d.creador.nombre}` : ''}
               {d.condicion_pago ? ` · ${d.condicion_pago}` : ''}
-              {d.origen === 'directa' ? ' · entrada directa (sin OC previa)' : ''}
+              {d.origen === 'directa' ? ' · entró sin orden previa, con su remito o su factura' : ''}
             </p>
             <TextoClaro texto={d.observaciones} className="mt-0.5 text-xs text-tinta/60" />
           </div>

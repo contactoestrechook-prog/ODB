@@ -65,7 +65,7 @@ ${filaDif}</table>
 ${d.dolares ? `<table><tr><th>Dólares</th><th class="n"></th></tr>
 <tr class="tot"><td>${d.sesion.cerrada ? 'Tenía que haber' : 'Tiene que haber en el cajón'}</td><td class="n">${textoUsd(d.dolares.esperado)}</td></tr>
 ${d.sesion.cerrada && d.dolares.contado != null ? `<tr><td>Contado</td><td class="n">${textoUsd(d.dolares.contado)}</td></tr><tr class="dif"><td>${!d.dolares.diferencia ? 'Cerró justo' : d.dolares.diferencia < 0 ? 'Faltaron dólares' : 'Sobraron dólares'}</td><td class="n">${!d.dolares.diferencia ? '' : (d.dolares.diferencia > 0 ? '+' : '') + textoUsd(d.dolares.diferencia)}</td></tr>` : ''}</table>` : ''}
-${d.movimientos.length ? `<table><tr><th>Movimientos de caja</th><th></th><th class="n"></th></tr>${d.movimientos.map((m) => `<tr><td class="small">${fechaHora(m.creadoEn)}</td><td>${esc(m.motivo)}${m.usuario ? ' · ' + esc(m.usuario) : ''}</td><td class="n">${m.tipo === 'egreso' ? '−' : '+'}${pesos(m.monto)}</td></tr>`).join('')}</table>` : ''}
+${d.movimientos.length ? `<table><tr><th>Movimientos de caja</th><th></th><th class="n"></th></tr>${d.movimientos.map((m) => `<tr><td class="small">${fechaHora(m.creadoEn)}</td><td>${esc(m.motivo).replace(/\n/g, '<br>')}${m.usuario ? '<br><span class="small">' + esc(m.usuario) + '</span>' : ''}</td><td class="n">${m.tipo === 'egreso' ? '−' : '+'}${pesos(m.monto)}</td></tr>`).join('')}</table>` : ''}
 <p class="small">Impreso ${new Date().toLocaleString('es-AR')}</p>
 <script>window.onload = function(){ window.print(); }</script>
 </body></html>`;

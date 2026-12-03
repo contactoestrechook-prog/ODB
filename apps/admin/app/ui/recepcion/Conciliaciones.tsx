@@ -174,7 +174,7 @@ export function Conciliaciones({ alCambiar }: { alCambiar?: () => void }) {
       </div>
       {estado === 'revisar' && r.aReclamar > 0 && <Aviso tono="atencion">Entre todas cobraron {pesos(r.aReclamar)} por mercadería que no llegó.</Aviso>}
       {estado === 'lista' && r.solas > 0 && <p className="text-sm text-tinta/70">{cuantos(r.solas, 'se concilió sola', 'se conciliaron solas')}, sin ninguna diferencia.</p>}
-      {estado === 'sin_factura' && cuenta.sin_factura > 0 && <Aviso tono="neutro">Ya sumaron al stock con el remito que cargó administración. Son de proveedores que nunca tuvieron una factura cargada, o alguien marcó que no va a venir. Si llega una factura, se cruza igual.</Aviso>}
+      {estado === 'sin_factura' && cuenta.sin_factura > 0 && <Aviso tono="neutro">Ya sumaron al stock con su remito: se cargaron con «Sumar mercadería por remito», son de proveedores que nunca tuvieron una factura cargada, o alguien marcó que no va a venir. Si llega una factura, se cruza igual.</Aviso>}
 
       <div className="grid gap-3 @3xl:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] @3xl:items-center">
         <Entrada type="search" value={busca} onChange={(e) => { setBusca(e.target.value); setCuantas(POR_TANDA); }} aria-label="Buscar proveedor, número o producto" placeholder="Proveedor, número o producto" />
@@ -290,6 +290,7 @@ function TarjetaConciliacion({ t, elegida, ocupado, acciones: a, alElegir }: { t
             <p className="break-words text-sm font-semibold text-tinta">Remito {t.remito.numero ?? 'sin número'}</p>
             <p className="text-xs text-tinta/70">{t.remito.orden ? `Orden #${t.remito.orden}, ` : ''}{cuantos(t.remito.items.length, 'producto')}</p>
             <p className="text-xs text-tinta/60">{t.remito.quien ? nombrePropio(t.remito.quien) : 'Sin nombre'}{t.remito.sinPrecio ? ', entró sin precio' : `, ${pesos(t.remito.total)}`}</p>
+            {t.remito.pago && <p className="text-xs text-tinta/70">{t.remito.pago.texto}: <span className="importe">{pesos(t.remito.pago.monto, { decimales: true })}</span></p>}
           </Mitad>
         ) : <p className="rounded-lg border border-dashed border-black/20 px-3 py-3 text-center text-sm text-tinta/60">Falta el remito con el que entró la mercadería</p>}
         comprobante={t.comprobante ? (
@@ -399,7 +400,8 @@ function TarjetaConciliacion({ t, elegida, ocupado, acciones: a, alElegir }: { t
         {t.clase === 'cruce' && t.revisada && <Boton tamano="chico" variante="fantasma" disabled={ocupado} onClick={() => a.volverARevisar(t)}>Volver a revisar</Boton>}
         {t.clase === 'remito' && t.estado !== 'sin_factura' && !yaFacturada && <BotonLink tamano="chico" variante="secundario" href="/compras?foto=1">Cargar la factura</BotonLink>}
         {t.clase === 'remito' && t.estado === 'espera' && !t.remito!.sinPrecio && <Boton tamano="chico" variante="secundario" disabled={ocupado} onClick={() => a.sinFactura([t], true)}>No va a venir factura</Boton>}
-        {t.clase === 'remito' && t.remito!.marcadoSinFactura && <Boton tamano="chico" variante="secundario" disabled={ocupado} onClick={() => a.sinFactura([t], false)}>Volver a esperar la factura</Boton>}
+        {t.clase === 'remito' && t.remito!.marcadoSinFactura && !t.remito!.porRemito && <Boton tamano="chico" variante="secundario" disabled={ocupado} onClick={() => a.sinFactura([t], false)}>Volver a esperar la factura</Boton>}
+        {t.clase === 'remito' && t.remito!.tieneFoto && <Boton tamano="chico" variante="fantasma" onClick={() => verFotoRemito(t.remito!.id)}>Ver la foto del remito</Boton>}
         {hayDetalle && <Boton tamano="chico" variante="fantasma" aria-expanded={abierta} onClick={() => setAbierta((x) => !x)}>{abierta ? 'Cerrar los productos' : 'Ver los productos'}</Boton>}
         {t.clase === 'recepcion' && <Boton tamano="chico" variante="fantasma" disabled={ocupado} onClick={() => a.deshacerRecepcion(t)} icono={<IconoDeshacer className="size-4" />}>Deshacer</Boton>}
         {t.clase === 'cruce' && <Boton tamano="chico" variante="fantasma" disabled={ocupado} onClick={() => a.deshacerCruce(t)} icono={<IconoDeshacer className="size-4" />}>Deshacer el cruce</Boton>}
@@ -409,10 +411,17 @@ function TarjetaConciliacion({ t, elegida, ocupado, acciones: a, alElegir }: { t
   );
 }
 
+// la foto del remito (Sumar mercadería por remito): un enlace que vence en una hora
+async function verFotoRemito(id: string) {
+  const r = await fetch(`/api/sumar-por-remito?recurso=foto&id=${encodeURIComponent(id)}`, { cache: 'no-store' }).catch(() => null);
+  const d = await r?.json().catch(() => null);
+  if (d?.url) window.open(d.url, '_blank', 'noopener');
+}
+
 function QueTiene({ t, distintos, sinResolver }: { t: Tarjeta; distintos: number; sinResolver: number }) {
   const [tono, texto] = t.alertas.length ? ['error', 'Puede sobrar stock'] as const
     : t.estado === 'lista' ? ['ok', t.revisada ? 'Revisada' : 'Coincide todo'] as const
-      : t.estado === 'sin_factura' ? ['neutro', t.remito?.marcadoSinFactura ? 'No va a venir' : 'Nunca facturó'] as const
+      : t.estado === 'sin_factura' ? ['neutro', t.remito?.porRemito ? (t.remito.pago?.forma === 'a_pagar' ? 'Por remito, a pagar' : 'Por remito, pagado') : t.remito?.marcadoSinFactura ? 'No va a venir' : 'Nunca facturó'] as const
         : t.clase === 'factura' ? ['atencion', 'Falta cruzarla'] as const
           : sinResolver ? ['atencion', 'Sin reconocer'] as const
             : distintos ? ['atencion', cuantos(distintos, 'diferencia')] as const

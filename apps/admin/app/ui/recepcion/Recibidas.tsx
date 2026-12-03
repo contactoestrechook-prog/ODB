@@ -92,9 +92,10 @@ export function Recibidas({ vuelta, alSeguir, alDeshacer }: {
                   ))}
                 </ul>
               </details>
-              {(r.notas || r.motivo || r.cerradaCon) && (
+              {(r.notas || r.motivo || r.cerradaCon || r.cerradaPorRemito) && (
                 <div className="space-y-1 border-t border-black/[0.06] px-4 py-2.5 text-sm text-tinta/70 sm:px-5">
                   {r.cerradaCon && <p>Pasó a bodega con la factura {r.cerradaCon}</p>}
+                  {!r.cerradaCon && r.cerradaPorRemito && <p>Pasó a bodega con el remito, sin factura</p>}
                   <TextoClaro rotulo="Nota" texto={r.notas} />
                   <TextoClaro rotulo="Por qué" texto={r.motivo} />
                 </div>

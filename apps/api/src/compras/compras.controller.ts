@@ -572,4 +572,58 @@ export class ComprasController {
   entradaDirecta(@Body() dto: EntradaDirectaDto, @Req() req: any) {
     return this.compras.entradaDirecta({ ...dto, usuarioId: dto.usuarioId ?? req.usuario?.sub });
   }
+
+  // SUMAR MERCADERÍA POR REMITO (Leandro, 3/12/2026): los mismos roles que la entrada directa
+  // (administrativo entra por comprador). El stock suma con el remito y se dice cómo se pagó, todo
+  // junto. Queda a nombre de quien lo carga (token, nunca el cuerpo). La foto del remito es opcional.
+  @Roles('comprador', 'gerente', 'dueno')
+  @Get('compras/sumar-por-remito/opciones')
+  opcionesSumarPorRemito(@Req() req: any) {
+    return this.compras.opcionesPagoRemito(req.usuario?.sub);
+  }
+
+  @Roles('comprador', 'gerente', 'dueno')
+  @Post('compras/sumar-por-remito')
+  @UseInterceptors(
+    FileInterceptor('archivo', {
+      limits: { fileSize: 32 * 1024 * 1024 },
+      fileFilter: (_req, archivo, cb) =>
+        cb(null, /^image\//.test(archivo.mimetype) || archivo.mimetype === 'application/pdf' || /\.pdf$/i.test(archivo.originalname ?? '')),
+    }),
+  )
+  sumarPorRemito(@UploadedFile() archivo: Express.Multer.File | undefined, @Body() b: any, @Req() req: any) {
+    // con foto llega como formulario (los datos en «datos», como texto); sin foto, como JSON
+    let datos = b;
+    if (typeof b?.datos === 'string') {
+      try { datos = JSON.parse(b.datos); } catch { throw new BadRequestException('Faltan los datos del remito'); }
+    }
+    const subirFoto = archivo?.buffer?.length
+      ? async () => {
+          const esPdf = /\.pdf$/i.test(archivo.originalname ?? '') || archivo.mimetype === 'application/pdf';
+          const ruta = await this.listas.guardarOriginal(archivo, esPdf, 'remitos');
+          if (!ruta) throw new BadRequestException('No se pudo guardar la foto del remito. Probá de nuevo, o cargalo sin la foto. No se sumó nada.');
+          return ruta;
+        }
+      : undefined;
+    return this.compras.sumarPorRemito(datos, req.usuario?.sub, subirFoto);
+  }
+
+  // lo que quedó a pagar con un remito sin factura (Compras › Órdenes de pago)
+  @Roles('comprador', 'gerente', 'dueno')
+  @Get('compras/remitos-a-pagar')
+  remitosAPagar() {
+    return this.compras.remitosAPagar();
+  }
+
+  @Roles('comprador', 'gerente', 'dueno')
+  @Post('compras/remitos/:id/pagar')
+  pagarRemito(@Param('id') id: string, @Body() b: any, @Req() req: any) {
+    return this.compras.pagarRemito(id, b ?? {}, req.usuario?.sub);
+  }
+
+  @Roles('comprador', 'gerente', 'dueno')
+  @Get('compras/remitos/:id/foto')
+  fotoRemito(@Param('id') id: string) {
+    return this.compras.fotoRemito(id);
+  }
 }
