@@ -570,7 +570,7 @@ const ESCRITAS: Seccion[] = [
     titulo: 'Stock, conteos, ajustes y mermas',
     area: 'Depósito',
     roles: ['deposito', 'administrativo', 'gerente', 'dueno'],
-    pantallas: ['/stock'],
+    pantallas: ['/stock', '/retiros-socios'],
     bajada: 'Cómo se corrige el stock sin romper el número.',
     bloques: [
       {
@@ -584,6 +584,7 @@ const ESCRITAS: Seccion[] = [
           ['Arqueo de stock', 'Contás una parte del local (o todo) con el celular y el sistema muestra las diferencias contra lo que tenía. Es la forma limpia de corregir: ver «Arqueo de stock».'],
           ['Ajuste', 'Corrección puntual de un producto. Pide motivo.'],
           ['Merma', 'Lo que se rompió, venció o se perdió. Pide motivo.'],
+          ['Retiro de socio', 'Lo que se lleva un socio. No es venta ni merma: en «Retiros de socios» se elige el socio, la sucursal y los productos; sale del stock y queda a su nombre, al costo del día (y a precio de góndola, de referencia). Solo un dueño lo anula, y el stock vuelve.'],
           ['Transferencia', 'Mercadería que se manda a la otra sucursal. La sucursal que recibe la confirma.'],
         ],
       },

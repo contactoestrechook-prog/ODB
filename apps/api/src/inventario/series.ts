@@ -72,6 +72,8 @@ export function queFue(m: Pick<MovimientoCrudo, 'tipo' | 'referencia_tipo' | 'mo
       return 'Devolución de una venta';
     case 'merma':
       return 'Merma';
+    case 'retiro_socio':
+      return ref === 'retiro_socio_anulado' ? 'Volvió: se anuló un retiro de socio' : 'Retiro de socio';
     case 'reserva':
       return 'Reservado para un pedido';
     case 'liberacion_reserva':

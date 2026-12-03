@@ -218,6 +218,10 @@ export function AccionesStock({
         <Boton variante="secundario" onClick={() => abrir('merma')} className="grow sm:grow-0">
           Registrar merma
         </Boton>
+        {/* lo que se lleva un socio no es merma: va a su nombre, al costo (3/12/2026) */}
+        <BotonLink href="/retiros-socios" variante="secundario" className="grow sm:grow-0">
+          Retiro de socio
+        </BotonLink>
         {/* un solo camino para pasar mercadería de un local al otro (10/11/2026) */}
         <BotonLink href="/traspasos" variante="secundario" className="grow sm:grow-0">
           Traspasos entre locales
@@ -383,6 +387,12 @@ export function AccionesStock({
                       placeholder="ej: se cayó del palet"
                     />
                   </Campo>
+                  {motivoTipo === 'Consumo interno' && (
+                    <p className="text-sm text-tinta/70 sm:col-span-2">
+                      Si se lo llevó un socio, no va como merma: anotalo en{' '}
+                      <a href="/retiros-socios" className="font-semibold text-marca underline">Retiros de socios</a>, a su nombre.
+                    </p>
+                  )}
                 </div>
               ) : (
                 <Entrada
