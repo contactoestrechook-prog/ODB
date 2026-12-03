@@ -44,10 +44,36 @@ type Producto = {
 // ese producto y a ese precio
 type Renglon = Producto & { cantidad: number; gondola?: { precio: number; token: string; nombre: string } };
 
+// Un cliente de la lista para elegir. Puede no tener DNI: los de cuenta corriente y
+// las empresas vinieron del sistema anterior con su CUIT, y un mismo CUIT puede ser
+// varias cuentas (3/12/2026). Por eso se elige por el id.
+type OpcionCliente = { id: string; dni: string | null; cuit: string | null; nombre: string; domicilio?: string | null; ctaCte?: boolean };
+
+const soloNumeros = (s: string) => (s || '').replace(/[\s.\-]/g, '');
+// DNI (7-8) o CUIT (11), con o sin puntos y guiones
+const esDocumento = (s: string) => /^\d{7,11}$/.test(soloNumeros(s));
+const cuitLegible = (c: string) => (/^\d{11}$/.test(c) ? `${c.slice(0, 2)}-${c.slice(2, 10)}-${c.slice(10)}` : c);
+type ClienteCrudo = {
+  id: string | number; dni?: string | null; cuit?: string | null; nombre?: string | null; razon_social?: string | null;
+  domicilio?: string | null; ctaCte?: boolean; cta_cte_habilitada?: boolean | null;
+};
+const aOpcion = (c: ClienteCrudo): OpcionCliente => ({
+  id: String(c.id),
+  dni: c.dni ?? null,
+  cuit: c.cuit ?? null,
+  nombre: c.razon_social ?? c.nombre ?? (c.cuit ? cuitLegible(c.cuit) : c.dni) ?? 'Sin nombre',
+  domicilio: c.domicilio ?? null,
+  ctaCte: c.ctaCte === true || c.cta_cte_habilitada === true,
+});
+
 type Cliente = {
   existe: boolean;
-  dni: string;
+  id?: string;
+  dni: string | null;
   nombre?: string;
+  domicilio?: string | null;
+  // varias cuentas con el mismo CUIT: el cajero elige
+  opciones?: OpcionCliente[];
   razonSocial?: string | null;
   cuit?: string | null;
   tipo?: string;
@@ -96,6 +122,7 @@ type Estacionado = {
   etiqueta: string;
   carrito: Renglon[];
   dni: string;
+  clienteId?: string;
   comprobante: TipoComprobante;
   ts: number;
 };
@@ -287,7 +314,8 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
   // el dueño lo apruebe en "Cobros a ingresar"
   const [cobro, setCobro] = useState<null | { monto: string; medio: string; nota: string; mandando: boolean; listo: boolean; error: string }>(null);
   const [waHecho, setWaHecho] = useState<'alta' | 'baja' | null>(null);
-  const [clientes, setClientes] = useState<{ dni: string; nombre: string }[]>([]); // autocompletar por nombre
+  const [clientes, setClientes] = useState<OpcionCliente[]>([]); // autocompletar por nombre, DNI o CUIT
+  const busquedaClienteRef = useRef(0); // la respuesta vieja no pisa a la nueva
   const [cliente, setCliente] = useState<Cliente | null>(null);
   const [receptorCuit, setReceptorCuit] = useState('');
   const [receptorNombre, setReceptorNombre] = useState('');
@@ -593,7 +621,7 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
   const requiereCliente = comprobante === 'A' || usaCtaCte;
   const clienteIdentificado = comprobante === 'A'
     ? receptorCuit.trim().length >= 8
-    : (!!cliente?.existe || dni.trim().length >= 7);
+    : (!!cliente?.existe || esDocumento(dni));
   const faltaCliente = requiereCliente && !clienteIdentificado;
 
   // Suma un habitual del perfil con un toque. Se busca el producto por su SKU
@@ -937,25 +965,40 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
     setFoco(null);
   }
 
-  // ---- cliente: por DNI o por nombre (autocompletar) ----
+  // ---- cliente: por nombre, DNI o CUIT (autocompletar) ----
+  // 3/12/2026 (Leandro: «cuando pongo el cuit de los clientes de odb no me los trae»):
+  // la lista dejaba afuera a los que no tienen DNI (770 de los 1.084 con CUIT: casi
+  // todas las cuentas corrientes) y con números no buscaba nada. Ahora busca también
+  // por DNI o CUIT desde el 5.º número y muestra a todos.
   function onCambioCliente(v: string) {
     setDni(v);
     setCliente(null);
     if (debCliRef.current) clearTimeout(debCliRef.current);
     const t = v.trim();
-    if (/^\d+$/.test(t) || t.length < 3) { setClientes([]); return; }
+    const numeros = soloNumeros(t);
+    const esNumero = /^\d+$/.test(numeros);
+    const turno = ++busquedaClienteRef.current;
+    if (esNumero ? numeros.length < 5 : t.length < 3) { setClientes([]); return; }
     debCliRef.current = setTimeout(async () => {
       try {
-        const r = await fetch(`/api/buscar-cliente?q=${encodeURIComponent(t)}`);
-        if (!r.ok) return;
+        const r = await fetch(`/api/buscar-cliente?q=${encodeURIComponent(esNumero ? numeros : t)}`);
+        if (!r.ok || turno !== busquedaClienteRef.current) return;
         const d = await r.json();
         const lista = (Array.isArray(d) ? d : d.clientes ?? d.items ?? [])
-          .filter((c: any) => c?.dni)
-          .slice(0, 6)
-          .map((c: any) => ({ dni: String(c.dni), nombre: c.razon_social ?? c.nombre ?? c.dni }));
-        setClientes(lista);
+          .filter((c: any) => c?.id)
+          .slice(0, 8)
+          .map(aOpcion);
+        if (turno === busquedaClienteRef.current) setClientes(lista);
       } catch {}
     }, 250);
+  }
+
+  // Enter en el campo del cliente: con una sola opción en la lista, es ésa; con un
+  // nombre y varias opciones, se elige de la lista; con un DNI o CUIT, se busca.
+  function enterCliente() {
+    if (clientes.length === 1) { buscarCliente(clientes[0]); return; }
+    if (clientes.length > 1 && !esDocumento(dni)) return;
+    buscarCliente();
   }
 
   // ---- consulta de stock en ambas sucursales ----
@@ -982,20 +1025,49 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
     }, 200);
   }
 
-  async function buscarCliente(dniElegido?: string) {
-    const d = (dniElegido ?? dni).trim();
-    if (!d) return;
+  // Identifica al cliente: el elegido de la lista va por su id (tenga DNI o no); lo
+  // escrito, por DNI o CUIT. Si el CUIT es de varias cuentas, vuelven para elegir.
+  async function buscarCliente(elegido?: string | (Partial<OpcionCliente> & { id: string })) {
+    const op = typeof elegido === 'object' ? elegido : null;
+    const d = (typeof elegido === 'string' ? elegido : dni).trim();
+    if (!op && !d) return;
+    busquedaClienteRef.current++; // lo que estaba en camino ya no sirve
+    if (debCliRef.current) clearTimeout(debCliRef.current);
     setClientes([]);
-    if (dniElegido) setDni(dniElegido);
+    if (op && (op.dni || op.cuit)) setDni(op.dni || op.cuit || '');
+    else if (typeof elegido === 'string') setDni(elegido);
     try {
-      const res = await fetch(`/api/cliente?dni=${encodeURIComponent(d)}`);
+      const res = await fetch(op ? `/api/cliente?id=${encodeURIComponent(op.id)}` : `/api/cliente?dni=${encodeURIComponent(d)}`);
       if (res.ok) {
         const c = await res.json();
+        if (!c?.existe && Array.isArray(c?.opciones) && c.opciones.length) {
+          setCliente(null);
+          setClientes(c.opciones.map(aOpcion));
+          return;
+        }
         setCliente(c);
         setWaTel(c?.telefono ?? '');
         setWaHecho(c?.aceptaMarketing ? 'alta' : null);
       }
     } catch {}
+  }
+
+  // Factura A con el cliente identificado: el CUIT y la razón social salen de su ficha
+  // (lo que ya se escribió a mano no se pisa)
+  useEffect(() => {
+    if (comprobante !== 'A' || !cliente?.existe) return;
+    const cuit = cliente.cuit ? soloNumeros(cliente.cuit) : '';
+    if (cuit) setReceptorCuit((v) => (v.trim() ? v : cuit));
+    const nombre = cliente.razonSocial ?? cliente.nombre ?? '';
+    if (nombre) setReceptorNombre((v) => (v.trim() ? v : nombre));
+  }, [cliente, comprobante]);
+
+  // Factura A: al completar el CUIT del receptor se busca al cliente con ese CUIT
+  function onCambioReceptorCuit(v: string) {
+    const limpio = v.replace(/[^\d-]/g, '');
+    setReceptorCuit(limpio);
+    const cuit = soloNumeros(limpio);
+    if (cuit.length === 11 && soloNumeros(cliente?.cuit ?? '') !== cuit) buscarCliente(cuit);
   }
 
   // Toma un pago a cuenta. NO baja la deuda: crea el cobro pendiente y le avisa
@@ -1021,13 +1093,14 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
   // Guarda teléfono + permiso. Un toque, sin sacar al cajero de la venta.
   async function guardarWhatsapp(acepta: boolean) {
     const d = (cliente?.dni ?? dni).trim();
-    if (!d || waGuardando) return;
+    const clienteId = cliente?.existe ? cliente.id : undefined;
+    if ((!d && !clienteId) || waGuardando) return;
     setWaGuardando(true);
     try {
       const res = await fetch('/api/cliente', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ dni: d, telefono: acepta ? waTel : undefined, acepta }),
+        body: JSON.stringify({ dni: d, clienteId, telefono: acepta ? waTel : undefined, acepta }),
       });
       const j = await res.json();
       if (!res.ok) { setEstado({ tipo: 'error', texto: j?.message ?? 'No pude guardar el contacto' }); return; }
@@ -1045,9 +1118,10 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
     if (!carrito.length) return;
     const et: Estacionado = {
       id: crypto.randomUUID(),
-      etiqueta: cliente?.nombre || (dni.trim() ? `DNI ${dni.trim()}` : new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })),
+      etiqueta: cliente?.razonSocial || cliente?.nombre || (dni.trim() ? `DNI ${dni.trim()}` : new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })),
       carrito,
       dni,
+      clienteId: cliente?.existe ? cliente.id : undefined,
       comprobante,
       ts: Date.now(),
     };
@@ -1066,7 +1140,8 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
     setDni(et.dni);
     setComprobante(et.comprobante);
     setEstacionados((e) => e.filter((x) => x.id !== id));
-    if (et.dni) buscarCliente(et.dni);
+    if (et.clienteId) buscarCliente({ id: et.clienteId });
+    else if (et.dni) buscarCliente(et.dni);
   }
 
   function limpiarVenta() {
@@ -1588,7 +1663,11 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
       comprobante,
       items: carrito.map((r) => ({ sku: r.sku, cantidad: r.cantidad, ...(r.gondola ? { precioGondola: r.gondola.precio, gondolaToken: r.gondola.token } : {}) })),
       pagos: pagosVenta,
-      clienteDni: cliente?.dni ?? (dni.trim() || undefined),
+      // el cliente identificado va por su id (puede no tener DNI); si no hay, el DNI
+      // escrito registra uno nuevo, nunca un nombre a medio escribir
+      ...(cliente?.existe && cliente.id
+        ? { clienteId: cliente.id, clienteDni: cliente.dni || undefined }
+        : { clienteDni: /^\d{7,8}$/.test(soloNumeros(dni)) ? soloNumeros(dni) : undefined }),
       sesionCajaId: sesion?.sesionId,
       ...(mayorista ? { mayorista: true } : {}),
       ...(descuento ? { descuentoExtra: descuento.monto, autorizacionToken: descuento.autorizacionToken } : {}),
@@ -2005,19 +2084,22 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
                 ref={dniRef}
                 value={dni}
                 onChange={(e) => onCambioCliente(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && buscarCliente()}
-                placeholder={requiereCliente ? 'DNI o nombre (requerido)' : 'DNI o nombre (opcional)'}
-                aria-label="Cliente: DNI o nombre"
+                onKeyDown={(e) => e.key === 'Enter' && enterCliente()}
+                placeholder={requiereCliente ? 'Nombre, DNI o CUIT (requerido)' : 'Nombre, DNI o CUIT (opcional)'}
+                aria-label="Cliente: nombre, DNI o CUIT"
                 invalido={faltaCliente && comprobante !== 'A'}
               />
             </div>
             <Boton variante="secundario" onClick={() => buscarCliente()}>Buscar</Boton>
             {clientes.length > 0 && (
-              <div className="absolute right-0 top-full z-contenido mt-1 w-full overflow-hidden rounded-xl border border-black/[0.06] bg-white shadow-flotante sm:w-72">
+              <div className="absolute right-0 top-full z-contenido mt-1 max-h-[60vh] w-full overflow-y-auto rounded-xl border border-black/[0.06] bg-white shadow-flotante sm:w-80">
                 {clientes.map((c) => (
-                  <button key={c.dni} type="button" onClick={() => buscarCliente(c.dni)} className="min-h-11 w-full border-b border-black/[0.06] px-3 py-2.5 text-left text-sm text-tinta last:border-0 hover:bg-crema focus-visible:bg-crema focus-visible:outline-none">
+                  <button key={c.id} type="button" onClick={() => buscarCliente(c)} className="block min-h-11 w-full border-b border-black/[0.06] px-3 py-2.5 text-left text-sm text-tinta last:border-0 hover:bg-crema focus-visible:bg-crema focus-visible:outline-none">
                     <span className="font-medium">{c.nombre}</span>
-                    <span className="text-tinta/60"> · DNI {c.dni}</span>
+                    {c.ctaCte && <span className="ml-1.5 rounded-full bg-crema px-2 py-0.5 text-xs text-marca-hondo">cuenta corriente</span>}
+                    <span className="block text-xs text-tinta/60">
+                      {[c.cuit ? `CUIT ${cuitLegible(soloNumeros(c.cuit))}` : null, c.dni ? `DNI ${c.dni}` : null, c.domicilio].filter(Boolean).join(' · ') || 'sin DNI ni CUIT'}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -2067,7 +2149,7 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
             <div className="w-full sm:w-48">
               <Entrada
                 value={receptorCuit}
-                onChange={(e) => setReceptorCuit(e.target.value.replace(/[^\d-]/g, ''))}
+                onChange={(e) => onCambioReceptorCuit(e.target.value)}
                 placeholder="CUIT (20-12345678-9)"
                 inputMode="numeric"
                 aria-label="CUIT del receptor"
@@ -2086,7 +2168,11 @@ export function Caja({ sucursales }: { sucursales: { id: string; nombre: string;
         )}
         {cliente && (
           <p className={'mt-1.5 inline-block max-w-full rounded-xl px-3 py-1.5 text-sm ' + (cliente.existe ? 'bg-tinta text-white' : 'bg-white text-tinta')}>
-            {cliente.existe ? `${cliente.nombre ? cliente.nombre + ' · ' : ''}${cliente.tipo} · ${cliente.compras} compras · ticket ${pesos(cliente.ticketPromedio)}` : 'Cliente nuevo: se registra con esta venta'}
+            {cliente.existe
+              ? `${cliente.razonSocial || cliente.nombre ? (cliente.razonSocial || cliente.nombre) + ' · ' : ''}${cliente.cuit && !cliente.dni ? `CUIT ${cuitLegible(soloNumeros(cliente.cuit))} · ` : ''}${cliente.tipo} · ${cliente.compras} compras · ticket ${pesos(cliente.ticketPromedio)}`
+              : /^\d{7,8}$/.test(soloNumeros(dni))
+                ? 'Cliente nuevo: se registra con esta venta'
+                : `No hay ningún cliente con «${dni.trim()}»: probá con el nombre, el DNI o el CUIT`}
           </p>
         )}
 
