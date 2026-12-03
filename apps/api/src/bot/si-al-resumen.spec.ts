@@ -243,7 +243,10 @@ describe('revisión del 9/10: lo que no es aceptar', () => {
       await s.charla({ linea: 'pedidos', telefono: TEL, mensaje: t });
       expect([t, preparar.mock.calls.length]).toEqual([t, 0]);
       expect(confirmaciones(db).filter((c: any) => c.p_id === 'cot-nueva')).toHaveLength(0);
-      if (t !== 'Perfecto, gracias por todo') expect(create).toHaveBeenCalled();
+      // (3/12/2026, SOLO LO DEL DÍA, dia.ts) el resumen de hace dos días ya no está en lo que ve el
+      // turno: un «Sí» suelto lo mira el modelo (como todo «sí»), y «Dale» sin una pregunta de hoy es
+      // un cierre. Lo que importa no cambia: no recotiza ni confirma lo de otro día.
+      if (t === 'Sí') expect(create).toHaveBeenCalled();
     }
   });
 

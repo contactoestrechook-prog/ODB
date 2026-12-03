@@ -107,7 +107,7 @@ describe('el bot retoma la charla al volver', () => {
     expect(s.charla).toHaveBeenCalledWith({
       linea: 'pedidos', telefono: TEL,
       mensaje: 'Perfecto, pasame el total de 2 botellas de Luigi Rose por favor',
-      retoma: { mensajes: ['Perfecto, pasame el total de 2 botellas de Luigi Rose por favor'] },
+      retoma: { mensajes: ['Perfecto, pasame el total de 2 botellas de Luigi Rose por favor'], sinPersona: false, motivoPausa: null },
     });
     expect(s.enviarConTarjeta).toHaveBeenCalledWith(`${TEL}@lid`, TEL, expect.objectContaining({ respuesta: expect.stringMatching(/\$62\.000/) }), 'pedidos');
     expect(s.respondeRegistrar).toHaveBeenCalledWith(`${TEL}@lid`, null, '', expect.stringMatching(/\$62\.000/));
@@ -120,7 +120,7 @@ describe('el bot retoma la charla al volver', () => {
     const s = servicio(db);
     s.charla = jest.fn(async () => ({ respuesta: null, silencio: true }));
     await s.retomarDespuesDeLaPausa('pedidos', TEL);
-    expect(s.charla).toHaveBeenCalledWith(expect.objectContaining({ archivoUrl: 'https://x.supabase.co/storage/v1/object/sign/bot-adjuntos/whatsapp/1/2.jpg?token=t', retoma: { mensajes: [foto] } }));
+    expect(s.charla).toHaveBeenCalledWith(expect.objectContaining({ archivoUrl: 'https://x.supabase.co/storage/v1/object/sign/bot-adjuntos/whatsapp/1/2.jpg?token=t', retoma: expect.objectContaining({ mensajes: [foto] }) }));
   });
 
   it('si el turno decide callar («gracias», algo personal para ella), no sale nada', async () => {
@@ -177,36 +177,107 @@ describe('el turno que retoma (charla con retoma)', () => {
   });
 
   it('lo que quedó se guarda UNA sola vez (sale de la memoria del turno y vuelve con lo que se decidió)', async () => {
-    const hilo = [...LUCAS.slice(0, -1), { role: 'user', content: '¡Gracias!' }];
-    const db = baseFalsa({ bot_conversaciones: () => ({ data: { bot_activo: true, mensajes: hilo }, error: null }) });
+    // (3/12/2026) como queda en la base: cada mensaje con su hora (la pone el disparador; dia.ts)
+    const hilo = [...LUCAS.slice(0, -1), { role: 'user', content: '¡Gracias!' }].map((m, i, xs) => ({ en: hace(60 - (60 * i) / xs.length), ...m }));
+    const db = baseFalsa({ bot_conversaciones: () => ({ data: { bot_activo: true, mensajes: hilo, actualizado_en: hace(1) }, error: null }) });
     const s = servicio(db);
     const r = await s.charla({ linea: 'pedidos', telefono: TEL, mensaje: '¡Gracias!', retoma: { mensajes: ['¡Gracias!'] } });
     expect(r).toMatchObject({ respuesta: null, silencio: true });
     const guardado = db.escrituras.find((e: Escritura) => e.tabla === 'bot_conversaciones' && e.op === 'upsert');
     expect(guardado.fila.mensajes.filter((m: any) => m.content === '¡Gracias!')).toHaveLength(1);
-    expect(guardado.fila.mensajes.at(-1)).toEqual({ role: 'user', content: '¡Gracias!' });
+    expect(guardado.fila.mensajes.at(-1)).toMatchObject({ role: 'user', content: '¡Gracias!' });
     // lo que escribió Jaqueline sigue en la charla, con su marca
     expect(guardado.fila.mensajes.filter((m: any) => m.de === 'telefono')).toHaveLength(3);
   });
 });
 
-describe('el reloj que despierta al bot', () => {
-  it('después de reactivar la charla, la retoma; si no se reactivó, no', async () => {
-    const vencida = { linea: 'pedidos', telefono: TEL, derivacion_vence_en: hace(1) };
+// TODA PAUSA VENCE Y SE RETOMA (Leandro, 3/12/2026, «Sí, armalo»): también la que nadie atendió.
+// Vany (La Providencia 287, línea local): el bot dijo «Te paso con una persona del local» el 28/10
+// y nadie contestó su alias, su hora de entrega ni «¿hay algún asesor por ahí?».
+const VANY = [
+  { role: 'user', content: 'Me pasás el total?' },
+  { role: 'assistant', content: 'Te paso con una persona del local.' },
+  { role: 'user', content: 'Ok' },
+  { role: 'user', content: 'A qué hora me estarían entregando?' },
+];
+
+describe('lo que quedó sin contestar en una pausa que nadie atendió', () => {
+  it('cuenta desde que el cliente empezó a esperar en la pausa', () => {
+    expect(loQueQuedoSinContestar(VANY, AHORA, hace(25))).toEqual(['Ok', 'A qué hora me estarían entregando?']);
+  });
+  it('sin espera anotada no hay nada que retomar (lo que dijo antes ya lo atendió el bot)', () => {
+    expect(loQueQuedoSinContestar(VANY, AHORA)).toEqual([]);
+    expect(loQueQuedoSinContestar(VANY, AHORA, null)).toEqual([]);
+  });
+  it('una espera de hace más de unas horas no se retoma', () => {
+    expect(loQueQuedoSinContestar(VANY, AHORA, hace(HORAS_RETOMA * 60 + 5))).toEqual([]);
+  });
+  it('lo escrito desde el panel cuenta como lo del teléfono', () => {
+    const panel = [{ role: 'assistant', content: 'Sí, te lo mando a las 18', de: 'persona', en: hace(10) }, { role: 'user', content: 'Y el alias?' }];
+    expect(loQueQuedoSinContestar(panel, AHORA)).toEqual(['Y el alias?']);
+  });
+});
+
+describe('el bot retoma la pausa que nadie atendió', () => {
+  beforeEach(() => { jest.useFakeTimers({ now: AHORA, doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'clearTimeout'] }); });
+  afterEach(() => jest.useRealTimers());
+
+  it('con la espera del cliente, avisándole al turno que nadie la atendió y por qué estaba en pausa', async () => {
+    const db = baseFalsa({ bot_conversaciones: () => ({ data: { bot_activo: true, mensajes: VANY, esperando_desde: hace(25) }, error: null }) });
+    const s = servicio(db);
+    s.respondeBloqueado = jest.fn(async () => false);
+    s.charla = jest.fn(async () => ({ respuesta: 'Te lo entregamos entre las 17 y las 19.' }));
+    const r = await s.retomarDespuesDeLaPausa('local', TEL, { motivoPausa: 'La clienta pide hablar con un asesor' });
+    expect(s.charla).toHaveBeenCalledWith(expect.objectContaining({
+      retoma: { mensajes: ['Ok', 'A qué hora me estarían entregando?'], sinPersona: true, motivoPausa: 'La clienta pide hablar con un asesor' },
+    }));
+    expect(r).toMatchObject({ retomado: true, enviado: true });
+  });
+
+  it('bloqueada en RESPONDE: no se le contesta nada', async () => {
+    const db = baseFalsa({ bot_conversaciones: () => ({ data: { bot_activo: true, mensajes: VANY, esperando_desde: hace(25) }, error: null }) });
+    const s = servicio(db);
+    s.respondeBloqueado = jest.fn(async () => true);
+    s.charla = jest.fn();
+    expect(await s.retomarDespuesDeLaPausa('local', TEL)).toEqual({ retomado: false, motivo: 'bloqueada en RESPONDE' });
+    expect(s.charla).not.toHaveBeenCalled();
+  });
+});
+
+describe('volver al bot (por vencimiento, a mano o desde la app)', () => {
+  it('se toma una sola vez y después retoma; si otro proceso ya la devolvió (o la volvieron a pausar), no', async () => {
     for (const [actualizadas, retoma] of [[1, true], [0, false]] as const) {
       const db = baseFalsa({
         bot_conversaciones: (op) => (op === 'update'
           ? { data: actualizadas ? [{ telefono: TEL }] : [], error: null }
-          : { data: [vencida], error: null }),
+          : { data: { bot_activo: false, derivada_motivo: 'Pausado desde RESPONDE', esperando_desde: hace(3) }, error: null }),
       });
       const s = servicio(db);
-      s.respondeMandaEn = jest.fn(async () => false);
-      s.respondePausar = jest.fn(async () => undefined);
+      s.respondeReactivar = jest.fn(async () => undefined);
       s.retomarDespuesDeLaPausa = jest.fn(async () => ({ retomado: true }));
-      await s.reanudarPausasDelTelefono();
-      if (retoma) expect(s.retomarDespuesDeLaPausa).toHaveBeenCalledWith('pedidos', TEL);
-      else expect(s.retomarDespuesDeLaPausa).not.toHaveBeenCalled();
+      const r = await s.volverAlBot('pedidos', TEL, null, { soloSiVence: hace(1) });
+      expect(r.reactivada).toBe(retoma);
+      if (retoma) {
+        expect(s.retomarDespuesDeLaPausa).toHaveBeenCalledWith('pedidos', TEL, { esperandoDesde: hace(3), motivoPausa: 'Pausado desde RESPONDE' });
+        expect(s.respondeReactivar).toHaveBeenCalledWith(TEL, 'pedidos');
+      } else {
+        expect(s.retomarDespuesDeLaPausa).not.toHaveBeenCalled();
+        expect(s.respondeReactivar).not.toHaveBeenCalled();
+      }
     }
+  });
+
+  it('si el aviso vino de la app, no se le vuelve a avisar a la app', async () => {
+    const db = baseFalsa({
+      bot_conversaciones: (op) => (op === 'update' ? { data: [{ telefono: TEL }], error: null } : { data: { bot_activo: false, derivada_motivo: 'Pausado desde RESPONDE' }, error: null }),
+    });
+    const s = servicio(db);
+    s.respondeReactivar = jest.fn(async () => undefined);
+    s.retomarDespuesDeLaPausa = jest.fn(async () => ({ retomado: false }));
+    await s.volverAlBot('pedidos', TEL, 'reactivada desde RESPONDE', { avisarAResponde: false });
+    expect(s.respondeReactivar).not.toHaveBeenCalled();
+    const upd = db.escrituras.find((e: Escritura) => e.op === 'update');
+    expect(upd.fila).toMatchObject({ bot_activo: true, derivacion_vence_en: null, derivada_motivo: 'Pausado desde RESPONDE · reactivada desde RESPONDE' });
   });
 });
 

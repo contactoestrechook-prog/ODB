@@ -782,6 +782,7 @@ describe('Revisión 3 y 6: las líneas de la casa no se atienden entre sí', () 
 function respondeFalso(s: any, inicial: Record<string, boolean> = {}) {
   const humano = new Map<string, boolean>(Object.entries(inicial));
   const llamadas: { fn: string; args: any }[] = [];
+  s.respondeCfg = () => ({ url: 'u', key: 'k', clave: 'c' });
   s.respondeRpc = jest.fn(async (fn: string, args: any) => {
     llamadas.push({ fn, args });
     const id = String(args?.p_whatsapp_id ?? '');
@@ -901,7 +902,11 @@ describe('una persona bloqueada en RESPONDE', () => {
   });
 });
 
-describe('Revisión 2 y 8: el interruptor de RESPONDE (un contacto para las dos líneas) es solo el de la general', () => {
+// (3/12/2026, UN SOLO INTERRUPTOR) Desde el 6/10 el IA/Vos de RESPONDE era solo el de la general y en
+// la local la app mostraba «IA» con el bot apagado. Ahora manda ODB: cada línea copia su estado al
+// contacto que la app muestra en esa línea (odb_interruptor con p_linea), y el «Vos» de la app llega
+// como aviso a la charla de su línea; ya no se pregunta en cada mensaje.
+describe('Revisión 2 y 8: cada línea con su interruptor, también en la app', () => {
   it('alguien del otro sector contesta desde su teléfono: se pausa SOLO la charla local y la general sigue atendiendo', async () => {
     const waha = wahaFalso();
     const db = baseEnMemoria({
@@ -916,8 +921,8 @@ describe('Revisión 2 y 8: el interruptor de RESPONDE (un contacto para las dos 
     jest.spyOn(global, 'setTimeout').mockImplementation(((fn: any) => { fn(); return 0 as any; }) as any);
     await s.webhookWaha({ event: 'message.any', session: 'odb-local', payload: { fromMe: true, id: 'true_Z', to: `${CLIENTE}@c.us`, body: 'Hola Pablo, te lo separo yo', timestamp: ahoraSeg() } });
     expect(db.tablas.bot_conversaciones.find((c: any) => c.linea === 'local').bot_activo).toBe(false);
-    // la pausa de la local no se copia al contacto único de RESPONDE
-    expect(responde.de('odb_pausar_contacto')).toHaveLength(0);
+    // la pausa de la local va a la app con su línea (allá solo toca al contacto que se ve en la local)
+    expect(responde.de('odb_interruptor')).toContainEqual({ fn: 'odb_interruptor', args: expect.objectContaining({ p_linea: 'local', p_principal: false, p_modo_humano: true }) });
     // el cliente le escribe a la general: lo atiende el bot, por la general
     const r: any = await s.webhookWaha(mensajeDe('odb', CLIENTE, '¿La entrada del wine fest incluye el copón?', 'false_GX'));
     expect(r.contestado).toBe(true);
@@ -937,9 +942,8 @@ describe('Revisión 2 y 8: el interruptor de RESPONDE (un contacto para las dos 
     const s = servicio(db);
     const responde = respondeFalso(s, { [CLIENTE]: true });
     await s.devolverAlBot('pedidos', CLIENTE);
-    // desde la general sí se reactiva en RESPONDE (como siempre)
-    expect(responde.de('odb_reactivar_contacto')).toHaveLength(1);
-    expect(responde.humano.get(CLIENTE)).toBe(false);
+    // la general vuelve y la app lo muestra en la general
+    expect(responde.de('odb_interruptor')).toContainEqual({ fn: 'odb_interruptor', args: expect.objectContaining({ p_linea: 'pedidos', p_principal: true, p_modo_humano: false }) });
     // el cliente le escribe a la local: sigue pausada, el bot no habla
     const r: any = await s.webhookWaha(mensajeDe('odb-local', CLIENTE, '¿entonces me lo mandás?', 'false_LX'));
     expect(r.contestado).toBe(false);
@@ -947,20 +951,23 @@ describe('Revisión 2 y 8: el interruptor de RESPONDE (un contacto para las dos 
     expect(db.tablas.bot_conversaciones.find((c: any) => c.linea === 'local')).toMatchObject({ bot_activo: false, derivada_motivo: 'Atendida desde el teléfono' });
   });
 
-  it('pausar o reactivar en la local (panel o app embebida) no toca RESPONDE; en la general, sí', async () => {
+  it('pausar o reactivar en la local (panel o app embebida) se ve en la app, en la local; en la general, en la general', async () => {
     wahaFalso();
     const db = baseEnMemoria({ lineas_whatsapp: [GENERAL, LOCAL], bot_conversaciones: [{ linea: 'local', telefono: CLIENTE, mensajes: [], bot_activo: true }] });
     const s = servicio(db);
     const responde = respondeFalso(s);
+    s.retomarDespuesDeLaPausa = jest.fn(async () => ({ retomado: false }));
     await s.pausarBot('local', CLIENTE);
     await s.devolverAlBot('local', CLIENTE);
+    expect(responde.de('odb_interruptor').map((l) => [l.args.p_linea, l.args.p_modo_humano])).toEqual([['local', true], ['local', false]]);
+    await s.pausarBot('pedidos', CLIENTE);
+    expect(responde.de('odb_interruptor').at(-1)!.args).toMatchObject({ p_linea: 'pedidos', p_principal: true, p_modo_humano: true });
+    // las RPC viejas (sin línea) no se usan más
     expect(responde.de('odb_pausar_contacto')).toHaveLength(0);
     expect(responde.de('odb_reactivar_contacto')).toHaveLength(0);
-    await s.pausarBot('pedidos', CLIENTE);
-    expect(responde.de('odb_pausar_contacto')).toHaveLength(1);
   });
 
-  it('el «atendés vos» de RESPONDE (el de la general) no calla al bot local, ni lo pausa', async () => {
+  it('un «Vos» guardado en RESPONDE no calla a ninguna línea: el «Vos» llega como aviso a la charla de su línea', async () => {
     const waha = wahaFalso();
     const db = baseEnMemoria({ lineas_whatsapp: [GENERAL, LOCAL] });
     const s = servicio(db);
@@ -969,9 +976,9 @@ describe('Revisión 2 y 8: el interruptor de RESPONDE (un contacto para las dos 
     expect(r.contestado).toBe(true);
     expect(waha.envios()[0].cuerpo.session).toBe('odb-local');
     expect(db.tablas.bot_conversaciones.find((c: any) => c.linea === 'local').bot_activo).not.toBe(false);
-    // y en la general sí manda, como siempre
+    // (3/12/2026) en la general tampoco: antes un «Vos» viejo de allá apagaba el bot para siempre
     const r2: any = await s.webhookWaha(mensajeDe('odb', CLIENTE, '¿y el sábado?', 'false_GY'));
-    expect(r2).toMatchObject({ contestado: false, motivo: 'RESPONDE: atiende una persona' });
+    expect(r2.contestado).toBe(true);
   });
 });
 

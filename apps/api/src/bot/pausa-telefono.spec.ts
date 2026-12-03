@@ -21,7 +21,7 @@ describe('cuánto dura la pausa del teléfono', () => {
 });
 
 // base falsa: guarda lo que se le pide a cada tabla y contesta lo que se le cargue
-function base(conversaciones: any[], actualizadas = 1) {
+function base(conversaciones: any[], actualizadas = 1, pausada: any = { bot_activo: false, derivada_motivo: MOTIVO_TELEFONO, esperando_desde: '2026-10-16T15:29:00+00:00' }) {
   const llamadas: { tabla: string; op: string; filtros: [string, string, any][]; datos?: any }[] = [];
   const db: any = {
     from: (tabla: string) => {
@@ -34,7 +34,9 @@ function base(conversaciones: any[], actualizadas = 1) {
         eq: (c: string, v: any) => { ll.filtros.push(['eq', c, v]); return q; },
         not: (c: string, o: string, v: any) => { ll.filtros.push(['not', c, `${o} ${v}`]); return q; },
         lte: (c: string, v: any) => { ll.filtros.push(['lte', c, v]); return q; },
+        order: () => q,
         limit: () => q,
+        maybeSingle: async () => ({ data: tabla === 'bot_conversaciones' ? pausada : null, error: null }),
         then: (ok: any, mal: any) => Promise.resolve(
           ll.op === 'update' ? { data: Array.from({ length: actualizadas }, () => ({ telefono: 'x' })), error: null } : { data: conversaciones, error: null },
         ).then(ok, mal),
@@ -46,62 +48,73 @@ function base(conversaciones: any[], actualizadas = 1) {
   return { db, llamadas };
 }
 
-function servicio(db: any, { manda = true, responde = true }: { manda?: boolean; responde?: boolean | null } = {}) {
+function servicio(db: any, { responde = true }: { responde?: boolean | null } = {}) {
   const s: any = new BotService(db, {} as any, {} as any, {} as any, {} as any);
-  s.respondeMandaEn = jest.fn(async () => manda);
+  s.lineas = { principal: jest.fn(async () => 'pedidos'), esPrincipal: jest.fn(async (l: string) => !l || l === 'pedidos') };
   s.respondeCfg = jest.fn(() => (responde === null ? null : { url: 'u', key: 'k', clave: 'c' }));
   s.respondeRpc = jest.fn(async () => (responde ? { ok: true } : null));
-  s.respondePausar = jest.fn(async () => undefined);
   // lo que pasa después de reactivar (retomar lo que quedó) se prueba en retoma-tras-la-pausa.spec.ts
   s.retomarDespuesDeLaPausa = jest.fn(async () => ({ retomado: false }));
   return s;
 }
 
-describe('el barrido que despierta al bot', () => {
+// TODA PAUSA VENCE SOLA (Leandro, 3/12/2026, «Sí, armalo»): antes el reloj miraba solo las del
+// teléfono y las demás (panel, «Vos», derivación, archivo) quedaban apagadas para siempre.
+describe('el reloj que despierta al bot', () => {
   const vencida = { linea: 'pedidos', telefono: '104570256634038', derivacion_vence_en: '2026-10-16T15:30:00+00:00' };
 
-  it('busca solo las pausas del teléfono ya vencidas (las de RESPONDE y las derivaciones no)', async () => {
+  it('busca TODAS las pausas ya vencidas, no solo las del teléfono', async () => {
     const { db, llamadas } = base([]);
-    await servicio(db).reanudarPausasDelTelefono();
+    await servicio(db).reanudarPausasVencidas();
     const busca = llamadas.find((l) => l.op === 'select')!;
-    expect(busca.filtros).toEqual(expect.arrayContaining([
-      ['eq', 'bot_activo', false], ['eq', 'derivada_motivo', MOTIVO_TELEFONO], ['not', 'derivacion_vence_en', 'is null'],
-    ]));
+    expect(busca.filtros).toEqual(expect.arrayContaining([['eq', 'bot_activo', false], ['not', 'derivacion_vence_en', 'is null']]));
     expect(busca.filtros.find((f) => f[0] === 'lte')?.[1]).toBe('derivacion_vence_en');
+    expect(busca.filtros.some((f) => f[1] === 'derivada_motivo')).toBe(false);
   });
 
-  it('vencida: reactiva en RESPONDE y después en ODB, sin tocar el silencio del contacto', async () => {
+  it('vencida: vuelve en ODB (si el plazo no se corrió) y después se copia a la app, sin tocar el silencio del contacto', async () => {
     const { db, llamadas } = base([vencida]);
     const s = servicio(db);
-    await s.reanudarPausasDelTelefono();
-    expect(s.respondeRpc).toHaveBeenCalledWith('odb_reactivar_contacto', { p_whatsapp_id: '104570256634038@lid' });
-    const upd = llamadas.find((l) => l.op === 'update')!;
-    expect(upd.tabla).toBe('bot_conversaciones');
-    expect(upd.datos).toMatchObject({ bot_activo: true, derivacion_vence_en: null });
-    // solo si el plazo no se corrió mientras tanto
+    await s.reanudarPausasVencidas();
+    const upd = llamadas.find((l) => l.op === 'update' && l.tabla === 'bot_conversaciones')!;
+    expect(upd.datos).toMatchObject({ bot_activo: true, derivacion_vence_en: null, derivada_motivo: `${MOTIVO_TELEFONO} · el bot volvió solo` });
     expect(upd.filtros).toEqual(expect.arrayContaining([['eq', 'derivacion_vence_en', vencida.derivacion_vence_en], ['eq', 'bot_activo', false]]));
-    expect(llamadas.some((l) => l.tabla === 'bot_contactos')).toBe(false);
-    expect(s.respondePausar).not.toHaveBeenCalled();
+    expect(s.respondeRpc).toHaveBeenCalledWith('odb_interruptor', { p_whatsapp_id: '104570256634038@lid', p_linea: 'pedidos', p_principal: true, p_modo_humano: false, p_nombre: null });
+    expect(llamadas.some((l) => l.tabla === 'bot_contactos' && l.op !== 'select')).toBe(false);
   });
 
-  it('si RESPONDE no contesta, no se reactiva acá (lo volvería a pausar): se reintenta al minuto', async () => {
+  it('una derivación o un «Vos» vencido vuelve igual, con su motivo y la marca', async () => {
+    const { db, llamadas } = base([vencida], 1, { bot_activo: false, derivada_motivo: 'La clienta pide hablar con un asesor humano', esperando_desde: null });
+    await servicio(db).reanudarPausasVencidas();
+    const upd = llamadas.find((l) => l.op === 'update' && l.tabla === 'bot_conversaciones')!;
+    expect(upd.datos.derivada_motivo).toBe('La clienta pide hablar con un asesor humano · el bot volvió solo');
+  });
+
+  it('si RESPONDE no contesta, igual vuelve acá: el interruptor es el de ODB', async () => {
     const { db, llamadas } = base([vencida]);
-    await servicio(db, { responde: false }).reanudarPausasDelTelefono();
-    expect(llamadas.some((l) => l.op === 'update')).toBe(false);
+    await servicio(db, { responde: false }).reanudarPausasVencidas();
+    expect(llamadas.some((l) => l.op === 'update' && l.tabla === 'bot_conversaciones')).toBe(true);
   });
 
-  it('si alguien volvió a escribir desde el teléfono en el medio, queda pausada también en RESPONDE', async () => {
+  it('si alguien volvió a escribir en el medio (el plazo se corrió), no vuelve, no toca la app ni retoma', async () => {
     const { db } = base([vencida], 0);
     const s = servicio(db);
-    await s.reanudarPausasDelTelefono();
-    expect(s.respondePausar).toHaveBeenCalledWith('104570256634038@lid', null, 'pedidos');
+    await s.reanudarPausasVencidas();
+    expect(s.respondeRpc).not.toHaveBeenCalled();
+    expect(s.retomarDespuesDeLaPausa).not.toHaveBeenCalled();
   });
 
-  it('en otra línea RESPONDE no manda: se reactiva solo en ODB', async () => {
-    const { db, llamadas } = base([{ ...vencida, linea: 'local' }]);
-    const s = servicio(db, { manda: false });
-    await s.reanudarPausasDelTelefono();
-    expect(s.respondeRpc).not.toHaveBeenCalled();
-    expect(llamadas.some((l) => l.op === 'update')).toBe(true);
+  it('en la línea local también se copia a la app, con su línea (antes la app decía «IA» con el bot apagado)', async () => {
+    const { db } = base([{ ...vencida, linea: 'local' }]);
+    const s = servicio(db);
+    await s.reanudarPausasVencidas();
+    expect(s.respondeRpc).toHaveBeenCalledWith('odb_interruptor', expect.objectContaining({ p_linea: 'local', p_principal: false, p_modo_humano: false }));
+  });
+
+  it('después de volver, retoma con la espera del cliente y el motivo de la pausa', async () => {
+    const { db } = base([vencida]);
+    const s = servicio(db);
+    await s.reanudarPausasVencidas();
+    expect(s.retomarDespuesDeLaPausa).toHaveBeenCalledWith('pedidos', vencida.telefono, { esperandoDesde: '2026-10-16T15:29:00+00:00', motivoPausa: MOTIVO_TELEFONO });
   });
 });

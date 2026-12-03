@@ -45,7 +45,7 @@ function dbFalsa(porTabla: Record<string, any> = {}) {
         upsert: async (fila: any) => (llamadas.upsert.push({ tabla, fila }), { data: null, error: null }),
         insert: (fila: any) => (llamadas.insert.push({ tabla, fila }), b),
         update: (fila: any) => (llamadas.update.push({ tabla, fila }), b),
-        is: () => b, gte: () => b, lte: () => b, order: () => b,
+        is: () => b, gte: () => b, lte: () => b, order: () => b, or: () => b, not: () => b,
         // el builder real de Supabase es "thenable": await db.from(...).insert(...) resuelve
         then: (fnOk: any, fnErr: any) => Promise.resolve(res).then(fnOk, fnErr),
       };
@@ -188,7 +188,8 @@ describe('BotService.charla (robustez del agente)', () => {
   it('corrige "pedido cargado" sin partir la oración al medio', async () => {
     // (10/10/2026: el «dale confirmalo» cuenta como sí solo si contesta un «¿Lo confirmo?»)
     const resumen = '• Fernet Branca 750 cc — 1 × $20.500 c/u = $20.500\nTotal: $20.500\nRetiro en la sucursal Saint Thomas.\n¿Lo confirmo?';
-    const db = dbFalsa({ bot_conversaciones: { data: { mensajes: [{ role: 'user', content: '1 fernet para retirar, es todo' }, { role: 'assistant', content: resumen }] }, error: null } });
+    // (3/12/2026) una charla de hoy: el bot solo trabaja con lo del día (dia.ts)
+    const db = dbFalsa({ bot_conversaciones: { data: { mensajes: [{ role: 'user', content: '1 fernet para retirar, es todo' }, { role: 'assistant', content: resumen }], actualizado_en: new Date(Date.now() - 60_000).toISOString() }, error: null } });
     const { s } = servicio(db);
     (s as any).crearPedido = jest.fn().mockRejectedValue(new Error('la cotización venció'));
     // el modelo miente y además falla al regenerar: se usa la corrección local
@@ -770,7 +771,7 @@ describe('memoria de adjuntos: lo que llega con el bot apagado no se pierde', ()
       bot_conversaciones: {
         data: { mensajes: [
           { role: 'user', content: 'Les sumamos unos doypacks [adjunto sin leer: https://x.supabase.co/publico/whatsapp/549/cat.pdf]' },
-        ], tokens: 0 },
+        ], tokens: 0, actualizado_en: new Date(Date.now() - 60_000).toISOString() }, // (3/12/2026) de hoy: dia.ts
         error: null,
       },
     });
@@ -1307,63 +1308,89 @@ describe('respuestas escritas desde el teléfono: también llegan a RESPONDE (16
 });
 
 
-describe('pausa manual: RESPONDE es el interruptor de cada charla (16/9/2026)', () => {
-  const armar = (conv: any, estadoResponde: any) => {
-    const db = dbFalsa({ bot_conversaciones: { data: conv, error: null } });
+// UN SOLO INTERRUPTOR, EL DE ODB (Leandro, 3/12/2026, «Sí, armalo»). Antes el IA/Vos de RESPONDE se
+// preguntaba en cada mensaje y se copiaba acá (16/9/2026): un «Vos» viejo apagaba el bot para siempre,
+// y en la línea local la app decía «IA» con el bot apagado desde el 28/10 (Vany, La Providencia 287).
+describe('un solo interruptor, el de ODB (3/12/2026)', () => {
+  const MEDIA_HORA = 30 * 60_000;
+  const cerca = (iso: string, ms: number) => Math.abs(Date.parse(iso) - (Date.now() + ms)) < 5_000;
+  const armar = (conv: any) => {
+    const db = dbFalsa({ bot_conversaciones: { data: conv, error: null }, lineas_whatsapp: { data: { avisar_proveedores_a: null }, error: null } });
     const { s } = servicio(db);
     const rpcs: any[] = [];
-    (s as any).respondeRpc = jest.fn(async (fn: string, args: any) => { rpcs.push({ fn, args }); return fn === 'odb_estado_contacto' ? estadoResponde : { ok: true }; });
+    (s as any).respondeCfg = () => ({ url: 'u', key: 'k', clave: 'c' });
+    (s as any).respondeRpc = jest.fn(async (fn: string, args: any) => { rpcs.push({ fn, args }); return fn === 'odb_estado_contacto' ? { modo_humano: true, bloqueado: false, existe: true } : { ok: true }; });
+    (s as any).lineas = {
+      principal: async () => 'pedidos', esPrincipal: async (l: string) => !l || l === 'pedidos', fila: async (l: string) => ({ linea: l }),
+      config: async () => ({ avisar_proveedores_a: null }), tipo: async () => 'pedidos', deEntrada: async () => ({ linea: 'pedidos' }),
+    };
     return { s, db, rpcs };
   };
 
-  it('reactivada a mano en RESPONDE → el bot retoma en ODB', async () => {
-    const { s, db } = armar({ bot_activo: false, derivada_motivo: 'Atendida desde el teléfono' }, { modo_humano: false, bloqueado: false, existe: true });
-    const humano = await s.respondeModoHumano('227208148869238@lid');
-    expect(humano).toBe(false);
-    const up = db.llamadas.update.find((u: any) => u.tabla === 'bot_conversaciones');
-    expect(up.fila.bot_activo).toBe(true);
-    expect(up.fila.derivada_motivo).toContain('reactivada desde RESPONDE');
+  it('un «Vos» viejo en la app ya no calla al bot: en cada mensaje solo se pregunta si la persona está bloqueada', async () => {
+    const { s } = armar({ bot_activo: true });
+    expect((s as any).respondeModoHumano).toBeUndefined();
+    expect(await (s as any).respondeBloqueado('5491133344455')).toBe(false);
   });
 
-  it('pausada en RESPONDE → queda pausada en ODB', async () => {
-    const { s, db } = armar({ bot_activo: true }, { modo_humano: true, bloqueado: false, existe: true });
-    expect(await s.respondeModoHumano('5491133344455')).toBe(true);
+  it('«Vos» en la app → la charla de ODB queda en pausa con plazo: vuelve sola a la media hora', async () => {
+    const { s, db } = armar([{ telefono: '5491133344455', bot_activo: true }]);
+    const r: any = await s.interruptorDesdeResponde({ whatsappId: '5491133344455', linea: 'pedidos', modoHumano: true });
+    expect(r.pausada).toBe(true);
     const up = db.llamadas.update.find((u: any) => u.tabla === 'bot_conversaciones');
-    expect(up.fila.bot_activo).toBe(false);
-    expect(up.fila.derivada_motivo).toBe('Pausado desde RESPONDE');
-    expect(up.fila.derivacion_vence_en).toBeNull();
+    expect(up.fila).toMatchObject({ bot_activo: false, derivada_motivo: 'Pausado desde RESPONDE' });
+    expect(cerca(up.fila.derivacion_vence_en, MEDIA_HORA)).toBe(true);
   });
 
-  it('si RESPONDE no contesta, no se toca nada (no reactiva a ciegas)', async () => {
-    const { s, db } = armar({ bot_activo: false }, null);
-    await s.respondeModoHumano('5491133344455');
+  it('«Vos» con la charla ya en pausa (una persona escribiendo) no toca su plazo de un minuto', async () => {
+    const { s, db } = armar([{ telefono: '5491133344455', bot_activo: false }]);
+    await s.interruptorDesdeResponde({ whatsappId: '5491133344455', linea: 'pedidos', modoHumano: true });
     expect(db.llamadas.update).toHaveLength(0);
   });
 
-  it('un contacto que RESPONDE todavía no conoce no reactiva nada', async () => {
-    const { s, db } = armar({ bot_activo: false }, { modo_humano: false, bloqueado: false, existe: false });
-    await s.respondeModoHumano('5491133344455');
-    expect(db.llamadas.update).toHaveLength(0);
+  it('«IA» en la app → vuelve el bot (y retoma), sin rebotarle el aviso a la app', async () => {
+    const { s } = armar([{ telefono: '227208148869238', bot_activo: false }]);
+    (s as any).volverAlBot = jest.fn(async () => ({ reactivada: true }));
+    await s.interruptorDesdeResponde({ whatsappId: '227208148869238@lid', linea: 'local', modoHumano: false });
+    expect((s as any).volverAlBot).toHaveBeenCalledWith('local', '227208148869238', 'reactivada desde RESPONDE', { avisarAResponde: false });
   });
 
-  it('derivar a una persona la pausa también en RESPONDE y sin vencimiento', async () => {
-    const db = dbFalsa({ lineas_whatsapp: { data: { avisar_proveedores_a: null }, error: null } });
-    const { s } = servicio(db);
-    const rpcs: any[] = [];
-    (s as any).respondeRpc = jest.fn(async (fn: string, args: any) => (rpcs.push({ fn, args }), { ok: true }));
+  it('derivar a una persona: pausa con plazo de media hora y la app en «Vos» (antes, sin vencimiento)', async () => {
+    const { s, db, rpcs } = armar(null);
     await s.derivarAHumano('pedidos', '227208148869238', 'Reclamo por un faltante');
     const marca = db.llamadas.update.find((u: any) => u.tabla === 'bot_conversaciones');
-    expect(marca.fila.derivacion_vence_en).toBeNull();
-    expect(rpcs).toContainEqual({ fn: 'odb_pausar_contacto', args: { p_whatsapp_id: '227208148869238@lid', p_nombre: null } });
+    expect(cerca(marca.fila.derivacion_vence_en, MEDIA_HORA)).toBe(true);
+    expect(rpcs).toContainEqual({ fn: 'odb_interruptor', args: { p_whatsapp_id: '227208148869238@lid', p_linea: 'pedidos', p_principal: true, p_modo_humano: true, p_nombre: null } });
   });
 
-  it('"devolver al bot" desde la bandeja de ODB también la reactiva en RESPONDE', async () => {
-    const db = dbFalsa();
-    const { s } = servicio(db);
-    const rpcs: any[] = [];
-    (s as any).respondeRpc = jest.fn(async (fn: string, args: any) => (rpcs.push({ fn, args }), { ok: true }));
+  it('en la línea local, la app también se entera (antes quedaba en «IA» con el bot apagado)', async () => {
+    const { s, rpcs } = armar(null);
+    await s.derivarAHumano('local', '201953757917412', 'La clienta pide hablar con un asesor');
+    expect(rpcs).toContainEqual({ fn: 'odb_interruptor', args: expect.objectContaining({ p_whatsapp_id: '201953757917412@lid', p_linea: 'local', p_principal: false, p_modo_humano: true }) });
+  });
+
+  it('"devolver al bot" desde la bandeja de ODB pone la app en «IA»', async () => {
+    const { s, rpcs } = armar({ bot_activo: true });
     await s.devolverAlBot('pedidos', '5491133344455');
-    expect(rpcs).toContainEqual({ fn: 'odb_reactivar_contacto', args: { p_whatsapp_id: '5491133344455' } });
+    expect(rpcs).toContainEqual({ fn: 'odb_interruptor', args: expect.objectContaining({ p_whatsapp_id: '5491133344455', p_modo_humano: false }) });
+  });
+
+  it('«Pausar» en la bandeja: vuelve sola a la media hora', async () => {
+    const { s, db } = armar({ bot_activo: true });
+    await s.pausarBot('pedidos', '5491133344455');
+    const up = db.llamadas.update.find((u: any) => u.tabla === 'bot_conversaciones');
+    expect(up.fila.derivada_motivo).toBe('Pausado desde la bandeja');
+    expect(cerca(up.fila.derivacion_vence_en, MEDIA_HORA)).toBe(true);
+  });
+
+  it('contestar desde el panel: vuelve al minuto del último mensaje, como desde el teléfono (antes, para siempre y sin motivo)', async () => {
+    const { s, db } = armar({ mensajes: [] });
+    (s as any).enviarPorWhatsapp = jest.fn(async () => ({ enviado: true }));
+    (s as any).respondeRegistrar = jest.fn(async () => null);
+    await s.responderComoHumano('pedidos', '5491133344455', 'Sí, te lo mando a las 18');
+    const up = db.llamadas.upsert.find((u: any) => u.tabla === 'bot_conversaciones');
+    expect(up.fila).toMatchObject({ bot_activo: false, derivada_motivo: 'Atendida desde el panel' });
+    expect(cerca(up.fila.derivacion_vence_en, 60_000)).toBe(true);
   });
 });
 
