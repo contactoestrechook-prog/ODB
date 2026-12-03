@@ -12,6 +12,11 @@ import { ReembolsosMP, type Reembolso } from './reembolsos-mp';
 
 const plata = (n: unknown) => `$${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString('es-AR')}`;
 
+// lo que la caja muestra del cliente identificado
+const COLUMNAS_CLIENTE_CAJA =
+  'id, dni, cuit, nombre, razon_social, domicilio, tipo, puntos, verificado, telefono, acepta_marketing, cta_cte_habilitada, saldo_cta_cte, limite_credito, creado_en';
+const clienteIdValido = (id: unknown): id is string => typeof id === 'string' && UUID.test(id);
+
 export type CrearVentaDto = {
   sucursalId: string;
   canal?: 'mostrador' | 'self_checkout' | 'web' | 'whatsapp' | 'pickup';
@@ -23,6 +28,9 @@ export type CrearVentaDto = {
   // lectura del blue que mostró la caja; la base pone la cotización y el vuelto (3/12/2026)
   pagos: { medio: string; monto: number; terminal?: string; usd?: number; cotizacion_id?: string }[];
   clienteDni?: string;
+  // el cliente que se eligió en la caja (3/12/2026): los de cuenta corriente y las
+  // empresas suelen tener CUIT y no DNI, y un CUIT puede ser varias cuentas
+  clienteId?: string;
   sesionCajaId?: string;
   usuarioId?: string;
   ventaId?: string; // idempotencia POS offline
@@ -180,6 +188,7 @@ export class VentasService {
       p_vendida_en: horaDeLaVenta(dto.demorada?.vendidaEn),
       p_motivo: motivoClaro(motivo),
       p_mayorista: dto.mayorista ?? false,
+      ...(clienteIdValido(dto.clienteId) ? { p_cliente_id: dto.clienteId } : {}),
     });
     if (yaEstaba(error)) return { venta_id: dto.ventaId, duplicada: true };
     frenarSiEsCorte(error);
@@ -317,7 +326,7 @@ export class VentasService {
     const montoCtaCte = (dto.pagos ?? [])
       .filter((p) => p.medio === 'cta_cte')
       .reduce((s, p) => s + Number(p.monto), 0);
-    if (montoCtaCte > 0) await this.validarCtaCte(dto.clienteDni, montoCtaCte);
+    if (montoCtaCte > 0) await this.validarCtaCte(dto.clienteDni, montoCtaCte, dto.clienteId);
 
     // Autorización de supervisor (PIN de un solo uso): habilita tanto el
     // descuento manual como forzar una venta por debajo del costo (liquidación
@@ -342,6 +351,7 @@ export class VentasService {
       p_descuento_extra: dto.descuentoExtra ?? 0,
       p_autorizado_por: autorizadoPor ?? null,
       p_mayorista: dto.mayorista ?? false,
+      ...(clienteIdValido(dto.clienteId) ? { p_cliente_id: dto.clienteId } : {}),
     });
     if (yaEstaba(error)) return { venta_id: dto.ventaId, duplicada: true } as any;
     if (error) await this.rechazarVenta(error, gondola.tokens);
@@ -809,14 +819,16 @@ export class VentasService {
   }
 
   // La cuenta corriente exige cliente con cuenta habilitada y crédito disponible.
-  private async validarCtaCte(clienteDni: string | undefined, monto: number) {
+  // El cliente elegido llega por su id (los de cuenta corriente casi siempre tienen
+  // CUIT y no DNI); si no, por el DNI como antes.
+  private async validarCtaCte(clienteDni: string | undefined, monto: number, clienteId?: string) {
     const dni = clienteDni?.trim();
-    if (!dni) throw new BadRequestException('Cuenta corriente: identificá al cliente');
-    const { data: cliente } = await this.db
-      .from('clientes')
-      .select('id, nombre, razon_social, cta_cte_habilitada, limite_credito')
-      .eq('dni', dni)
-      .maybeSingle();
+    const porId = clienteIdValido(clienteId);
+    if (!dni && !porId) throw new BadRequestException('Cuenta corriente: identificá al cliente');
+    const base = this.db.from('clientes').select('id, nombre, razon_social, cta_cte_habilitada, limite_credito');
+    const { data: cliente } = porId
+      ? await base.eq('id', clienteId as string).maybeSingle()
+      : await base.eq('dni', dni as string).maybeSingle();
     if (!cliente) throw new BadRequestException('Cuenta corriente: el cliente no está registrado');
     if (!cliente.cta_cte_habilitada) {
       throw new BadRequestException(`${cliente.razon_social ?? cliente.nombre ?? 'El cliente'} no tiene cuenta corriente habilitada`);
@@ -1186,30 +1198,67 @@ export class VentasService {
   // Lo que ve el cajero al pedir el DNI: categoría e historial resumido
   // Busca por DNI o por CUIT: en el mostrador tanto da lo que tenga a mano el
   // cliente, y los de cuenta corriente casi siempre dan el CUIT.
+  //
+  // 3/12/2026: un mismo CUIT puede ser varias cuentas (una administración con varios
+  // edificios: 110 CUIT de los 1.084). Antes se traía una cualquiera; ahora, si hay
+  // más de una, vuelven todas como `opciones` y el cajero elige.
   async clientePorDni(dni: string) {
     const doc = String(dni ?? '').trim();
     const soloDigitos = doc.replace(/\D/g, '');
-    const COLUMNAS = 'id, dni, cuit, nombre, razon_social, tipo, puntos, verificado, telefono, acepta_marketing, cta_cte_habilitada, saldo_cta_cte, limite_credito';
 
+    // DNI tal cual o con puntos («30.123.456»)
     let { data: cliente, error } = await this.db
       .from('clientes')
-      .select(COLUMNAS)
+      .select(COLUMNAS_CLIENTE_CAJA)
       .eq('dni', doc)
       .maybeSingle();
     if (error) throw new BadRequestException(error.message);
+    if (!cliente && soloDigitos && soloDigitos !== doc && soloDigitos.length <= 9) {
+      const r = await this.db.from('clientes').select(COLUMNAS_CLIENTE_CAJA).eq('dni', soloDigitos).maybeSingle();
+      cliente = r.data ?? null;
+    }
 
     // por CUIT, con y sin guiones (se guarda de las dos formas según de dónde vino)
     if (!cliente && soloDigitos.length === 11) {
       const conGuiones = `${soloDigitos.slice(0, 2)}-${soloDigitos.slice(2, 10)}-${soloDigitos.slice(10)}`;
       const { data } = await this.db
         .from('clientes')
-        .select(COLUMNAS)
+        .select(COLUMNAS_CLIENTE_CAJA)
         .or(`cuit.eq.${soloDigitos},cuit.eq.${conGuiones}`)
-        .limit(1)
-        .maybeSingle();
-      cliente = data ?? null;
+        .order('cta_cte_habilitada', { ascending: false, nullsFirst: false })
+        .order('creado_en', { ascending: true })
+        .limit(20);
+      const lista = (data ?? []) as any[];
+      if (lista.length > 1) {
+        return {
+          existe: false,
+          dni: doc,
+          opciones: lista.map((c) => ({
+            id: c.id,
+            dni: c.dni ?? null,
+            cuit: c.cuit ?? null,
+            nombre: c.razon_social ?? c.nombre ?? null,
+            domicilio: c.domicilio ?? null,
+            ctaCte: c.cta_cte_habilitada === true,
+          })),
+        };
+      }
+      cliente = lista[0] ?? null;
     }
     if (!cliente) return { existe: false, dni: doc };
+    return this.resumenClienteCaja(cliente);
+  }
+
+  // El cliente que el cajero eligió de la lista: por su id, tenga DNI o no
+  async clientePorId(id: string) {
+    if (!clienteIdValido(id)) throw new BadRequestException('Cliente inválido');
+    const { data: cliente, error } = await this.db.from('clientes').select(COLUMNAS_CLIENTE_CAJA).eq('id', id).maybeSingle();
+    if (error) throw new BadRequestException(error.message);
+    if (!cliente) return { existe: false, dni: '' };
+    return this.resumenClienteCaja(cliente);
+  }
+
+  private async resumenClienteCaja(cliente: any) {
 
     const { data: ventas } = await this.db
       .from('ventas')
@@ -1261,16 +1310,20 @@ export class VentasService {
   // tocar del cliente: teléfono y consentimiento, nada fiscal ni de crédito.
   // Sin este dato no hay a quién difundir: la lista se construye acá, cliente
   // por cliente, en el momento en que la persona está enfrente.
-  async sumarContactoWhatsapp(dni: string, dto: { telefono?: string; acepta: boolean }, usuarioId?: string) {
+  async sumarContactoWhatsapp(dni: string, dto: { telefono?: string; acepta: boolean; clienteId?: string }, usuarioId?: string) {
     const doc = String(dni ?? '').trim();
-    if (!doc) throw new BadRequestException('Falta el DNI del cliente');
+    const porId = clienteIdValido(dto.clienteId);
+    if (!doc && !porId) throw new BadRequestException('Falta el DNI del cliente');
 
     const telefono = String(dto.telefono ?? '').replace(/\D/g, '');
     if (telefono && telefono.length < 10) {
       throw new BadRequestException('El teléfono tiene que tener al menos 10 dígitos (con característica, sin 0 ni 15)');
     }
 
-    const { data: cliente } = await this.db.from('clientes').select('id').eq('dni', doc).maybeSingle();
+    // el cliente elegido en la caja va por su id: el de CUIT puede no tener DNI
+    const { data: cliente } = porId
+      ? await this.db.from('clientes').select('id').eq('id', dto.clienteId as string).maybeSingle()
+      : await this.db.from('clientes').select('id').eq('dni', doc).maybeSingle();
     if (!cliente) throw new BadRequestException('Primero registrá al cliente en la venta');
 
     const cambios: Record<string, any> = { acepta_marketing: dto.acepta };
