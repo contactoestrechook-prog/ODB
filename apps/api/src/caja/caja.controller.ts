@@ -34,8 +34,8 @@ export class CajaController {
 
   @Roles('cajero', 'gerente', 'dueno')
   @Get('caja/cajas')
-  cajas() {
-    return this.caja.cajas();
+  cajas(@Req() req: any) {
+    return this.caja.cajas(req.usuario?.sub);
   }
 
   @Roles('gerente', 'dueno')
@@ -52,7 +52,7 @@ export class CajaController {
     // puede endosar su caja a un tercero.
     const rol = req.usuario?.rol;
     const empleadoId = (rol !== 'cajero' && body.empleadoId) ? body.empleadoId : req.usuario.sub;
-    return this.caja.abrir(body.cajaId, Number(body.montoInicial), empleadoId);
+    return this.caja.abrir(body.cajaId, Number(body.montoInicial), empleadoId, req.usuario.sub);
   }
 
   @Roles('cajero', 'gerente', 'dueno')

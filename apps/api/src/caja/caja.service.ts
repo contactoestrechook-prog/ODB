@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE } from '../supabase.provider';
 import { contarNotasYReimpresiones } from '../ventas/notas-venta.service';
@@ -14,6 +14,16 @@ export type ParaEncargado = 'anular' | 'precio_gondola';
 // La góndola queda atada al producto y al precio: puede durar el turno sin riesgo y no
 // hace perder una venta si se corta la red entre el PIN y el cobro.
 const HORAS_GONDOLA = 12;
+
+// CAJAS CON LLAVE (Leandro, 3/12/2026: la Caja Administración «la tiene que abrir
+// Jaqueline, Juan, Ana, Romina»). Una caja con `cajas.permiso` la ven, la abren, la
+// cierran y le cargan movimientos SOLO las personas que tienen ese permiso en
+// usuarios.permisos: ni el rol de dueño alcanza. Una caja sin permiso sigue como siempre.
+export const PERMISO_CAJA_ADMINISTRACION = 'caja_administracion';
+export function puedeUsarCaja(caja: { permiso?: string | null } | null | undefined, permisos: readonly string[]): boolean {
+  const llave = String(caja?.permiso ?? '').trim();
+  return !llave || permisos.includes(llave);
+}
 
 const pesos = (n: unknown) => `$${Math.round(Math.abs(Number(n) || 0)).toLocaleString('es-AR')}`;
 
@@ -67,12 +77,36 @@ export class CajaService {
     return { sucursalId, activo: activo === true };
   }
 
-  async cajas() {
-    const { data, error } = await this.db
+  // Lo que la persona tiene además de su rol. Si la lectura falla o está dada de baja,
+  // nada: una caja con llave queda cerrada, nunca abierta de más.
+  private async permisosDe(usuarioId?: string | null): Promise<string[]> {
+    const id = String(usuarioId ?? '').trim();
+    if (!id) return [];
+    const { data, error } = await this.db.from('usuarios').select('permisos, activo').eq('id', id).maybeSingle();
+    if (error || !data || (data as any).activo === false) return [];
+    const permisos = (data as any).permisos;
+    return Array.isArray(permisos) ? permisos.map(String) : [];
+  }
+
+  private async exigirCaja(caja: { nombre?: string | null; permiso?: string | null } | null | undefined, ...usuarios: (string | null | undefined)[]) {
+    if (!String(caja?.permiso ?? '').trim()) return;
+    for (const u of new Set(usuarios)) {
+      if (!puedeUsarCaja(caja, await this.permisosDe(u))) {
+        throw new ForbiddenException(`La ${caja?.nombre ?? 'caja'} la usan solo las personas habilitadas`);
+      }
+    }
+  }
+
+  // usuarioId: quien pide la lista. Las cajas con llave solo le aparecen a quien la tiene.
+  async cajas(usuarioId?: string) {
+    const { data: todas, error } = await this.db
       .from('cajas')
-      .select('id, nombre, sucursal:sucursales(id, nombre)')
+      .select('id, nombre, permiso, sucursal:sucursales(id, nombre)')
       .order('nombre');
     if (error) throw new BadRequestException(error.message);
+    const conLlave = (todas ?? []).some((c: any) => String(c.permiso ?? '').trim());
+    const permisos = conLlave ? await this.permisosDe(usuarioId) : [];
+    const data = (todas ?? []).filter((c: any) => puedeUsarCaja(c, permisos));
 
     const { data: abiertas } = await this.db
       .from('sesiones_caja')
@@ -82,7 +116,11 @@ export class CajaService {
     return (data ?? []).map((c: any) => ({ ...c, sesionAbierta: porCaja.get(c.id) ?? null }));
   }
 
-  async abrir(cajaId: string, montoInicial: number, usuarioId: string) {
+  // usuarioId: a nombre de quién queda el turno; actorId: quien la abre (gerencia puede
+  // abrirla a nombre de otro). Con una caja con llave, los dos tienen que tenerla.
+  async abrir(cajaId: string, montoInicial: number, usuarioId: string, actorId?: string) {
+    const { data: caja } = await this.db.from('cajas').select('nombre, permiso').eq('id', cajaId).maybeSingle();
+    await this.exigirCaja(caja as any, usuarioId, actorId ?? usuarioId);
     const { data, error } = await this.db.rpc('abrir_sesion_caja', {
       p_caja: cajaId,
       p_usuario: usuarioId,
@@ -94,6 +132,8 @@ export class CajaService {
 
   // usuarioId/rol: un cajero solo puede cerrar SU sesión; gerencia cierra cualquiera.
   async cerrar(sesionId: string, montoCierre: number, usuarioId?: string, rol?: string) {
+    const { data: deLaCaja } = await this.db.from('sesiones_caja').select('caja:cajas(nombre, permiso)').eq('id', sesionId).maybeSingle();
+    await this.exigirCaja((deLaCaja as any)?.caja, usuarioId);
     if (rol === 'cajero') {
       const { data: sesion } = await this.db
         .from('sesiones_caja')
@@ -171,9 +211,10 @@ export class CajaService {
     if (!['ingreso', 'egreso'].includes(dto.tipo)) throw new BadRequestException('Tipo inválido');
     if (!(Number(dto.monto) > 0)) throw new BadRequestException('El monto debe ser mayor a cero');
     if (!dto.motivo?.trim()) throw new BadRequestException('Indicá el motivo del movimiento');
-    const { data: sesion } = await this.db.from('sesiones_caja').select('id, cerrada_en').eq('id', dto.sesionId).maybeSingle();
+    const { data: sesion } = await this.db.from('sesiones_caja').select('id, cerrada_en, caja:cajas(nombre, permiso)').eq('id', dto.sesionId).maybeSingle();
     if (!sesion) throw new BadRequestException('No existe la sesión de caja');
     if (sesion.cerrada_en) throw new BadRequestException('La sesión ya está cerrada');
+    await this.exigirCaja((sesion as any).caja, usuarioId);
     const { data, error } = await this.db
       .from('caja_movimientos')
       .insert({ sesion_id: dto.sesionId, tipo: dto.tipo, monto: Number(dto.monto), motivo: dto.motivo.trim(), usuario_id: usuarioId ?? null })
