@@ -12,6 +12,9 @@
 -- - El arqueo cuenta los pesos y los dólares por separado: los pesos esperados restan los vueltos
 --   de los cobros en dólares; los dólares esperados son la suma de lo entregado.
 -- - Los dólares en billete son contado (mismo precio que en efectivo).
+--
+-- APLICADA el 3/12/2026 ~14:15 en utemmsmuwocerhmuxrbs (caja_dolares, 20261203171500), en un solo bloque
+-- que antes comprobó el md5 de las 7 funciones vivas; ensayada antes en la base real y deshecha.
 
 -- ---------- cotizaciones ----------
 create table if not exists public.cotizaciones_dolar (
