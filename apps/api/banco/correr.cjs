@@ -17,27 +17,25 @@
 // Deja el resultado en banco/resultados/ y compara con la corrida anterior.
 //
 // CUÁNTO CUESTA: cada caso son varias llamadas a Opus con razonamiento (≈ USD
-// 0,10-0,15 con el juez). Corre con la clave de desarrollo de Leandro
-// (.env.desarrollo), nunca con la del cliente, y con tope diario
-// (BANCO_TOPE_USD_DIA, 10 por defecto). Mientras se ajusta algo: solo los casos
-// afectados. La corrida completa, UNA vez antes de publicar.
+// 0,10-0,15 con el juez). Corre con la clave de ODB (apps/api/.env, la misma
+// del bot) y con tope diario (BANCO_TOPE_USD_DIA, 10 por defecto). Mientras se
+// ajusta algo: solo los casos afectados. La corrida completa, UNA vez antes de
+// publicar. Antes de correrlo, se le dice a Leandro cuánto va a costar.
 // ============================================================
-// LA CLAVE (1/10/2026, pedido de Leandro): el banco es programación y lo paga
-// Leandro con su clave (apps/api/.env.desarrollo). El cliente paga solo el bot
-// que atiende a sus clientes (la clave de .env, la misma de Railway). Sin la
-// clave de desarrollo, o si es la del cliente, el banco no corre.
+// LA CLAVE (Leandro, 4/12/2026: «tenemos que usar la de odb no la mia»). Hasta
+// ese día el banco corría con la clave de desarrollo de Leandro
+// (.env.desarrollo, regla del 1/10/2026) y se negaba a usar la de ODB. Ahora es
+// al revés: la de ODB, y nunca la de desarrollo.
 {
   const dirApi = require('path').join(__dirname, '..');
   const claveDe = (archivo) => {
     try { return ((require('fs').readFileSync(require('path').join(dirApi, archivo), 'utf8').match(/^\s*ANTHROPIC_API_KEY\s*=\s*(.*)$/m) ?? [])[1] ?? '').trim().replace(/^["']|["']$/g, ''); }
     catch { return ''; }
   };
-  const desarrollo = claveDe('.env.desarrollo');
-  if (!desarrollo) { console.error('El banco corre con la clave de desarrollo de Leandro y falta apps/api/.env.desarrollo (ANTHROPIC_API_KEY=...). Con la del cliente no corre.'); process.exit(1); }
-  if (desarrollo === claveDe('.env')) { console.error('apps/api/.env.desarrollo tiene la MISMA clave que el cliente (.env): el banco no corre con la clave del cliente.'); process.exit(1); }
-  process.loadEnvFile(require('path').join(dirApi, '.env.desarrollo'));
+  const odb = claveDe('.env');
+  if (!odb) { console.error('El banco corre con la clave de ODB y falta ANTHROPIC_API_KEY en apps/api/.env.'); process.exit(1); }
   process.loadEnvFile(require('path').join(dirApi, '.env'));
-  process.env.ANTHROPIC_API_KEY = desarrollo; // aunque la terminal tenga otra exportada
+  process.env.ANTHROPIC_API_KEY = odb; // aunque la terminal tenga otra exportada
 }
 const fs = require('fs');
 const path = require('path');
@@ -85,7 +83,7 @@ const TOPE_DIA = Number(process.env.BANCO_TOPE_USD_DIA ?? 10);
   const unCaso = casosUltimas ? ultimas.reduce((s, c) => s + c.costo, 0) / casosUltimas : 0.15;
   const cuantos = CASOS.filter((c) => !soloIds.length || soloIds.includes(c.id)).length;
   const estimado = cuantos * unCaso;
-  console.log(`Banco: ${cuantos} casos · estimado ≈ USD ${estimado.toFixed(2)} · hoy ya van ≈ USD ${gastadoHoy.toFixed(2)} (tope USD ${TOPE_DIA}/día, clave de desarrollo)`);
+  console.log(`Banco: ${cuantos} casos · estimado ≈ USD ${estimado.toFixed(2)} · hoy ya van ≈ USD ${gastadoHoy.toFixed(2)} (tope USD ${TOPE_DIA}/día, clave de ODB)`);
   if (gastadoHoy + estimado > TOPE_DIA && !process.env.BANCO_FORZAR) {
     console.error(`Pasaría el tope diario de USD ${TOPE_DIA}. Corré solo los casos afectados, o BANCO_FORZAR=1 si de verdad hace falta la corrida completa.`);
     process.exit(1);
@@ -292,7 +290,7 @@ async function juzgar(claude, caso, charla) {
   const sello = new Date().toISOString().replace(/[:.]/g, '-');
   fs.writeFileSync(path.join(SALIDA, `${soloIds.length || process.env.BANCO_CASOS ? 'parcial-' : ''}${sello}.json`), JSON.stringify({ fecha: new Date().toISOString(), pasan, total: resultados.length, promedio, costoBot: costo, costoJuez, costoTotal: costo + costoJuez, intermitentes, resultados }, null, 1));
 
-  console.log(`\nPasan ${pasan} de ${resultados.length} · puntaje promedio ${promedio.toFixed(2)}/5 · costo ≈ USD ${(costo + costoJuez).toFixed(2)} (bot ${costo.toFixed(2)} + juez ${costoJuez.toFixed(2)}, clave de desarrollo)`);
+  console.log(`\nPasan ${pasan} de ${resultados.length} · puntaje promedio ${promedio.toFixed(2)}/5 · costo ≈ USD ${(costo + costoJuez).toFixed(2)} (bot ${costo.toFixed(2)} + juez ${costoJuez.toFixed(2)}, clave de ODB)`);
   if (anterior && !soloIds.length) {
     const rotos = resultados.filter((r) => antes.get(r.id) === true && !r.ok).map((r) => r.id);
     const arreglados = resultados.filter((r) => antes.get(r.id) === false && r.ok).map((r) => r.id);
