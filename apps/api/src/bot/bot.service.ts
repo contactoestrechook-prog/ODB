@@ -26,7 +26,7 @@ import { avisoDeLaBusqueda, avisoDeQuesoDeMaquina, comoEstaEnElCatalogo, noVaPor
 import { recortarBusqueda, topeDeBusqueda } from './tope-busqueda';
 import { audioDeclarado, estadoOgg } from './ogg';
 import { separarDelDia } from './dia';
-import { entregaPorDefecto, formaDePagoSola, lineaNoTengo, notaFormaDePago, renglonNoTengo, respuestaFormaDePago, respuestaPedidoConfirmado } from './proceso-pedido';
+import { entregaPorDefecto, formaDePagoSola, lineaNoTengo, mismoPedido, notaFormaDePago, renglonNoTengo, respuestaFormaDePago, respuestaFormaDePagoConfirmado, respuestaPedidoConfirmado } from './proceso-pedido';
 import { atiendeUnaPersona, avisoEsperaPorWhatsapp, decisionSesion, esperasParaAvisar, motivoDeSilencio, pideRespuesta } from './pausa';
 import { type ArchivoDelTurno, comprobanteYaRegistrado, conDatosDePago, datosDePagoParaResumen, leerImporteDelComprobante, type MensajeDeCharla, notasSinPagado, pedidoPorComprobante, respuestaAlComprobanteRepetido, respuestaPedidoPorComprobante, RE_LO_CONFIRMO, totalEfectivoDe } from './pago-confirma';
 import { aliasAlListo, bloqueDeAlias, datosParaTransferir, ESTADOS_ANTES_DE_LISTO, ESTADOS_LISTO, formaDePagoDeNotas, totalPorTransferencia } from '../pedidos/alias-al-listo';
@@ -929,6 +929,38 @@ export class BotService {
     // quedó confirmado…», 5/10/2026, revisión): un «Sí, gracias» iba al modelo.
     if (!deLaCaja && !traeArchivo && RE_PEDIDO_CONFIRMADO.test(String(ultimoMsgBot).trim()) && (confirmacionInequivoca(texto) || RE_SI_NO.test(texto.trim()) || aceptaElResumen(texto).modo === 'si')) {
       return callar('acuse de un pedido ya confirmado');
+    }
+
+    // LA FORMA DE PAGO CON EL PEDIDO YA CONFIRMADO (4/12/2026, banco pedido-03): «Listo, pedido X
+    // confirmado.» y el cliente dice «efectivo». El modelo volvía a armar el resumen y con el «si»
+    // siguiente se creaba un SEGUNDO pedido igual. Ahora se anota en ese pedido y va una línea.
+    {
+      const forma = !deLaCaja && !traeArchivo && RE_PEDIDO_CONFIRMADO.test(String(ultimoMsgBot).trim()) ? formaDePagoSola(texto) : null;
+      if (forma && forma !== 'link') {
+        const { data: qc } = await this.db.from('bot_cotizaciones').select('pedido_id, tipo, confirmada_en')
+          .eq('telefono', telefono).eq('linea', linea).not('pedido_id', 'is', null).order('confirmada_en', { ascending: false }).limit(1).maybeSingle();
+        const { data: ped } = qc?.pedido_id && Date.now() - new Date(String(qc.confirmada_en)).getTime() < 6 * 3600_000
+          ? await this.db.from('pedidos').select('id, estado, total, forma_pago, notas, qr_retiro, cliente_id, pagado_en').eq('id', qc.pedido_id).maybeSingle()
+          : { data: null } as any;
+        // pagado, con Mercado Pago, PedidosYa o cuenta corriente, cancelado o entregado: lo ve el modelo, como siempre
+        if (ped && !ped.pagado_en && !['mercadopago', 'pedidosya', 'cuenta_corriente'].includes(String(ped.forma_pago ?? '')) && !['cancelado', 'entregado'].includes(String(ped.estado))) {
+          const notas = [String(ped.notas ?? '').replace(/(?:^|\s·\s|\.\s)Paga con [^·.]+\.?/g, '').trim(), notaFormaDePago(forma)].filter(Boolean).join(' · ').slice(0, 500);
+          const { error: eF } = await this.db.from('pedidos').update({ forma_pago: forma, notas }).eq('id', ped.id);
+          if (!eF) {
+            const totalDescuento = forma === 'tarjeta' ? null : await this.totalTransferenciaDelPedido({ id: ped.id, total: Number(ped.total), cliente_id: ped.cliente_id ?? null }).catch(() => null);
+            const resp = respuestaFormaDePagoConfirmado({ forma, tipo: qc!.tipo, total: Number(ped.total), totalDescuento, pesos });
+            this.log.log(`pedido ${ped.qr_retiro ?? ped.id} de ${telefono}: paga con ${forma} (dicho después de confirmar)`);
+            await this.db.from('bot_conversaciones').upsert({
+              linea, telefono,
+              mensajes: [...anteriores, ...historial, { role: 'user', content: texto }, { role: 'assistant', content: resp }].slice(-MAX_HISTORIAL),
+              actualizado_en: new Date().toISOString(),
+            }, { onConflict: 'linea,telefono' });
+            if (mensajeId) await this.db.from('bot_mensajes').upsert({ linea, mensaje_id: mensajeId, telefono, respuesta: resp }).then(() => null, () => null);
+            return { respuesta: resp };
+          }
+          this.log.warn(`no pude anotar la forma de pago en el pedido ${ped.qr_retiro ?? ped.id}: ${eF.message}`);
+        }
+      }
     }
 
     // SOLO LA FORMA DE PAGO DESPUÉS DEL RESUMEN (25/9/2026; una sola respuesta desde el 4/12/2026,
@@ -3568,6 +3600,19 @@ export class BotService {
     if (porComprobante ? !dto.cotizacionId || !(Number(dto.monto) > 0) : !String(dto.confirmacion ?? '').trim() || (porDato && !dto.cotizacionId)) throw new BadRequestException('NO se creó el pedido: falta confirmación inequívoca');
     let { data: q, error } = await this.db.from('bot_cotizaciones').select('*')
       .eq('telefono', dto.telefono).eq('linea', lineaDelPedido).order('creada_en', { ascending: false }).limit(1).maybeSingle();
+    // NUNCA EL MISMO PEDIDO DOS VECES (4/12/2026, banco pedido-03): si en esta charla ya se confirmó,
+    // en las últimas 6 h, un pedido con los mismos productos, cantidades y entrega, no se crea otro.
+    if (q && !q.pedido_id && !q.confirmada_en) {
+      const { data: previos } = await this.db.from('bot_cotizaciones').select('items, tipo, pedido_id, confirmada_en')
+        .eq('telefono', dto.telefono).eq('linea', lineaDelPedido).not('pedido_id', 'is', null)
+        .gte('confirmada_en', new Date(Date.now() - 6 * 3600_000).toISOString()).limit(5);
+      // si la base no contesta una lista, no se frena nada: sigue el control de siempre
+      const igual = (Array.isArray(previos) ? previos : []).find((x: any) => mismoPedido(x, q));
+      if (igual) {
+        const { data: ped } = await this.db.from('pedidos').select('qr_retiro, estado').eq('id', igual.pedido_id).maybeSingle();
+        if (ped && ped.estado !== 'cancelado') throw new BadRequestException(`NO se creó el pedido: ese mismo pedido ya está confirmado (${ped.qr_retiro ?? 'código en el sistema'}). No crees otro: si dice cómo paga o pregunta algo, contestá eso sobre el que ya está.`);
+      }
+    }
     // EL «SÍ» AL «¿LO CONFIRMO?» CONFIRMA SI NADA CAMBIÓ (Leandro, 9/10/2026, noche:
     // «te ha dicho que sí, a nombre de Leandro… ¿para qué me vuelve a preguntar?»).
     //  - Qué es aceptar lo decide UNA regla, aceptaElResumen (cierre-con-dato.ts): un sí

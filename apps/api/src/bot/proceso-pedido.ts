@@ -110,3 +110,24 @@ export function respuestaFormaDePago(p: { forma: FormaDePago; tipo?: string | nu
   if (p.forma === 'link') return `Perfecto, con link de Mercado Pago: ${monto}. Te lo paso con el pedido confirmado. ¿Lo confirmo?`;
   return `Perfecto, ${p.forma} al ${momento}: ${monto}. ¿Lo confirmo?`;
 }
+
+/**
+ * Con el pedido YA confirmado, el cliente dice cómo paga («efectivo», «por transferencia»): se anota en
+ * ese pedido y se contesta una línea, sin «¿Lo confirmo?» y sin otra lista. (Banco del 4/12/2026,
+ * pedido-03: el bot volvía a armar el resumen y con el «si» siguiente creaba un SEGUNDO pedido igual.)
+ */
+export function respuestaFormaDePagoConfirmado(p: { forma: 'efectivo' | 'tarjeta' | 'transferencia'; tipo?: string | null; total: number; totalDescuento?: number | null; pesos: (n: number) => string }): string {
+  const momento = p.tipo === 'domicilio' ? 'recibir' : 'retirar';
+  const conDescuento = p.forma !== 'tarjeta' && !!p.totalDescuento && p.totalDescuento < p.total;
+  const monto = `$${p.pesos(conDescuento ? p.totalDescuento! : p.total)}`;
+  if (p.forma === 'transferencia') return `Perfecto, por transferencia: ${monto}. El alias te llega cuando el pedido esté listo.`;
+  return `Perfecto, ${p.forma} al ${momento}: ${monto}.`;
+}
+
+/** ¿Dos cotizaciones son el mismo pedido? Mismos productos con las mismas cantidades y la misma entrega. */
+export function mismoPedido(a: { items?: any; tipo?: string | null } | null | undefined, b: { items?: any; tipo?: string | null } | null | undefined): boolean {
+  if (!a || !b || (a.tipo ?? '') !== (b.tipo ?? '')) return false;
+  const firma = (x: any) => (Array.isArray(x?.items) ? x.items : []).map((r: any) => `${r?.sku ?? r?.producto_id}×${Number(r?.cantidad)}`).sort().join('|');
+  const fa = firma(a);
+  return !!fa && fa === firma(b);
+}
