@@ -156,40 +156,38 @@ plan['completar'] = completar
 res.append(f'2. DATOS QUE FALTABAN: {len(completar)} productos ({sum(1 for c in completar if "alicuota_iva" in c)} IVA, {sum(1 for c in completar if "plu" in c)} PLU, {sum(1 for c in completar if "costo" in c)} costo vacío). Lo que NÚCLEO ya tiene NO se pisa: el costo y el IVA de las facturas de NÚCLEO valen más.')
 
 # ---------- 3. precios: Lista Precio 1 → Minorista ----------
-precio_nuevo, precio_nucleo_mas_nuevo = [], []
+# EL CRACK MANDA (Leandro, 4/12/2026: «todo tiene que ser los precios del crack, para algo hacemos
+# la migración»). Hasta ese día, si alguien había remarcado en NÚCLEO y el Crack seguía igual, quedaba
+# el de NÚCLEO, sin avisar: así quedaron 801 productos distintos (el hielo de 5 kg a $3.900 por un
+# error de carga del 25/11, cuando el Crack lo tenía a $8.000) y los saltos de más del 60 % iban a una
+# revisión que nadie miraba (el hielo, de $3.900 a $8.000, ni siquiera se habría corregido). Ahora el
+# precio de NÚCLEO es siempre el del Crack. Solo quedan a revisión los que no pueden ser un precio:
+# menos de $100 (el Crack usa $0,01 de relleno), por debajo del costo o más de 10 veces el costo (otra
+# presentación, por caja o por kilo, o un código cruzado como el 10610), y los códigos que el Crack
+# tiene repetidos (dos artículos con el mismo código).
+precio_nuevo = []
+precio_nucleo_mas_nuevo = []  # queda vacío: ya no hay precios de NÚCLEO que le ganen al Crack
 for r in art:
-    p = existentes.get(r[0].strip())
+    codigo = r[0].strip()
+    p = existentes.get(codigo)
     if not p: continue
     nuevo = num(r[6]); act = precios.get(p['id'])
     if nuevo is None: continue
     if act and abs(float(act['precio']) - nuevo) < 0.01: continue
     if nuevo < 100:
         rev['precio_basura'].append([r[0], r[1], r[6], act and act['precio']]); continue
-    if act and act['creado_por']:
-        # El precio que rige lo puso alguien en NÚCLEO (remarcó una compra). Hasta el 17/11 se lo
-        # respetaba solo si era posterior a la carga ANTERIOR: a la carga siguiente se pisaba con el
-        # precio viejo del Crack aunque nadie lo hubiera cambiado en la caja (el 17/11 volvieron
-        # atrás 91; se restauraron, auditoría 1200). Ahora se mira si el CRACK lo cambió desde la
-        # carga anterior (su precio de entonces queda guardado en cada plan, «precios_crack»).
-        antes = crack_antes.get(r[0].strip())
-        nucleo_despues = bool(T_PRECIOS) and act['vigente_desde'] > T_PRECIOS
-        if antes is None:
-            # sin precio guardado (cargas anteriores al 17/11, o artículo nuevo): la regla de antes
-            if nucleo_despues: precio_nucleo_mas_nuevo.append([p['sku'], p['nombre'], act['precio'], nuevo]); continue
-        elif abs(float(antes) - nuevo) < 0.01:
-            # el Crack sigue igual que en la carga anterior: NÚCLEO es más nuevo
-            precio_nucleo_mas_nuevo.append([p['sku'], p['nombre'], act['precio'], nuevo]); continue
-        elif nucleo_despues:
-            # los dos lo cambiaron desde la carga anterior: no se sabe cuál es más nuevo
-            rev['precio_cambio_en_los_dos'].append([p['sku'], p['nombre'], act['precio'], antes, nuevo]); continue
-        # si no: NÚCLEO lo cambió antes de la carga anterior y el Crack después → vale el Crack
-    if act and float(act['precio']) > 0 and abs(nuevo / float(act['precio']) - 1) > 0.6:
-        rev['salto_mas_60'].append([p['sku'], p['nombre'], act['precio'], nuevo]); continue
+    if codigo in repetidos_crack:
+        rev['precio_codigo_repetido'].append([p['sku'], p['nombre'], act and act['precio'], nuevo]); continue
+    costo = float(p['costo'] or 0)
+    if costo > 1 and nuevo < costo:
+        rev['precio_debajo_del_costo'].append([p['sku'], p['nombre'], act and act['precio'], nuevo, costo]); continue
+    if costo > 1 and nuevo > costo * 10:
+        rev['precio_mas_de_10_veces_el_costo'].append([p['sku'], p['nombre'], act and act['precio'], nuevo, costo]); continue
     precio_nuevo.append({'producto_id': p['id'], 'precio': nuevo})
 plan['precios'] = precio_nuevo
 # lo que dice hoy el Crack de cada artículo: la próxima carga lo usa para saber si el Crack lo cambió
 plan['precios_crack'] = {r[0].strip(): num(r[6]) for r in art if r[0].strip() and num(r[6]) is not None}
-res.append(f'3. PRECIOS (lista 1 del Crack → Minorista de NÚCLEO, vigencia nueva, nunca se borra el historial): {len(precio_nuevo)} cambian; {len(precio_nucleo_mas_nuevo)} NO, porque NÚCLEO los remarcó y el Crack sigue con el precio de antes (hay que pasarlos a la caja del Crack); {len(rev["precio_cambio_en_los_dos"])} cambiaron en NÚCLEO y también en el Crack, a revisión; {len(rev["salto_mas_60"])} saltos de más de ±60 % y {len(rev["precio_basura"])} precios basura, a revisión.')
+res.append(f'3. PRECIOS (lista 1 del Crack → Minorista de NÚCLEO; el Crack manda, vigencia nueva, nunca se borra el historial): {len(precio_nuevo)} cambian; a revisión: {len(rev["precio_basura"])} precios basura (menos de $100), {len(rev["precio_debajo_del_costo"])} debajo del costo, {len(rev["precio_mas_de_10_veces_el_costo"])} de más de 10 veces el costo y {len(rev["precio_codigo_repetido"])} con el código repetido en el Crack.')
 
 # ---------- 4. stock de Sant Thomas ----------
 # LA MISMA REGLA QUE «Poner al día» (apps/api/src/abastecimiento/puesta-al-dia.ts): mientras el
