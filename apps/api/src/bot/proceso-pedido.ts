@@ -67,3 +67,49 @@ export function respuestaPedidoConfirmado(codigo: string, extra?: string | null)
   const e = String(extra ?? '').trim();
   return `Listo, pedido ${codigo} confirmado.${e ? ` ${e}` : ''}`;
 }
+
+// ============================================================
+// LA FORMA DE PAGO DESPUÉS DEL «¿LO CONFIRMO?» (4/12/2026: había TRES respuestas distintas para lo
+// mismo: dos en las instrucciones del bot y una acá, y la transferencia no la tomaba ninguna).
+// Una sola: el cliente solo dice cómo paga → se anota en el resumen guardado y se le repregunta en
+// una línea, con el total que le corresponde. No es un cambio del pedido: la lista no se repite.
+// ============================================================
+export type FormaDePago = 'efectivo' | 'tarjeta' | 'transferencia' | 'link';
+
+const sinTildes = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+/** El mensaje es SOLO la forma de pago («efectivo», «pago con transferencia», «con mp», «tarjeta de débito, gracias»). */
+export function formaDePagoSola(texto: string | null | undefined): FormaDePago | null {
+  const t = sinTildes(String(texto ?? '')).replace(/[\s!.,;:]+/g, ' ').trim()
+    .replace(/\s+(?:gracias|por favor|porfa|nomas|nada mas)$/, '').trim();
+  const m = /^(?:(?:te |lo |la )?(?:pago|abono|pagamos|abonamos|seria|va|voy)\s+)?(?:(?:en|con|por|a traves de|via)\s+)?(?:un\s+|una\s+|el\s+|la\s+)?(efectivo|cash|tarjeta(?: de (?:debito|credito))?|debito|credito|transferencia|transfiero|transferimos|transfer|mercado ?pago|mp|link(?: de pago)?)$/.exec(t);
+  if (!m) return null;
+  const f = m[1];
+  if (/^(efectivo|cash)$/.test(f)) return 'efectivo';
+  if (/^transf/.test(f)) return 'transferencia';
+  if (/^(mercado ?pago|mp|link)/.test(f)) return 'link';
+  return 'tarjeta';
+}
+
+/** Lo que queda en las notas del pedido para el local. */
+export function notaFormaDePago(f: FormaDePago): string {
+  return f === 'efectivo' ? 'Paga con efectivo' : f === 'tarjeta' ? 'Paga con tarjeta' : f === 'transferencia' ? 'Paga con transferencia' : 'Paga con link de Mercado Pago';
+}
+
+/**
+ * La línea que se le contesta. Efectivo y transferencia llevan el descuento de los rubros que lo
+ * tienen (totalDescuento < total); la transferencia, que el alias llega con el pedido listo (regla
+ * del 21/11/2026); el link, que va con el pedido confirmado (generar_link_pago).
+ */
+export function respuestaFormaDePago(p: { forma: FormaDePago; tipo?: string | null; total: number; totalDescuento?: number | null; porcentaje: number; rubros: string; pesos: (n: number) => string }): string {
+  const momento = p.tipo === 'domicilio' ? 'recibir' : 'retirar';
+  const conDescuento = (p.forma === 'efectivo' || p.forma === 'transferencia') && p.totalDescuento && p.totalDescuento < p.total;
+  const total = conDescuento
+    ? `con el ${p.porcentaje}% off en ${p.rubros} te queda en $${p.pesos(p.totalDescuento!)} (total de lista $${p.pesos(p.total)})`
+    : `Total $${p.pesos(p.total)}`;
+  if (p.forma === 'transferencia') return `Perfecto, por transferencia: el alias te llega cuando el pedido esté listo. ${conDescuento ? total.charAt(0).toUpperCase() + total.slice(1) : total}. ¿Lo confirmo?`;
+  if (p.forma === 'link') return `Perfecto, con link de Mercado Pago: te lo paso con el pedido confirmado. ${total}. ¿Lo confirmo?`;
+  return conDescuento
+    ? `Perfecto, ${p.forma} al ${momento}: ${total}. ¿Lo confirmo?`
+    : `Perfecto, ${p.forma} al ${momento}. ${total}. ¿Lo confirmo?`;
+}

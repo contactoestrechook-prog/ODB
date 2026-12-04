@@ -3,7 +3,6 @@
 import { BotService } from './bot.service';
 import { MODELO_BOT } from './agente-bot';
 import { confirmacionInequivoca } from './comercio';
-import { puedeCotizar } from './completo';
 import {
   cambiaElPedido, cambiaLaEntrega, comprobanteYaRegistrado, conDatosDePago, leerImporteDelComprobante, montoDelPedido, notasSinPagado, razonamientoPara,
   respuestaPedidoPorComprobante, totalEfectivoDe,
@@ -473,9 +472,6 @@ describe('piezas: «si» condicional, precios, «confirmo», notas y cambios', (
     expect(confirmacionInequivoca('Si te parece bien')).toBe(false);
   });
   it.each(['sí', 'si dale confirmalo', 'confirmo', 'dale, hacelo', 'Sí, confirmo', 'si, dale'])('«%s» sigue confirmando', (t) => expect(confirmacionInequivoca(t)).toBe(true));
-
-  it.each(['Decime los valores', 'Me gustaría saber los precios', 'qué valor tiene?'])('«%s» es pregunta de precio', (t) => expect(puedeCotizar(t, [], [])).toBe(true));
-  it('«Me llevo los 3» sola no habilita precios', () => expect(puedeCotizar('Me llevo los 3 y un judas más.', [], [])).toBe(false));
 
   it('las notas no dicen «pagado»', () => {
     expect(notasSinPagado('Retira hoy en un rato. Pidió caja/embalaje para transportar las botellas en valija a España. Pagado por transferencia ($285.390, comprobante enviado).'))

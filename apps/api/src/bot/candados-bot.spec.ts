@@ -286,12 +286,14 @@ describe('lo que queda de las capas viejas (10/10/2026)', () => {
 // «en una línea»: chocaba con el paso 1b del prompt (nunca un total sin su lista)
 describe('disputa de precio: las notas no piden achicar', () => {
   const LISTA_AGUA = '• Agua Glaciar 500 cc — 18 × $1.950 c/u = $35.100\nTotal: $35.100\n¿Lo retirás o te lo enviamos?';
-  it('primera vez: pide volver a cotizar y la lista completa con «Total:», sin «dos líneas»', async () => {
+  it('primera vez: el pedido se vuelve a armar con preparar_pedido (su resumen, una sola lista), sin «dos líneas» (4/12/2026)', async () => {
     const db = baseFalsa({ bot_conversaciones: { select: conv([{ role: 'user', content: '18 aguas' }, { role: 'assistant', content: LISTA_AGUA }]) }, lineas_whatsapp: { select: { data: CFG, error: null } }, bot_consultas_internas: CONSULTAS });
     const { s, llamadas } = servicio(db, final('a', 'Está correcto, corresponde al pack de 6.'), final('b', LISTA_AGUA));
     await s.charla({ linea: 'pedidos', telefono: TEL, mensaje: 'Está mal la cuenta, son 18 botellas' });
     const nota = JSON.stringify(llamadas.filter((p) => p.model === MODELO_BOT)[1].messages.at(-1).content);
-    expect(nota).toMatch(/la lista completa con precios y «Total:»/);
+    expect(nota).toMatch(/preparar_pedido con la cantidad de UNIDADES que dijo el cliente/);
+    expect(nota).toMatch(/su resumen tal cual/);
+    expect(nota).not.toMatch(/paso 1b/);
     expect(nota).not.toMatch(/dos l[ií]neas|una l[ií]nea/);
   });
 

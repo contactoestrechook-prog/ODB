@@ -26,7 +26,7 @@ import { avisoDeLaBusqueda, avisoDeQuesoDeMaquina, comoEstaEnElCatalogo, noVaPor
 import { recortarBusqueda, topeDeBusqueda } from './tope-busqueda';
 import { audioDeclarado, estadoOgg } from './ogg';
 import { separarDelDia } from './dia';
-import { entregaPorDefecto, lineaNoTengo, renglonNoTengo, respuestaPedidoConfirmado } from './proceso-pedido';
+import { entregaPorDefecto, formaDePagoSola, lineaNoTengo, notaFormaDePago, renglonNoTengo, respuestaFormaDePago, respuestaPedidoConfirmado } from './proceso-pedido';
 import { atiendeUnaPersona, avisoEsperaPorWhatsapp, decisionSesion, esperasParaAvisar, motivoDeSilencio, pideRespuesta } from './pausa';
 import { type ArchivoDelTurno, comprobanteYaRegistrado, conDatosDePago, datosDePagoParaResumen, leerImporteDelComprobante, type MensajeDeCharla, notasSinPagado, pedidoPorComprobante, respuestaAlComprobanteRepetido, respuestaPedidoPorComprobante, RE_LO_CONFIRMO, totalEfectivoDe } from './pago-confirma';
 import { aliasAlListo, bloqueDeAlias, datosParaTransferir, ESTADOS_ANTES_DE_LISTO, ESTADOS_LISTO, formaDePagoDeNotas, totalPorTransferencia } from '../pedidos/alias-al-listo';
@@ -931,25 +931,23 @@ export class BotService {
       return callar('acuse de un pedido ya confirmado');
     }
 
-    // SOLO LA FORMA DE PAGO DESPUÉS DEL RESUMEN (25/9/2026): el cliente dice
-    // "efectivo" al "¿Lo confirmo?" y el modelo rehacía el resumen entero, casi
-    // igual (Catalina). La forma de pago no cambia el pedido: se anota en la
-    // cotización y se vuelve a pedir confirmación en una línea, con el total.
+    // SOLO LA FORMA DE PAGO DESPUÉS DEL RESUMEN (25/9/2026; una sola respuesta desde el 4/12/2026,
+    // proceso-pedido.ts). El cliente dice «efectivo», «por transferencia» o «con mp» al «¿Lo
+    // confirmo?»: no cambia el pedido, se anota en el resumen guardado y se le repregunta en una línea,
+    // con el total que le corresponde. Antes el modelo rehacía el resumen entero (Catalina, 25/9), y
+    // había tres textos distintos para lo mismo (dos en las instrucciones y este).
     {
-      const medio = /^(?:en |con |pago (?:en |con )?)?(efectivo|tarjeta(?: de (?:d[eé]bito|cr[eé]dito))?|d[eé]bito|cr[eé]dito)[\s!.]*$/i.exec(texto.trim())?.[1];
-      if (!deLaCaja && !traeArchivo && medio && /¿lo confirmo\?/i.test(String(ultimoMsgBot))) {
+      const forma = !deLaCaja && !traeArchivo && /¿lo confirmo\?/i.test(String(ultimoMsgBot)) ? formaDePagoSola(texto) : null;
+      if (forma) {
         const { data: q } = await this.db.from('bot_cotizaciones').select('id, total, tipo, notas, items, confirmada_en, creada_en')
           .eq('telefono', telefono).eq('linea', linea).order('creada_en', { ascending: false }).limit(1).maybeSingle();
         if (q && !q.confirmada_en && Date.now() - new Date(q.creada_en).getTime() < 3 * 3600_000 && String(ultimoMsgBot).includes(`$${pesos(Number(q.total))}`)) {
-          const forma = medio.toLowerCase().startsWith('efectivo') ? 'efectivo' : 'tarjeta';
-          await this.db.from('bot_cotizaciones').update({ notas: [q.notas, `Paga con ${forma}`].filter(Boolean).join(' · ').slice(0, 300) }).eq('id', q.id);
-          // con efectivo, el descuento de los rubros que lo tienen (30/9/2026)
-          const conEfectivo = forma === 'efectivo'
-            ? Math.round(((q as any).items ?? []).reduce((s: number, r: any) => s + Number(r?.subtotalEfectivo ?? r?.subtotal ?? 0), 0))
-            : Number(q.total);
-          const resp = conEfectivo && conEfectivo < Number(q.total)
-            ? `Perfecto, ${forma} al ${q.tipo === 'domicilio' ? 'recibir' : 'retirar'}: con el ${porcentajeEfectivo()}% off en ${RUBROS_DESCUENTO_EFECTIVO} te queda en $${pesos(conEfectivo)} (total de lista $${pesos(Number(q.total))}). ¿Lo confirmo?`
-            : `Perfecto, ${forma} al ${q.tipo === 'domicilio' ? 'recibir' : 'retirar'}. Total $${pesos(Number(q.total))}. ¿Lo confirmo?`;
+          const nota = notaFormaDePago(forma);
+          const notas = [String(q.notas ?? '').replace(/(?:^|\s·\s)Paga con [^·]+/g, '').trim(), nota].filter(Boolean).join(' · ').slice(0, 300);
+          await this.db.from('bot_cotizaciones').update({ notas }).eq('id', q.id);
+          // efectivo y transferencia: el descuento de los rubros que lo tienen (30/9/2026)
+          const totalDescuento = Math.round(((q as any).items ?? []).reduce((s: number, r: any) => s + Number(r?.subtotalEfectivo ?? r?.subtotal ?? 0), 0));
+          const resp = respuestaFormaDePago({ forma, tipo: q.tipo, total: Number(q.total), totalDescuento, porcentaje: porcentajeEfectivo(), rubros: RUBROS_DESCUENTO_EFECTIVO, pesos });
           await this.db.from('bot_conversaciones').upsert({
             linea, telefono,
             mensajes: [...anteriores, ...historial, { role: 'user', content: texto }, { role: 'assistant', content: resp }].slice(-MAX_HISTORIAL),
@@ -1655,7 +1653,7 @@ export class BotService {
         ? `[nota interna: el cliente ya discutió el precio o la cantidad más de una vez. No vuelvas a decirle que está correcto ni discutas. ${disputaConsultada ? 'La revisión ya quedó en manos de administración: al cliente no le digas nada de eso (ni que lo revisan, ni que le van a confirmar). Contestá solo lo demás que haya preguntado; si no preguntó otra cosa, no escribas nada.' : 'Contestá solo lo demás que haya preguntado, sin decirle que lo revisan ni prometer nada.'}]`
         // (10/10/2026, revisión de la tanda 1: pedía «el total nuevo en dos líneas» y «en una línea»;
         // chocaba con el paso 1b del prompt, nunca un total sin su lista, y se perdía la pregunta de cierre)
-        : '[nota interna: el cliente discute el precio o la cantidad. Verificá la presentación real con unidadesPorVenta; no asumas que todos los artículos se venden sueltos ni que un x6 en el nombre define el precio. Volvé a cotizar con cotizar_pedido usando la cantidad de UNIDADES que dijo el cliente (si dijo 18 botellas, son 18) y pasale la lista completa con precios y «Total:», como en el paso 1b, sin justificar el anterior.]' });
+        : '[nota interna: el cliente discute el precio o la cantidad. Verificá la presentación real con unidadesPorVenta; no asumas que todos los artículos se venden sueltos ni que un x6 en el nombre define el precio. Si es su pedido, llamá preparar_pedido con la cantidad de UNIDADES que dijo el cliente (si dijo 18 botellas, son 18) y devolvé su resumen tal cual; si es una pregunta de precio, cotizar_pedido. Sin justificar lo anterior.]' });
       // la primera vez la nota pide volver a cotizar: la vuelta puede usar
       // herramientas (iba sin ellas y cotizar_pedido no se podía llamar, 6/10/2026)
       const t18 = yaDiscutio
@@ -1687,7 +1685,7 @@ export class BotService {
     if (inventados.length && salidasDelTurno.length && vueltasReintento < 3) {
       this.log.warn(`importes sin origen para ${telefono}: ${inventados.join(', ')} → regenero`);
       messages.push({ role: 'assistant', content: respuesta });
-      messages.push({ role: 'user', content: `[nota interna: escribiste importes que el sistema no produjo (${inventados.map((n) => '$' + n).join(', ')}). No hagas cuentas: usá exactamente los precios, subtotales y totales que devolvieron buscar_productos / cotizar_pedido, y si necesitás un total nuevo, llamá a cotizar_pedido otra vez.]` });
+      messages.push({ role: 'user', content: `[nota interna: escribiste importes que el sistema no produjo (${inventados.map((n) => '$' + n).join(', ')}). No hagas cuentas: usá exactamente los precios, subtotales y totales que devolvieron las herramientas. Si es el total de su pedido, preparar_pedido (y su resumen tal cual); si es una pregunta de precio, cotizar_pedido.]` });
       // la nota le pide volver a llamar a cotizar_pedido si necesita un total: la
       // vuelta puede usar herramientas (iba sin ellas, 6/10/2026)
       const t19 = (await this.regenerarConHerramientas(system, tools, messages, sumarUso, ejecutarEnElTurno)).texto;
