@@ -195,8 +195,14 @@ export function soloElDato(textoCliente: string, q: { tipo?: string; nombre?: st
 // ============================================================
 
 // (3/12/2026) «va» también es OK (el pedido en cuatro pasos: proceso-pedido.ts)
-const SI_SOLO = String.raw`(?:si|dale|ok|va|listo|confirmo|confirmalo|confirmame|confirma|confirmado|de acuerdo|hacelo|armalo|cerralo|perfecto|joya|genial|barbaro|de una|buenisimo|claro|correcto|es correcto|exacto|esta bien|👍|👌)`;
-const CORTESIA = String.raw`(?:si|dale|ok|va|listo|confirmo|confirmalo|confirmame|confirma|confirmado|de acuerdo|hacelo|armalo|cerralo|perfecto|joya|genial|barbaro|de una|buenisimo|claro|correcto|es correcto|exacto|esta bien|👍|👌|bueno|gracias+|muchas gracias|mil gracias|porfa|por favor|nomas|el pedido|(?:en )?efectivo|con tarjeta|(?:por |con )?transferencia)`;
+// (4/12/2026) Y los cierres que la base YA aceptaba (confirmar_cotizacion_bot): «es todo», «nada
+// más», «así está bien», «ya está», «con eso estamos». En los cuatro pasos la única pregunta abierta
+// después del resumen es «¿Lo confirmo?»: el cliente que contesta «Listo, nada más, gracias» lo está
+// confirmando. El código no los tomaba, frenaba crear_pedido y el bot le mandaba la MISMA lista otra
+// vez (banco del 4/12: pedido-02 y cierre-07). Dos listas distintas para lo mismo: queda una.
+const CIERRES = String.raw`es todo|eso es todo|eso nomas|eso nada mas|eso solo|solo eso|nada mas|por ahora nada mas|por ahora eso|por ahora es todo|con eso (?:esta|alcanza|estamos|va|estoy)|ya esta|esta completo|completo|asi esta bien|esta bien asi|asi nomas`;
+const SI_SOLO = String.raw`(?:si|dale|ok|va|listo|confirmo|confirmalo|confirmame|confirma|confirmado|de acuerdo|hacelo|armalo|cerralo|perfecto|joya|genial|barbaro|de una|buenisimo|claro|correcto|es correcto|exacto|esta bien|${CIERRES}|👍|👌)`;
+const CORTESIA = String.raw`(?:si|dale|ok|va|listo|confirmo|confirmalo|confirmame|confirma|confirmado|de acuerdo|hacelo|armalo|cerralo|perfecto|joya|genial|barbaro|de una|buenisimo|claro|correcto|es correcto|exacto|esta bien|${CIERRES}|👍|👌|bueno|gracias+|muchas gracias|mil gracias|porfa|por favor|nomas|el pedido|(?:en )?efectivo|con tarjeta|(?:por |con )?transferencia)`;
 const RE_SI_LIMPIO = new RegExp(String.raw`^(?:bueno[\s,.!]+)?${SI_SOLO}(?:[\s,.!]+${CORTESIA})*[\s,.!]*$`, 'u');
 // «para retirar» repite lo que el resumen de un retiro ya dice
 const RE_COLA_RETIRO = /[\s,]+(?:es\s+)?para\s+(?:retirar|retiro|pasar\s+a\s+buscar)(?:\s+(?:en\s+)?(?:la\s+)?(?:sucursal|el\s+local)(?:\s+saint\s+thomas)?)?[\s.!]*$/;

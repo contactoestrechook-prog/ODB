@@ -16,24 +16,25 @@ describe('qué es «solo la forma de pago»', () => {
     '«%s» no es solo la forma de pago (lo ve el modelo)', (t) => expect(formaDePagoSola(t as any)).toBeNull());
 });
 
-describe('una sola respuesta, siempre con «¿Lo confirmo?» y sin repetir la lista', () => {
-  it('efectivo con descuento: el total con el descuento y el de lista', () => {
-    expect(respuestaFormaDePago({ ...base, forma: 'efectivo', tipo: 'domicilio', total: 100000, totalDescuento: 92000 }))
-      .toBe('Perfecto, efectivo al recibir: con el 10% off en vinos te queda en $92.000 (total de lista $100.000). ¿Lo confirmo?');
+describe('una sola respuesta, corta, siempre con «¿Lo confirmo?» y sin repetir la lista', () => {
+  it('efectivo y transferencia: el total con descuento (el resumen ya dijo de qué es el descuento)', () => {
+    expect(respuestaFormaDePago({ ...base, forma: 'efectivo', tipo: 'domicilio', total: 100000, totalDescuento: 92000 })).toBe('Perfecto, efectivo al recibir: $92.000. ¿Lo confirmo?');
+    expect(respuestaFormaDePago({ ...base, forma: 'transferencia', tipo: 'pickup', total: 45800, totalDescuento: 41220 }))
+      .toBe('Perfecto, por transferencia: $41.220. El alias te llega cuando el pedido esté listo. ¿Lo confirmo?');
   });
-  it('efectivo sin nada con descuento, y tarjeta: el total de lista', () => {
-    expect(respuestaFormaDePago({ ...base, forma: 'efectivo', tipo: 'pickup', total: 50000, totalDescuento: 50000 })).toBe('Perfecto, efectivo al retirar. Total $50.000. ¿Lo confirmo?');
-    expect(respuestaFormaDePago({ ...base, forma: 'tarjeta', tipo: 'pickup', total: 50000, totalDescuento: 45000 })).toBe('Perfecto, tarjeta al retirar. Total $50.000. ¿Lo confirmo?');
-  });
-  it('transferencia: el alias llega con el pedido listo (regla del 21/11) y lleva el descuento', () => {
-    expect(respuestaFormaDePago({ ...base, forma: 'transferencia', tipo: 'domicilio', total: 100000, totalDescuento: 92000 }))
-      .toBe('Perfecto, por transferencia: el alias te llega cuando el pedido esté listo. Con el 10% off en vinos te queda en $92.000 (total de lista $100.000). ¿Lo confirmo?');
-    expect(respuestaFormaDePago({ ...base, forma: 'transferencia', tipo: 'domicilio', total: 30000, totalDescuento: 30000 }))
-      .toBe('Perfecto, por transferencia: el alias te llega cuando el pedido esté listo. Total $30.000. ¿Lo confirmo?');
+  it('sin nada con descuento, y tarjeta: el total de lista', () => {
+    expect(respuestaFormaDePago({ ...base, forma: 'efectivo', tipo: 'pickup', total: 50000, totalDescuento: 50000 })).toBe('Perfecto, efectivo al retirar: $50.000. ¿Lo confirmo?');
+    expect(respuestaFormaDePago({ ...base, forma: 'tarjeta', tipo: 'pickup', total: 50000, totalDescuento: 45000 })).toBe('Perfecto, tarjeta al retirar: $50.000. ¿Lo confirmo?');
   });
   it('link de Mercado Pago: va con el pedido confirmado, sin descuento', () => {
     expect(respuestaFormaDePago({ ...base, forma: 'link', tipo: 'domicilio', total: 100000, totalDescuento: 92000 }))
-      .toBe('Perfecto, con link de Mercado Pago: te lo paso con el pedido confirmado. Total $100.000. ¿Lo confirmo?');
+      .toBe('Perfecto, con link de Mercado Pago: $100.000. Te lo paso con el pedido confirmado. ¿Lo confirmo?');
+  });
+  it('nunca la frase de los rubros ni una lista', () => {
+    for (const forma of ['efectivo', 'tarjeta', 'transferencia', 'link'] as const) {
+      const t = respuestaFormaDePago({ ...base, forma, tipo: 'pickup', total: 100000, totalDescuento: 92000 });
+      expect(t).not.toMatch(/off en|•|\n/);
+    }
   });
   it('lo que queda en las notas para el local', () => {
     expect(notaFormaDePago('efectivo')).toBe('Paga con efectivo');

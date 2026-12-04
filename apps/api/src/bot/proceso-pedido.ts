@@ -97,19 +97,16 @@ export function notaFormaDePago(f: FormaDePago): string {
 }
 
 /**
- * La línea que se le contesta. Efectivo y transferencia llevan el descuento de los rubros que lo
- * tienen (totalDescuento < total); la transferencia, que el alias llega con el pedido listo (regla
- * del 21/11/2026); el link, que va con el pedido confirmado (generar_link_pago).
+ * La línea que se le contesta, corta (el banco del 4/12/2026: repetir la frase del descuento con los
+ * rubros, que el resumen ya mostró, era una lista más). Efectivo y transferencia van con el total con
+ * descuento si lo hay (totalDescuento < total); la transferencia, con que el alias llega con el
+ * pedido listo (regla del 21/11/2026); el link, con que va con el pedido confirmado.
  */
-export function respuestaFormaDePago(p: { forma: FormaDePago; tipo?: string | null; total: number; totalDescuento?: number | null; porcentaje: number; rubros: string; pesos: (n: number) => string }): string {
+export function respuestaFormaDePago(p: { forma: FormaDePago; tipo?: string | null; total: number; totalDescuento?: number | null; porcentaje?: number; rubros?: string; pesos: (n: number) => string }): string {
   const momento = p.tipo === 'domicilio' ? 'recibir' : 'retirar';
-  const conDescuento = (p.forma === 'efectivo' || p.forma === 'transferencia') && p.totalDescuento && p.totalDescuento < p.total;
-  const total = conDescuento
-    ? `con el ${p.porcentaje}% off en ${p.rubros} te queda en $${p.pesos(p.totalDescuento!)} (total de lista $${p.pesos(p.total)})`
-    : `Total $${p.pesos(p.total)}`;
-  if (p.forma === 'transferencia') return `Perfecto, por transferencia: el alias te llega cuando el pedido esté listo. ${conDescuento ? total.charAt(0).toUpperCase() + total.slice(1) : total}. ¿Lo confirmo?`;
-  if (p.forma === 'link') return `Perfecto, con link de Mercado Pago: te lo paso con el pedido confirmado. ${total}. ¿Lo confirmo?`;
-  return conDescuento
-    ? `Perfecto, ${p.forma} al ${momento}: ${total}. ¿Lo confirmo?`
-    : `Perfecto, ${p.forma} al ${momento}. ${total}. ¿Lo confirmo?`;
+  const conDescuento = (p.forma === 'efectivo' || p.forma === 'transferencia') && !!p.totalDescuento && p.totalDescuento < p.total;
+  const monto = `$${p.pesos(conDescuento ? p.totalDescuento! : p.total)}`;
+  if (p.forma === 'transferencia') return `Perfecto, por transferencia: ${monto}. El alias te llega cuando el pedido esté listo. ¿Lo confirmo?`;
+  if (p.forma === 'link') return `Perfecto, con link de Mercado Pago: ${monto}. Te lo paso con el pedido confirmado. ¿Lo confirmo?`;
+  return `Perfecto, ${p.forma} al ${momento}: ${monto}. ¿Lo confirmo?`;
 }
