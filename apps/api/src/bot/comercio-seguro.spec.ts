@@ -46,7 +46,7 @@ describe('Regresiones de auditoría: contrato comercial', () => {
     const r=await servicio(db).cotizarPedido([{sku:'X',cantidad:12}]);
     expect(r.renglones[0].alcanzaElStock).toBe(false);
     expect(r.total).toBe(0);
-    expect(r.aclaracion).toMatch(/nunca lo pases a una persona por falta de stock/);
+    expect(r.aclaracion).toMatch(/nunca lo pases a una persona por falta de stock/i);
   });
   it.each(['Agua 1.5L x6','Kit x3','Alfajores caja x6un','Vino x12'])('A04: %s requiere verificar contenido', nombre=>expect(presentacionProducto({nombre,unidades_pack:1}).presentacion).toBe('requiere_verificacion'));
   it.each(['Agua x500ml','Aceite x1.5L','Arroz x1kg'])('no confunde %s con pack', nombre=>expect(presentacionProducto({nombre,unidades_pack:1}).presentacion).toBe('catalogada'));

@@ -1185,6 +1185,20 @@ describe('pausa del bot por conversación (auditoría 2026-09-08)', () => {
     expect(up.fila.bot_activo).toBeUndefined();
   });
 
+  it('un AUDIO de ella desde el teléfono se transcribe: el bot y RESPONDE saben qué dijo (Leandro, 4/12/2026)', async () => {
+    const db = dbFalsa({
+      bot_envios: { data: null, error: null },
+      bot_conversaciones: { data: { mensajes: [{ role: 'assistant', content: 'Las 12 Coca Zero no las tengo disponibles ahora.' }], bot_activo: true, derivacion_vence_en: null }, error: null },
+    });
+    const { s } = servicio(db);
+    (s as any).bajarMediaWaha = jest.fn(async () => ({ base64: 'AAAA', mime: 'audio/ogg', nombre: 'a.ogg' }));
+    (s as any).guardarAdjuntoPrivado = jest.fn(async () => 'https://archivo/a.ogg');
+    (s as any).transcribirAudio = jest.fn(async () => 'Sí hay Coca Zero, son dos packs de ocho');
+    await s.webhookWaha({ event: 'message.any', payload: { fromMe: true, id: 'ID-AUDIO-JAQUI', from: '5491122812200@c.us', to: '5491157337242@c.us', type: 'ptt', hasMedia: true, body: '', timestamp: Math.floor(Date.now() / 1000) } });
+    const up = db.llamadas.upsert.find((u: any) => u.tabla === 'bot_conversaciones');
+    expect(up.fila.mensajes.at(-1)).toMatchObject({ content: '🎙️ Audio: Sí hay Coca Zero, son dos packs de ocho', de: 'telefono' });
+  });
+
   it('un fromMe VIEJO (sincronización de historial al re-vincular) se ignora', async () => {
     const { s } = servicio(dbFalsa({ bot_envios: { data: null, error: null } }));
     const r: any = await s.webhookWaha({ event: 'message.any', payload: { fromMe: true, id: 'VIEJO', to: '5491155556666@c.us', body: 'respuesta de ayer', timestamp: Math.floor(Date.now() / 1000) - 3600 } });

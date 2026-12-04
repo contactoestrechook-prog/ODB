@@ -11,7 +11,7 @@ import { aclaracionesPorSku, notasConAclaraciones, sinAclaraciones } from '../co
 import { BadRequestException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { volumenMl, etiquetaVolumen, pideTamano, resumenDeTamanos, cantidadesPedidas, PALABRA_GENERICA } from './formatos';
 import { emprolijarListado, nombreLimpio, saludoSegunHora, saludarConBienvenida, niegaPercepcion, envioSinCargo, casiIgual, mismasPalabras, campoLimpio, nombreSucursalCliente, esAutomaticoWhatsappBusiness, sinCocinaInterna, explicaQueNoContesta, esTextoInterno } from './prolijo';
-import { aceptaNoContestar, botOfrecioAlgo, confirmaLaLista, dejaPregunta, esCierreDeCharla, esDespedida, esperaRespuesta, HORAS_CONSULTA_INSISTENCIA, HORAS_SIGUE_PERSONA, insiste, loQueDejoElBot, loQueDejoLaCasa, loUltimoDeLaCasaEsDeUnaPersona, type MensajeDelHilo, type MotivoDeSilencio, paraElModelo, silencioPorReglas, telefonosDeLaCasa, traeOtroTelefono } from './silencio';
+import { aceptaNoContestar, botOfrecioAlgo, confirmaLaLista, dejaPregunta, esCierreDeCharla, esDespedida, esperaRespuesta, HORAS_CONSULTA_INSISTENCIA, HORAS_SIGUE_PERSONA, insiste, loQueDejoElBot, loQueDejoLaCasa, loUltimoDeLaCasaEsDeUnaPersona, type MensajeDelHilo, type MotivoDeSilencio, paraElModelo, silencioPorReglas, telefonosDeLaCasa, traeOtroTelefono, unaPersonaCorrigioElResumen } from './silencio';
 import { consultaAbiertaQueNombra, diceQueNoSabe, esSoloSaludo, saludoDelArranque, juntarConsulta, mencionaConsulta, mencionaConsultaSinElPase, mismaConsulta, mismoTema, respuestaDelAreaParaCliente, sinMencionDeConsulta, sinPromesas, temaDeConsulta, temaDeLaPromesa } from './prolijo';
 import * as TEXTO from './textos-fijos';
 import { totalConSuLista } from './candados';
@@ -971,7 +971,10 @@ export class BotService {
     // (el «¿Lo confirmo?» puede estar un par de mensajes atrás si en el medio no cambió nada,
     // solo para un sí; el nombre o la dirección solos, solo contestando el último mensaje)
     const esUltimoLoConfirmo = RE_LO_CONFIRMO.test(String(ultimoMsgBot));
-    const presentado = esUltimoLoConfirmo ? String(ultimoMsgBot) : loConfirmoVigente(historial, texto);
+    // (4/12/2026) si después del resumen escribió una persona de la casa, ese resumen ya no es lo
+    // acordado: el «sí» va al modelo, que lo vuelve a armar con lo que dijo ella (silencio.ts)
+    const presentado = unaPersonaCorrigioElResumen(historial as MensajeDelHilo[]) ? ''
+      : esUltimoLoConfirmo ? String(ultimoMsgBot) : loConfirmoVigente(historial, texto);
     const aceptaSi = aceptaElResumen(texto).modo === 'si';
     if (!deLaCaja && !traeArchivo && presentado && (aceptaSi || (esUltimoLoConfirmo && pareceAceptacion(texto)))) {
       try {
@@ -1114,7 +1117,7 @@ export class BotService {
       // conversación al bot y sale el bot, pueda continuarla con contexto»). Antes la regla era
       // callarse si el cliente «seguía lo que hablaban»: Lucas (Griller Canning) aceptó lo que le
       // ofreció Jaqueline, pidió el total y nadie se lo dio. Lo que dijo la persona es lo acordado.
-      const loAcordado = 'lo que dijo ella vale como dicho por la casa: si ofreció otro producto, aceptó un cambio, dio un precio o un total, pasó un link de pago o dijo cuándo llega, eso es lo acordado (no vuelvas a una lista o a un total de antes ni lo contradigas). Si hay un pedido en curso, antes de dar un total o una lista miralo con estado_pedido: pudo haber cambiado';
+      const loAcordado = 'lo que dijo ella vale como dicho por la casa y corrige lo que dijiste vos: si ofreció otro producto, aceptó un cambio, dijo que de algo SÍ hay, dio un precio o un total, pasó un link de pago o dijo cuándo llega, eso es lo acordado (no vuelvas a una lista o a un total de antes ni lo contradigas). Si cambia el pedido que todavía no se confirmó, armalo de nuevo con preparar_pedido con lo que dijo ella (lo que ella dijo que hay, con hay_por_la_casa: true aunque el sistema lo dé sin stock) y devolvé ese resumen tal cual; si ella ya pasó el total o el link, no repitas la lista. Si el pedido ya está confirmado, miralo con estado_pedido antes de dar un total: pudo haber cambiado';
       estado.push(dichoPorUnaPersona.length
         ? `lo último de la casa en esta charla lo escribió una persona del equipo ${desde}, no vos: ${dichoPorUnaPersona.slice(-3).map((m) => `«${String(m.content).slice(0, 120)}»`).join(', ')}. Esa persona ya no está en la charla y la seguís vos, con todo lo de arriba: ${loAcordado}. Si el mensaje pide algo o contesta algo de su compra (un producto, una cantidad, un total, el pago, la entrega, un comprobante), contestá vos y seguí desde ahí. Si es solo un saludo o un agradecimiento, algo personal para esa persona o un tema que no es de la tienda, llamá no_contestar con motivo para_la_casa. Lo mismo si en esta charla la persona del equipo le estaba comprando o pidiendo algo a este contacto (un proveedor, otro comercio, alguien conocido): lo que él conteste es para ella, no lo atendés vos`
         : `hasta hace un rato esta charla la llevaba una persona del equipo desde el teléfono (el bot volvió solo) y ahora la seguís vos: ${loAcordado}. Si el mensaje solo le contesta a ella algo personal o no es de la tienda, llamá no_contestar con motivo para_la_casa; si pide algo (un pedido, un precio, un producto, un pago) o manda una foto o un PDF, lo atendés vos`);
@@ -1263,7 +1266,9 @@ export class BotService {
     // reescritura tras una consulta usan el mismo)
     const ctxHerr: { cotizacion?: any } & Record<string, any> = { charlaViva, convActualizadoEn: conv?.actualizado_en ? String(conv.actualizado_en) : undefined, pendienteDeLaCasa, pendienteDelBot, ultimoBot: ultimoDelBot, ultimosBot: ultimosDelBot, ultimosCliente: ultimosDelCliente, textoCliente: deLaCaja ? '' : texto, deLaCaja: !!deLaCaja, fallos: fallosDelTurno, archivoUrl: dto.archivoUrl, fija: respuestaFija, salidas: salidasDelTurno, archivo: archivoDelTurno, historial, cotizacion: undefined,
       // no_contestar lo acepta siempre ante un proveedor (también el que se registró en este turno)
-      esProveedor: () => esProveedor || herramientasDelTurno.has('registrar_proveedor') };
+      esProveedor: () => esProveedor || herramientasDelTurno.has('registrar_proveedor'),
+      // escribió una persona de la casa en esta charla (las últimas horas): solo así vale «hay_por_la_casa» (4/12/2026)
+      casaEscribio: dichoPorUnaPersona.length > 0 };
     const ejecutarEnElTurno = (b: Anthropic.ToolUseBlock) => { herramientasDelTurno.add(b.name); return this.ejecutarHerramienta(b, telefono, linea, ctxHerr); };
     // tras una consulta el modelo siguió pidiendo herramientas: la vuelta que sigue
     // no puede usarlas y tiene que escribir (6/10/2026, ver más abajo)
@@ -2472,7 +2477,7 @@ export class BotService {
     block: Anthropic.ToolUseBlock,
     telefono: string,
     linea: string = 'pedidos', // todos los llamados del servicio pasan la línea del turno
-    ctx: { pendienteDeLaCasa?: string[]; pendienteDelBot?: string[]; ultimoBot?: string; ultimosBot?: string[]; ultimosCliente?: string[]; textoCliente?: string; fallos?: Map<string, number>; archivoUrl?: string; fija?: { texto?: string; consultaPendiente?: boolean; operacion?: boolean; derivada?: boolean; datosPago?: string; pagoEnAdministracion?: boolean; silencio?: { motivo: MotivoDeSilencio; paraQuien?: string; resumen?: string; porReglas?: boolean } }; salidas?: string[]; archivo?: ArchivoDelTurno; historial?: MensajeDeCharla[]; cotizacion?: any; charlaViva?: boolean; convActualizadoEn?: string; esProveedor?: () => boolean; deLaCaja?: boolean } = {},
+    ctx: { pendienteDeLaCasa?: string[]; pendienteDelBot?: string[]; ultimoBot?: string; ultimosBot?: string[]; ultimosCliente?: string[]; textoCliente?: string; fallos?: Map<string, number>; archivoUrl?: string; fija?: { texto?: string; consultaPendiente?: boolean; operacion?: boolean; derivada?: boolean; datosPago?: string; pagoEnAdministracion?: boolean; silencio?: { motivo: MotivoDeSilencio; paraQuien?: string; resumen?: string; porReglas?: boolean } }; salidas?: string[]; archivo?: ArchivoDelTurno; historial?: MensajeDeCharla[]; cotizacion?: any; charlaViva?: boolean; convActualizadoEn?: string; esProveedor?: () => boolean; deLaCaja?: boolean; casaEscribio?: boolean } = {},
   ): Promise<Anthropic.ToolResultBlockParam> {
     const input: any = block.input;
     const skusVistosEnTurno = this.skusDe(telefono);
@@ -2501,7 +2506,7 @@ export class BotService {
           if (ctx.fallos?.get('__pedido_creado__') === 1) { out = { error: 'El pedido ya quedó confirmado en este turno: no prepares otro. La respuesta al cliente la arma el sistema.' }; break; }
           // las notas salen en el resumen que lee el cliente: nunca «pagado» (5/10/2026)
           if (input && typeof input.notas === 'string') input.notas = notasSinPagado(input.notas);
-          out = await this.prepararPedido(telefono, linea, input, ctx.textoCliente, ctx.ultimoBot, ctx.ultimosCliente, ctx.ultimosBot);
+          out = await this.prepararPedido(telefono, linea, input, ctx.textoCliente, ctx.ultimoBot, ctx.ultimosCliente, ctx.ultimosBot, { casaEscribio: ctx.casaEscribio === true });
           ctx.fallos?.set('__preparado__', 1);
           // «RECIBIDO.» NO SE PISA (5/10/2026, mensaje 22 de Pablo): con un
           // comprobante registrado en este turno, el resumen se guarda pero al
@@ -2566,6 +2571,10 @@ export class BotService {
           // este turno no se armó otro resumen: ese el cliente todavía no lo vio.
           // el resumen que se armó en ESTE turno el cliente todavía no lo vio: ni un sí ni el dato lo confirman
           if (ctx.fallos?.get('__preparado__') === 1) { out = { error: 'NO se creó el pedido: en este turno armaste otro resumen y el cliente todavía no lo vio. Le va ese resumen con «¿Lo confirmo?»; esperá su respuesta.' }; break; }
+          // (4/12/2026) una persona de la casa escribió después del resumen: lo que dijo ella pudo cambiar
+          // el pedido (otro producto, otra cantidad, «sí hay», otra entrega). Confirmar ese resumen era
+          // confirmar la lista con el error que ella corrigió.
+          if (unaPersonaCorrigioElResumen(ctx.historial)) { out = { error: 'NO se creó el pedido: después del resumen escribió una persona de la casa y lo que dijo ella es lo acordado. Armá el pedido de nuevo con preparar_pedido con lo que dijo ella (productos, cantidades, «sí hay», entrega) y devolvé ese resumen tal cual: ese es el que se confirma.' }; break; }
           const ultimoEsLoConfirmo = RE_LO_CONFIRMO.test(ctx.ultimoBot ?? '');
           const puedeDato = ultimoEsLoConfirmo && pareceAceptacion(ctx.textoCliente ?? '');
           if (aceptaElResumen(ctx.textoCliente ?? '', null, { estricto: false }).modo !== 'si' && !puedeDato) {
@@ -3331,7 +3340,7 @@ export class BotService {
       if (items.length === 1 && cantidades.length === 1 && !/\b(packs?|cajas?|bultos?)\b/i.test(ctxCliente?.textoCliente ?? '')) {
         const solicitadas = cantidades[0];
         if (cantidad * unidadesPorVenta !== solicitadas) {
-          renglones.push({ sku, nombre: prod.nombre, cantidad, unidadesPorVenta, error: `El cliente pidió ${solicitadas} unidades individuales; cada unidad de venta contiene ${unidadesPorVenta}. No cambies la cantidad solicitada. Si no se puede vender esa cantidad exacta, preguntá antes de redondear o sustituir.` });
+          renglones.push({ sku, nombre: prod.nombre, cantidad, unidadesPorVenta, error: `El cliente pidió ${solicitadas} unidades individuales; cada unidad de venta contiene ${unidadesPorVenta}. No cambies la cantidad solicitada. Si no se puede vender esa cantidad exacta, anotá la que la cubre y decilo en ese renglón; no preguntes.` });
           hayFaltantes = true;
           continue;
         }
@@ -3403,7 +3412,7 @@ export class BotService {
       hayFaltantes,
       sucursalId: sucPickId,
       sucursalDeSalida: sucPickNombre,
-      aclaracion: `Este total lo calculó el sistema. Informalo tal cual, sin rehacer la cuenta. Cada precio es por UNIDAD DE VENTA del SKU. Respetá unidad, presentacion y unidadesPorVenta de cada renglón; no deduzcas el contenido de un envase por su nombre. El total es SOLO de lo que hay: los renglones con error o sin stock suficiente (alcanzaElStock false) quedan afuera del total y del pedido. Pasale ese total y seguí con el cierre (retiro o envío, nombre); nunca lo pases a una persona por falta de stock. Cada renglón viene formateado en "renglon": usalo tal cual (2 × $20.500 c/u = $41.000). El stock es interno: nunca le digas al cliente cantidades ni sucursales.${hayFaltantes ? ' HAY RENGLONES SIN STOCK SUFICIENTE: si todavía no se lo dijiste, decile una vez que esa cantidad no la tenés disponible ahora, sin decir cuántas hay. Si ya se lo dijiste en la charla, NO lo repitas (ni «este total no incluye…»): el total va con lo que hay, sin enumerar lo que falta (Leandro, 10/10/2026).' : ''} El envío es SIN CARGO: el total que informás es todo lo que paga, no agregues costo de entrega ni digas que "va aparte".`,
+      aclaracion: `Este total lo calculó el sistema. Informalo tal cual, sin rehacer la cuenta. Cada precio es por UNIDAD DE VENTA del SKU. Respetá unidad, presentacion y unidadesPorVenta de cada renglón; no deduzcas el contenido de un envase por su nombre. El total es SOLO de lo que hay: los renglones con error o sin stock suficiente (alcanzaElStock false) quedan afuera del total y del pedido. Es para contestar una pregunta de precio: pasale ese total; si es su pedido, va con preparar_pedido (el resumen lo arma el sistema). Nunca lo pases a una persona por falta de stock. Cada renglón viene formateado en "renglon": usalo tal cual (2 × $20.500 c/u = $41.000). El stock es interno: nunca le digas al cliente cantidades ni sucursales.${hayFaltantes ? ' HAY RENGLONES SIN STOCK SUFICIENTE: si todavía no se lo dijiste, decile una vez que esa cantidad no la tenés disponible ahora, sin decir cuántas hay. Si ya se lo dijiste en la charla, NO lo repitas (ni «este total no incluye…»): el total va con lo que hay, sin enumerar lo que falta (Leandro, 10/10/2026).' : ''} El envío es SIN CARGO: el total que informás es todo lo que paga, no agregues costo de entrega ni digas que "va aparte".`,
     };
   }
 
@@ -3433,7 +3442,7 @@ export class BotService {
     return { ok: true, codigo: ped.qr_retiro, estado: 'cancelado', total: Number(ped.total), mensaje: 'Pedido cancelado; el stock volvió a quedar disponible.' };
   }
 
-  async prepararPedido(telefono: string, linea: string, input: any, textoCliente?: string, ultimoBot?: string, dichoPorElCliente?: string[], ultimosDichos?: string[]) {
+  async prepararPedido(telefono: string, linea: string, input: any, textoCliente?: string, ultimoBot?: string, dichoPorElCliente?: string[], ultimosDichos?: string[], opciones: { casaEscribio?: boolean } = {}) {
     // EL PEDIDO EN CUATRO PASOS (Leandro, 3/12/2026, con candado: «llega el pedido, lo analiza, si
     // hay un faltante lo dice de entrada, después pasa el pedido, y con el OK lo pasa adentro; basta
     // de tanta charla»). Al cliente no se le pregunta nada antes del resumen: lo que no dijo lo
@@ -3452,6 +3461,14 @@ export class BotService {
     const nombre = completo.nombre;
     const direccion = completo.direccion;
     const items = agruparItems(input.items ?? []);
+    // LO QUE LA CASA DIJO QUE HAY (Leandro, 4/12/2026: «ella aclara algo porque el bot se equivoca:
+    // que el bot pueda leer, interpretar y seguir»). La mercadería entró y el sistema todavía no la
+    // tiene: el bot decía «de esto no tengo» y ella escribía «sí hay». Ese renglón entra al pedido
+    // (con "hayPorLaCasa": la base reserva lo que figura y lo que falta lo ve quien arma). Solo si
+    // una persona de la casa escribió en esta charla: el modelo no puede decidirlo por su cuenta.
+    const hayPorLaCasa = new Set<string>(opciones.casaEscribio
+      ? (Array.isArray(input.items) ? input.items : []).filter((i: any) => i?.hay_por_la_casa === true).map((i: any) => String(i.sku ?? '').trim())
+      : []);
     if (items.length > maxRenglonesBot() || items.reduce((n, i) => n + i.cantidad, 0) > maxUnidadesBot()) throw new BadRequestException('El pedido supera el máximo del canal WhatsApp; debe tomarlo el equipo');
     // la aclaración de cada renglón («limón» del Saphirus VARIOS) llega a quien arma (20/11/2026)
     const aclaraciones = aclaracionesPorSku(input.items);
@@ -3464,8 +3481,8 @@ export class BotService {
     // (10/10/2026, a la tarde: también sacaba lo «a verificar» —Criollitas pack x 3, té x 10— que el
     // cliente ya había visto con precio, y el resumen perdía 7 productos sin decirlo. Afuera queda
     // solo lo que no tiene stock o no tiene precio.)
-    const sirve = (r: any) => !r.error && r.alcanzaElStock !== false;
-    const quedan = todo.renglones.filter(sirve);
+    const sirve = (r: any) => !r.error && (r.alcanzaElStock !== false || hayPorLaCasa.has(String(r.sku)));
+    const quedan = todo.renglones.filter(sirve).map((r: any) => (r.alcanzaElStock === false && hayPorLaCasa.has(String(r.sku)) ? { ...r, hayPorLaCasa: true, alcanzaElStock: true } : r));
     const afuera = todo.renglones.filter((r: any) => !sirve(r)).map((r: any) => String(r.nombre ?? r.sku));
     // lo que no hay, con lo que pidió: «De esto no tengo: 8 × Coca Cola Zero 1,75 L» (3/12/2026)
     const noTengo = todo.renglones.filter((r: any) => !sirve(r) && r.nombre).map((r: any) => renglonNoTengo(r.cantidad, String(r.nombre)));
@@ -3475,7 +3492,8 @@ export class BotService {
     const redondo = (n: number) => Math.round(n * 100) / 100;
     const totalQuedan = redondo(quedan.reduce((t: number, r: any) => t + Number(r.subtotal ?? 0), 0));
     const efectivoQuedan = redondo(quedan.reduce((t: number, r: any) => t + Number(r.subtotalEfectivo ?? r.subtotal ?? 0), 0));
-    const cot: any = afuera.length
+    // (4/12/2026) con lo que la casa dijo que hay, el total también se rehace: cotizarPedido suma solo lo que figura con stock
+    const cot: any = afuera.length || quedan.some((r: any) => r.hayPorLaCasa)
       ? { ...todo, renglones: quedan, hayFaltantes: false, total: totalQuedan, ...(Math.round(efectivoQuedan) < Math.round(totalQuedan) ? { totalEfectivo: efectivoQuedan } : { totalEfectivo: undefined }) }
       : todo;
     // PEDIDO MÍNIMO PARA ENVÍO (Leandro, 25/9/2026): $70.000. El retiro no tiene mínimo. (3/12/2026)
@@ -5519,6 +5537,14 @@ export class BotService {
       const epigrafe = String(p?.caption ?? p?._data?.caption ?? (/\.[a-z0-9]{2,5}$/i.test(texto) ? '' : texto)).trim();
       epigrafeMedia = epigrafe;
       texto = epigrafe ? `${rotulo}: ${epigrafe}` : rotulo;
+      // SU AUDIO SE LEE (Leandro, 4/12/2026: «ella aclara algo porque el bot se equivoca: que el bot
+      // pueda leer, interpretar y seguir»). Antes quedaba solo «🎙️ Audio enviado» y ni el bot ni
+      // RESPONDE sabían qué había dicho. Se transcribe como los audios de los clientes; si no se
+      // puede, queda el rótulo de siempre.
+      if (tipoMedia === 'audio' && media) {
+        const dicho = await this.transcribirAudio(media.base64, media.mime).catch(() => null);
+        if (dicho?.trim()) texto = `🎙️ Audio: ${dicho.trim()}`;
+      }
     }
     const { data: conv } = await this.db.from('bot_conversaciones').select('mensajes, bot_activo, derivacion_vence_en').eq('linea', linea).eq('telefono', identidad).maybeSingle();
     const hist: any[] = Array.isArray(conv?.mensajes) ? conv!.mensajes : [];

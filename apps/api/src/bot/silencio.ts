@@ -313,7 +313,7 @@ export function esSoloSocial(texto: string | null | undefined): boolean {
 
 // ---- lo que escribió una persona desde el teléfono ----
 // los rótulos con que mensajePropio guarda lo que se mandó desde el teléfono
-const RE_ROTULO_TELEFONO = /^(?:📷 Foto enviada|🎙️ Audio enviado|🎬 Video enviado|📄 Archivo enviado)/u;
+const RE_ROTULO_TELEFONO = /^(?:📷 Foto enviada|🎙️ Audio(?: enviado|:)|🎬 Video enviado|📄 Archivo enviado)/u;
 /** de: quién lo escribió (telefono, persona desde el panel); en: cuándo (desde el 21/10/2026) */
 export type MensajeDelHilo = { role: string; content: any; de?: string; en?: string };
 
@@ -454,5 +454,24 @@ export function telefonosDeLaCasa(...textos: (string | null | undefined)[]): Set
 /** La oración trae un teléfono que la casa no dio (el candado de «otro teléfono»). */
 export function traeOtroTelefono(oracion: string, permitidos: Set<string>): boolean {
   for (const m of String(oracion ?? '').matchAll(RE_TELEFONO)) if (!permitidos.has(m[0].replace(/\D/g, ''))) return true;
+  return false;
+}
+
+/**
+ * LO QUE ELLA ACLARÓ VALE MÁS QUE LA LISTA DEL BOT (Leandro, 4/12/2026: «el tema son las cosas que
+ * está hablando el bot y ella aclara algo porque el bot se equivoca: que el bot pueda leer,
+ * interpretar y seguir la charla»). ¿Escribió una persona de la casa DESPUÉS del último resumen del
+ * bot con «¿Lo confirmo?»? Entonces ese resumen ya no es lo acordado: un «sí» del cliente no lo
+ * confirma (confirmaba la lista con el error que ella había corregido); el pedido se vuelve a armar
+ * con lo que dijo ella (preparar_pedido) y ese resumen nuevo es el que se confirma.
+ */
+export function unaPersonaCorrigioElResumen(historial: MensajeDelHilo[] | null | undefined): boolean {
+  const h = Array.isArray(historial) ? historial : [];
+  for (let i = h.length - 1; i >= 0; i--) {
+    const m = h[i];
+    if (m?.role !== 'assistant') continue;
+    if (escritoPorUnaPersona(m)) return true;
+    if (/¿\s*lo confirmo\s*\?/i.test(String(m.content ?? ''))) return false;
+  }
   return false;
 }

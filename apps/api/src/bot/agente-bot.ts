@@ -307,6 +307,8 @@ export const HERRAMIENTAS_PEDIDOS: Anthropic.Tool[] = [
           cantidad: { type: 'number' },
           // 20/11/2026: el «limón» del Saphirus Textil VARIOS no le llegaba a quien arma
           aclaracion: { type: 'string', description: 'Lo que el cliente pidió de ese renglón y el nombre del producto no dice: fragancia, sabor, color, variedad (sobre todo en los productos VARIOS). Le aparece a quien arma el pedido. Vacío si no hay.' },
+          // 4/12/2026: la mercadería entró y el sistema todavía no la tiene; Jaqueline dice «sí hay»
+          hay_por_la_casa: { type: 'boolean', description: 'true SOLO si una persona de la casa dijo en esta charla que de este producto hay (aunque el sistema lo dé sin stock). Nunca por tu cuenta ni por lo que diga el cliente. El sistema lo acepta solo si en la charla escribió una persona de la casa.' },
         }, required: ['sku','cantidad'], additionalProperties: false } },
         tipo: { type: 'string', enum: ['pickup','domicilio'] },
         nombre: { type: 'string', description: 'Nombre de quien retira o recibe, si el cliente lo dijo o lo trae identificar_cliente. Vacío si no: lo completa el sistema. Nunca lo preguntes.' },
