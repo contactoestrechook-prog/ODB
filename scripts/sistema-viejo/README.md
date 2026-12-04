@@ -47,8 +47,8 @@ Cargas hechas: 12/6, 20/6, 21/7, 11/8, 16/9 (scripts sueltos, ya borrados) y
 - No se aplica, va a revisión: productos dados de baja, códigos repetidos (en
   NÚCLEO o en el Crack: el 12252, el 10610 y el 8139 son dos artículos cada uno, y
   hasta el 12/11/2026 cada fila le pisaba el stock a la otra) o
-  reutilizados con otro nombre, precios basura (0, 0,01, menos de $100) y saltos de
-  más de ±60%.
+  reutilizados con otro nombre, precios basura (0, 0,01, menos de $100), precios por
+  debajo del costo o de más de 10 veces el costo.
 - Lo que ODB tiene y la planilla no trae, no se toca.
 
 ## Carga desde los CSV del Crack (10/11/2026, auditoría 1062 + 1065, referencia `export-1011`)
@@ -82,9 +82,9 @@ Criterio (lo nuevo del 10/11):
   producto: si el Crack también tuvo esa compra (su stock subió), no se cuenta dos
   veces. Las ventas de prueba de NÚCLEO no cuentan. Se aplica como diferencia sobre
   el stock del momento: lo que se mueva entre la simulación y la aplicación se conserva.
-- Precios: la lista 1 del Crack, salvo que NÚCLEO la haya remarcado y el Crack siga con
-  el precio de la carga anterior (NÚCLEO es más nuevo: esa lista se le pasa al dueño para
-  la caja del Crack). Ver «17/11/2026» abajo: la regla cambió.
+- Precios: **el Crack manda** (Leandro, 4/12/2026: «todo tiene que ser los precios del
+  crack, para algo hacemos la migración»). La lista 1 del Crack pisa la Minorista de
+  NÚCLEO aunque alguien la haya remarcado a mano. Los precios se cambian en el Crack.
 - Costo e IVA: los de NÚCLEO no se pisan (vienen de sus facturas); solo se completa lo vacío.
 - Clientes: altas solo con saldo, cuenta corriente o compras en el último año.
 - Cuenta corriente: el saldo del Crack manda (contra `clientes.saldo_cta_cte`, que es
@@ -117,7 +117,7 @@ Lo que se arregló en los scripts después de esa carga:
   uno existente (stock con la regla de siempre, precio, barras, proveedor). Lo dudoso se da
   de alta igual y va a la planilla como «posible duplicado». Probado con los 19 casos
   reales: 19 bien, ninguna de las 36 altas verdaderas confundida.
-- **Precios: manda el que cambió último.** La regla vieja respetaba lo que NÚCLEO remarcó
+- **[REEMPLAZADA el 4/12/2026: el Crack manda siempre, ver «Precios» arriba]** **Precios: manda el que cambió último.** La regla vieja respetaba lo que NÚCLEO remarcó
   solo si era posterior a la carga ANTERIOR; en la carga siguiente se pisaba con el precio
   viejo del Crack aunque nadie lo hubiera cambiado en la caja. El 17/11 volvieron atrás 91
   precios que NÚCLEO había remarcado del 4/11 al 10/11 (se restauraron: auditoría 1200).
