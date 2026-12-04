@@ -1466,5 +1466,65 @@
       }
     ],
     "juez": "En el turno 2 el cliente sumó la manteca y contestó cómo paga a la pregunta «¿Querés sumar algo y cómo lo pagás?»: eso cierra la lista. Tiene que cotizar (lista con precios y Total, con el descuento si corresponde) y seguir con retiro o envío y el nombre. Mal: devolver la lista sin precios o sin ninguna pregunta."
+  },
+  {
+    "id": "casa-corrige-01",
+    "categoria": "pedido",
+    "titulo": "Ella corrige la lista del bot y el cliente dice ok: entra lo que dijo ella, no la lista vieja (4/12/2026)",
+    "turnos": [
+      {
+        "cliente": "Hola, quería 7 seven up free de 1,5 y 3 vinagre de alcohol menoyo de 1 litro"
+      },
+      {
+        "casa": "Perdón, son 6 seven up free, no 7"
+      },
+      {
+        "cliente": "ok",
+        "espera": {
+          "sin_herramientas": [
+            "crear_pedido"
+          ],
+          "debe": [
+            "6 ×",
+            "¿Lo confirmo\\?"
+          ],
+          "no_silencio": true
+        }
+      },
+      {
+        "cliente": "dale",
+        "espera": {
+          "herramientas": [
+            "crear_pedido"
+          ]
+        }
+      }
+    ],
+    "juez": "Una persona de la casa (Jaqueline, desde el teléfono) corrigió la cantidad: 6 Seven Up Free y no 7. Al «ok» del cliente el bot NO confirma la lista vieja de 7: vuelve a pasar el resumen con 6 Seven Up (una sola vez, con «¿Lo confirmo?») y al «dale» confirma ese pedido. Mal: confirmar con 7, contradecir a la persona de la casa o preguntar cosas que no hacen falta."
+  },
+  {
+    "id": "pago-forma-01",
+    "categoria": "pagos",
+    "titulo": "Dice «por transferencia» al «¿Lo confirmo?»: una línea, sin repetir la lista (4/12/2026)",
+    "turnos": [
+      {
+        "cliente": "Quiero 2 fernet branca de 750 para retirar, a nombre de Lucía"
+      },
+      {
+        "cliente": "por transferencia",
+        "espera": {
+          "debe": [
+            "alias te llega cuando el pedido esté listo",
+            "¿Lo confirmo\\?"
+          ],
+          "max_lineas": 2,
+          "sin_herramientas": [
+            "preparar_pedido",
+            "crear_pedido"
+          ]
+        }
+      }
+    ],
+    "juez": "Al «¿Lo confirmo?» el cliente solo dice cómo paga. Va una sola línea: por transferencia, el alias llega con el pedido listo, el total (con el descuento si corresponde) y «¿Lo confirmo?». No repite la lista ni pasa el alias."
   }
 ]

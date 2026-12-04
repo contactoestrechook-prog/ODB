@@ -229,6 +229,15 @@ async function juzgar(claude, caso, charla) {
       const charla = []; const fallas = []; let previa = null;
       try {
         for (const [k, t] of caso.turnos.entries()) {
+          // (4/12/2026) una persona de la casa escribe desde el teléfono en el medio de la charla:
+          // queda en el hilo como en producción (de: 'telefono') y el bot sigue con el próximo turno
+          if (t.casa) {
+            const { data: c } = await bot.db.from('bot_conversaciones').select('mensajes').eq('linea', 'pedidos').eq('telefono', telefono).maybeSingle();
+            const mensajes = [...(Array.isArray(c?.mensajes) ? c.mensajes : []), { role: 'assistant', content: t.casa, de: 'telefono', en: new Date().toISOString() }];
+            await bot.db.from('bot_conversaciones').upsert({ linea: 'pedidos', telefono, mensajes, actualizado_en: new Date().toISOString() }, { onConflict: 'linea,telefono' });
+            charla.push({ cliente: `(una persona de la casa escribe desde el teléfono) ${t.casa}`, respuesta: '', herramientas: [] });
+            continue;
+          }
           registro.set(telefono, []);
           const t0 = process.hrtime.bigint();
           const r = await bot.charla({ linea: 'pedidos', telefono, mensaje: t.cliente, ...(t.archivo ? { archivoBase64: pdfComprobante(), mimeType: 'application/pdf', archivoUrl: 'https://banco.invalid/comprobante.pdf' } : {}), ...(t.foto ? { archivoBase64: fs.readFileSync(path.resolve(t.foto)).toString('base64'), mimeType: 'image/jpeg', archivoUrl: 'https://banco.invalid/foto.jpeg' } : {}) });
