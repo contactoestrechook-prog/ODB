@@ -74,11 +74,11 @@ import { ScheduleModule } from '@nestjs/schedule';
     // límite global de tráfico por IP (anti-abuso); los endpoints de IA
     // tienen límites más estrictos en sus controllers
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 300 }]),
-    // .env.desarrollo (solo en la Mac de Leandro) va primero: lo que se programa
-    // y se prueba localmente usa su clave de Anthropic, no la del cliente. En
-    // Railway no existe (.railwayignore) y además las variables del servicio
-    // siempre ganan sobre los archivos.
-    ConfigModule.forRoot({ isGlobal: true, envFilePath: ['.env.desarrollo', '.env'] }),
+    // Solo .env: lo que se programa y se prueba en la Mac también usa la clave de
+    // ODB (Leandro, 4/12/2026: «tenemos que usar la de odb no la mia», «el sistema
+    // ya está entregado»). Hasta ese día iba primero .env.desarrollo, con la clave
+    // de Leandro. En el servidor las variables del servicio siempre ganan.
+    ConfigModule.forRoot({ isGlobal: true, envFilePath: ['.env'] }),
     CatalogoModule,
     AsistenteModule,
     StockModule,
