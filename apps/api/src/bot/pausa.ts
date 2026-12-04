@@ -125,20 +125,16 @@ export function avisoEsperaPorWhatsapp(env: Record<string, string | undefined> =
 }
 
 // ============================================================
-// TODA PAUSA VENCE SOLA (Leandro, 3/12/2026: «no quiero hacer parches, quiero
-// arreglar las cosas de raíz» → «Sí, armalo»). Hasta hoy solo volvía sola la
-// pausa del teléfono; las otras cinco (contestar desde el panel, «Vos» en la app,
-// «Te paso con una persona», un archivo que el bot no abre, un mensaje que no
-// puede leer) quedaban apagadas para siempre: 400 charlas, y en 30 días 62
-// personas escribieron sin que nadie les contestara (Vany, La Providencia 287, en
-// la línea local desde el 28/10: pidió el alias, la hora de entrega y «¿hay algún
-// asesor?», y el 3/12 un pedido nuevo). Dos plazos, nada más:
-//   · escribió una persona (teléfono o panel): vuelve al minuto de su último mensaje;
-//   · se pausó sin que nadie escriba («Vos», derivación, archivo): vuelve a la media
-//     hora si nadie escribió (si alguien escribe, manda el minuto de arriba).
-// Al volver, el bot retoma lo que quedó sin contestar (retomarDespuesDeLaPausa).
-// Lo único que calla para siempre es un contacto silenciado o bloqueado.
-//
+// DOS COSAS DISTINTAS: APAGAR LA CHARLA Y ESCRIBIR EN ELLA (Leandro, 4/12/2026: «las
+// charlas que están apagadas el bot no se tiene que meter, como siempre»).
+//   · Apagada («Vos» en la app, Pausar en la bandeja, «Te paso con una persona», un
+//     archivo o un mensaje que el bot no puede abrir, un contacto bloqueado): queda
+//     apagada hasta que alguien la vuelva a prender. No tiene plazo. Si el cliente
+//     escribe, queda esperando en el panel (avisarEsperandoRespuesta), como siempre.
+//   · Prendida, y una persona de la casa escribe desde el teléfono o el panel: el bot
+//     se corre un minuto y sigue la charla con lo que dijo ella (retomarDespuesDeLaPausa).
+// (Del 3/12 17:24 al 4/12, en main, toda pausa vencía sola a la media hora: una charla
+// apagada con «Vos» volvía al bot. Eso se sacó: era justo lo que no tenía que pasar.)
 // La pausa del teléfono (Leandro, 16/10/2026: «cuando le escribimos desde el
 // teléfono, el bot se pause durante 25 o 30 minutos y después se vuelva a iniciar
 // automáticamente»). Cada mensaje desde el teléfono corre el plazo.
@@ -161,19 +157,28 @@ export function vencePausaTelefono(desde: number = Date.now(), env: Record<strin
 }
 
 /**
- * Minutos que dura una pausa en la que nadie escribió («Vos» en la app o el panel, «Te paso con
- * una persona», un archivo o un mensaje que el bot no abre): ODB_BOT_PAUSA_SIN_ESCRIBIR_MIN (30 por
- * defecto, la pausa que había elegido Leandro el 16/10; entre 1 y 1440). Si en ese rato una persona
- * escribe, el plazo pasa a ser el del teléfono.
+ * Qué le pasa a la charla cuando una persona de la casa escribe en ella (teléfono o panel).
+ *   · Si estaba APAGADA (sin plazo: «Vos», Pausar, una derivación, un silenciado, un
+ *     bloqueado), sigue apagada tal cual: escribir no la prende (Leandro, 4/12/2026).
+ *   · Si no, el bot se corre un minuto desde este mensaje y después sigue la charla.
+ * Devuelve los campos de la pausa a guardar (vacío = no se toca la pausa que había).
  */
-export function minutosPausaSinEscribir(env: Record<string, string | undefined> = process.env): number {
-  const n = Number(env.ODB_BOT_PAUSA_SIN_ESCRIBIR_MIN ?? 30);
-  return Number.isFinite(n) && n >= 1 && n <= 24 * 60 ? n : 30;
+export function pausaAlEscribirUnaPersona(
+  conv: { bot_activo?: boolean | null; derivacion_vence_en?: string | null } | null | undefined,
+  motivo: string,
+  ahora: number = Date.now(),
+  env: Record<string, string | undefined> = process.env,
+): Record<string, unknown> {
+  if (estaApagada(conv)) return {};
+  return {
+    bot_activo: false, derivada_en: new Date(ahora).toISOString(), derivada_motivo: motivo,
+    derivacion_vence_en: vencePausaTelefono(ahora, env), acuse_derivacion_en: null, resuelta_en: null,
+  };
 }
 
-/** Cuándo vuelve el bot de una pausa en la que nadie escribió, empezada en `desde`. */
-export function vencePausaSinEscribir(desde: number = Date.now(), env: Record<string, string | undefined> = process.env): string {
-  return new Date(desde + minutosPausaSinEscribir(env) * 60_000).toISOString();
+/** Apagada = el bot no atiende y no hay plazo para que vuelva: la prende una persona. */
+export function estaApagada(conv: { bot_activo?: boolean | null; derivacion_vence_en?: string | null } | null | undefined): boolean {
+  return conv?.bot_activo === false && !conv?.derivacion_vence_en;
 }
 
 /** Lo que dice la charla cuando el bot vuelve solo: el motivo de la pausa y la marca, una sola vez. */

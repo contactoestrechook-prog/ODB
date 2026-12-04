@@ -1,6 +1,6 @@
 // SOLO LO DEL DÍA (Leandro, 3/12/2026: «tiene que hablar solo cosas del día»)
 import { inicioDelDia, separarDelDia } from './dia';
-import { minutosPausaSinEscribir, motivoAlVolver, vencePausaSinEscribir } from './pausa';
+import { estaApagada, motivoAlVolver, pausaAlEscribirUnaPersona } from './pausa';
 
 const AHORA = Date.parse('2026-12-03T19:23:00Z'); // 16:23 en Buenos Aires
 const hoy = (hhmm: string) => new Date(`2026-12-03T${hhmm}:00-03:00`).toISOString();
@@ -53,15 +53,31 @@ describe('lo de hoy y lo anterior', () => {
   });
 });
 
-describe('la pausa en la que nadie escribe', () => {
-  it('media hora por defecto; se cambia con ODB_BOT_PAUSA_SIN_ESCRIBIR_MIN; un valor roto no la deja para siempre', () => {
-    expect(minutosPausaSinEscribir({})).toBe(30);
-    expect(minutosPausaSinEscribir({ ODB_BOT_PAUSA_SIN_ESCRIBIR_MIN: '10' })).toBe(10);
-    expect(minutosPausaSinEscribir({ ODB_BOT_PAUSA_SIN_ESCRIBIR_MIN: 'x' })).toBe(30);
-    expect(minutosPausaSinEscribir({ ODB_BOT_PAUSA_SIN_ESCRIBIR_MIN: '0' })).toBe(30);
-    expect(minutosPausaSinEscribir({ ODB_BOT_PAUSA_SIN_ESCRIBIR_MIN: '99999' })).toBe(30);
-    expect(vencePausaSinEscribir(Date.parse('2026-12-03T19:00:00Z'), {})).toBe('2026-12-03T19:30:00.000Z');
+describe('apagada es apagada (Leandro, 4/12/2026: «las charlas que están apagadas el bot no se tiene que meter, como siempre»)', () => {
+  const T = Date.parse('2026-12-04T13:00:00Z');
+  it('sin plazo y sin bot: está apagada; con el minuto de una persona escribiendo, no', () => {
+    expect(estaApagada({ bot_activo: false, derivacion_vence_en: null })).toBe(true);
+    expect(estaApagada({ bot_activo: false, derivacion_vence_en: '2026-12-04T13:01:00Z' })).toBe(false);
+    expect(estaApagada({ bot_activo: true, derivacion_vence_en: null })).toBe(false);
+    expect(estaApagada(null)).toBe(false);
   });
+  it('si ella escribe en una charla APAGADA, sigue apagada: no se le pone el minuto', () => {
+    expect(pausaAlEscribirUnaPersona({ bot_activo: false, derivacion_vence_en: null }, 'Atendida desde el teléfono', T, {})).toEqual({});
+  });
+  it('si ella escribe en una charla PRENDIDA, el bot se corre un minuto y vuelve', () => {
+    const r = pausaAlEscribirUnaPersona({ bot_activo: true, derivacion_vence_en: null }, 'Atendida desde el teléfono', T, {});
+    expect(r).toMatchObject({ bot_activo: false, derivada_motivo: 'Atendida desde el teléfono', derivacion_vence_en: '2026-12-04T13:01:00.000Z' });
+  });
+  it('si ya estaba con el minuto corriendo, cada mensaje suyo lo vuelve a contar', () => {
+    const r = pausaAlEscribirUnaPersona({ bot_activo: false, derivacion_vence_en: '2026-12-04T12:59:30Z' }, 'Atendida desde el panel', T, {});
+    expect(r).toMatchObject({ derivacion_vence_en: '2026-12-04T13:01:00.000Z', derivada_motivo: 'Atendida desde el panel' });
+  });
+  it('charla nueva (todavía sin fila): el minuto', () => {
+    expect(pausaAlEscribirUnaPersona(null, 'Atendida desde el teléfono', T, {})).toMatchObject({ derivacion_vence_en: '2026-12-04T13:01:00.000Z' });
+  });
+});
+
+describe('al volver', () => {
   it('al volver, el motivo dice por qué estaba en pausa y la marca va una sola vez', () => {
     expect(motivoAlVolver('Atendida desde el teléfono')).toBe('Atendida desde el teléfono · el bot volvió solo');
     expect(motivoAlVolver('Atendida desde el teléfono · el bot volvió solo')).toBe('Atendida desde el teléfono · el bot volvió solo');

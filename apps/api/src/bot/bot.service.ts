@@ -4,7 +4,7 @@ import { aceptoLaDireccionPropuesta, envioGuardado, esperaRetiroOEnvio, eligeRet
 import { esContestadorAutomatico } from './contestador';
 import { elegirPorDefecto } from './completo';
 import { conDescuentoEfectivo, porcentajeEfectivo, RUBROS_DESCUENTO_EFECTIVO, tieneDescuentoEfectivo } from './descuento-efectivo';
-import { esProbador, esSilenciado, loQueQuedoSinContestar, MOTIVO_PANEL, MOTIVO_TELEFONO, minutosPausaTelefono, motivoAlVolver, vencePausaSinEscribir, vencePausaTelefono } from './pausa';
+import { esProbador, esSilenciado, estaApagada, loQueQuedoSinContestar, MOTIVO_PANEL, MOTIVO_TELEFONO, minutosPausaTelefono, motivoAlVolver, pausaAlEscribirUnaPersona, vencePausaTelefono } from './pausa';
 import { enHorarioDeMensajes } from '../reemplazos/reemplazos';
 import { agruparItems, cantidadesIndividuales, confirmacionInequivoca, idWhatsappCorto, importesDeHerramienta, importesDelTexto, pesos, presentacionProducto } from './comercio';
 import { aclaracionesPorSku, notasConAclaraciones, sinAclaraciones } from '../comun/aclaraciones';
@@ -761,18 +761,11 @@ export class BotService {
       const hist: { role: 'user' | 'assistant'; content: string }[] = Array.isArray(conv?.mensajes) ? conv!.mensajes : [];
       const ahora = new Date();
 
-      // REGLA DE LEANDRO (2026-09-16): una charla pausada se reactiva SOLO a mano
-      // desde RESPONDE. Excepción (16/10/2026): la pausa por escribir desde el
-      // teléfono vuelve sola. DESDE EL 3/12/2026 TODA PAUSA VENCE SOLA (pausa.ts,
-      // reanudarPausasVencidas): al minuto si escribió una persona, a la media hora
-      // si nadie escribió, y el bot retoma lo pendiente. Antes el bot volvía solo (a los 20 min si nadie tomaba la
-      // derivación, a las 6 h si alguien había contestado desde el teléfono) y
-      // en las derivadas contestaba "en modo acotado". Ahora, pausada = silencio:
-      // el mensaje queda en el hilo para quien atiende y nadie lo pisa.
+      // PAUSADA = SILENCIO. Apagada («Vos», Pausar, una derivación): el bot no se mete hasta que
+      // alguien la vuelva a prender (Leandro, 16/9 y 4/12/2026). Si la pausa es porque una persona
+      // escribe en una charla prendida, vuelve sola al minuto (pausa.ts) y retoma lo pendiente.
+      // El mensaje queda en el hilo para quien atiende y nadie lo pisa.
       {
-        const respuesta: string | null = null;
-        const yaAcuso = !!conv?.acuse_derivacion_en;
-        const preguntaIdentidad = false;
         if (!botApagadoGlobal) {
           await this.db.from('bot_notas_equipo').insert({ linea, telefono, nota: `[en pausa] ${texto.slice(0, 300)}` }).then(() => null, () => null);
         }
@@ -780,17 +773,16 @@ export class BotService {
           {
             linea,
             telefono,
-            mensajes: [...anteriores, ...hist, { role: 'user', content: texto + marcaAdjunto }, ...(respuesta ? [{ role: 'assistant', content: respuesta }] : [])].slice(-40),
+            mensajes: [...anteriores, ...hist, { role: 'user', content: texto + marcaAdjunto }].slice(-40),
             actualizado_en: ahora.toISOString(),
             // el cliente escribió y nadie le va a contestar: queda esperando,
             // y el cron avisa a administración si pasa el tiempo (19/9/2026)
             esperando_desde: (conv as any)?.esperando_desde ?? ahora.toISOString(),
             esperando_texto: (texto + marcaAdjunto).slice(0, 300),
-            ...(respuesta && !yaAcuso && !preguntaIdentidad ? { acuse_derivacion_en: ahora.toISOString() } : {}),
           },
           { onConflict: 'linea,telefono' },
         );
-        return { respuesta, derivada: true, motivo: botApagadoGlobal ? 'bot apagado en toda la línea' : 'conversación pausada: se reactiva desde RESPONDE' };
+        return { respuesta: null, derivada: true, motivo: botApagadoGlobal ? 'bot apagado en toda la línea' : 'conversación pausada: la vuelve a prender una persona' };
       }
     }
     const historial: { role: 'user' | 'assistant'; content: string }[] = Array.isArray(conv?.mensajes) ? conv!.mensajes : [];
@@ -1132,10 +1124,10 @@ export class BotService {
     if (dto.retoma && !dto.retoma.sinPersona) {
       estado.push('este mensaje el cliente lo mandó mientras la charla la atendía esa persona y quedó sin contestar: si hay que contestarlo, contestalo ahora como a cualquier mensaje, sin mencionar la demora, ni que volviste, ni que lo atendía otra persona');
     } else if (dto.retoma) {
-      // (3/12/2026) la pausa que nadie atendió («Vos» en la app, «Te paso con una persona», un archivo):
-      // vence sola y la charla vuelve al bot, que no puede dejar al cliente esperando
+      // la charla estaba apagada y alguien la volvió a prender sin contestar lo que quedó (4/12/2026:
+      // las apagadas ya no vuelven solas)
       const porque = String(dto.retoma.motivoPausa ?? '').replace(/\s·\s.*$/, '').slice(0, 160);
-      estado.push(`este mensaje el cliente lo mandó con la charla en pausa${porque ? ` («${porque}»)` : ''} y nadie del equipo lo contestó; la charla volvió a vos. Contestalo ahora como a cualquier mensaje y atendé vos lo que pida (un pedido, un precio, un producto, el pago, la entrega). Si había pedido hablar con una persona, el equipo ya está avisado: no lo repitas ni prometas un llamado o una respuesta, y no menciones la demora ni que volviste. Si es solo un saludo, un agradecimiento o algo que no es de la tienda, llamá no_contestar`);
+      estado.push(`este mensaje el cliente lo mandó con la charla en pausa${porque ? ` («${porque}»)` : ''} y nadie del equipo lo contestó; ahora te la devolvieron a vos. Contestalo ahora como a cualquier mensaje y atendé vos lo que pida (un pedido, un precio, un producto, el pago, la entrega). Si había pedido hablar con una persona, el equipo ya está avisado: no lo repitas ni prometas un llamado o una respuesta, y no menciones la demora ni que volviste. Si es solo un saludo, un agradecimiento o algo que no es de la tienda, llamá no_contestar`);
     }
     const contenidoDelTurno = (t: string): any => (bloquesPendientes.length
       ? [
@@ -4587,10 +4579,10 @@ export class BotService {
       derivada_motivo: motivo || 'El cliente pidió hablar con una persona',
       resuelta_en: null,
       acuse_derivacion_en: null,
-      // VENCE (3/12/2026): «sin vencimiento, se reactiva a mano» (regla del 16/9) dejó a Vany
-      // (La Providencia 287) del 28/10 al 3/12 sin respuesta. Si en la media hora nadie escribió,
-      // el bot vuelve y retoma; si una persona escribe, manda su plazo de un minuto
-      derivacion_vence_en: vencePausaSinEscribir(),
+      // APAGADA HASTA QUE LA PRENDAN (Leandro, 4/12/2026: «las charlas que están apagadas el bot
+      // no se tiene que meter, como siempre»). Se le prometió una persona: el bot no vuelve solo.
+      // Queda esperando en el panel (esperando_desde) hasta que alguien la tome.
+      derivacion_vence_en: null,
     };
     // OJO con el orden: la herramienta corre DENTRO del turno, y la conversación
     // recién se guarda al final. En el primer mensaje de un cliente nuevo la fila
@@ -4770,12 +4762,13 @@ export class BotService {
     if (aviso.modoHumano) {
       if (conv.bot_activo === false) return { ok: true, motivo: 'ya estaba en pausa' };
       const hasta = Date.parse(String(aviso.hasta ?? ''));
-      const vence = Number.isFinite(hasta) && hasta > Date.now() ? new Date(hasta).toISOString() : vencePausaSinEscribir();
+      // «Vos» = apagada hasta que vuelvan a poner «IA» (4/12/2026); solo un «hasta» que mande la app le pone plazo
+      const vence = Number.isFinite(hasta) && hasta > Date.now() ? new Date(hasta).toISOString() : null;
       await this.db.from('bot_conversaciones').update({
         bot_activo: false, derivada_en: new Date().toISOString(), derivada_motivo: 'Pausado desde RESPONDE',
         derivacion_vence_en: vence, resuelta_en: null, acuse_derivacion_en: null,
       }).eq('linea', linea).eq('telefono', telefono).eq('bot_activo', true);
-      this.log.log(`charla ${telefono} (${linea}): «Vos» en RESPONDE, el bot queda en pausa hasta ${vence}`);
+      this.log.log(`charla ${telefono} (${linea}): «Vos» en RESPONDE, el bot queda apagado${vence ? ` hasta ${vence}` : ' hasta que la vuelvan a prender'}`);
       return { ok: true, pausada: true, vence };
     }
     if (conv.bot_activo !== false) return { ok: true, motivo: 'el bot ya atendía' };
@@ -4803,13 +4796,14 @@ export class BotService {
         .select('mensajes, esperando_desde, bot_activo, derivacion_vence_en').eq('linea', linea).eq('telefono', telefono).maybeSingle();
       const hist: any[] = Array.isArray((conv as any)?.mensajes) ? (conv as any).mensajes : [];
       const ahora = new Date().toISOString();
-      const yaEnPausa = (conv as any)?.bot_activo === false && !!(conv as any)?.derivacion_vence_en;
+      // si ya estaba en pausa (apagada, o una persona escribiendo con su minuto), no se toca
+      const yaEnPausa = (conv as any)?.bot_activo === false;
       await this.db.from('bot_conversaciones').upsert({
         linea, telefono,
         mensajes: [...hist, { role: 'user', content: adjunto ? `${limpio} [adjunto sin leer: ${adjunto}]` : limpio }].slice(-40),
         actualizado_en: ahora,
         bot_activo: false,
-        ...(yaEnPausa ? {} : { derivada_en: ahora, derivada_motivo: motivo, derivacion_vence_en: vencePausaSinEscribir(), resuelta_en: null }),
+        ...(yaEnPausa ? {} : { derivada_en: ahora, derivada_motivo: motivo, derivacion_vence_en: null, resuelta_en: null }),
         esperando_desde: (conv as any)?.esperando_desde ?? ahora,
         esperando_texto: limpio.slice(0, 300),
       }, { onConflict: 'linea,telefono' });
@@ -5528,7 +5522,7 @@ export class BotService {
       epigrafeMedia = epigrafe;
       texto = epigrafe ? `${rotulo}: ${epigrafe}` : rotulo;
     }
-    const { data: conv } = await this.db.from('bot_conversaciones').select('mensajes, bot_activo').eq('linea', linea).eq('telefono', identidad).maybeSingle();
+    const { data: conv } = await this.db.from('bot_conversaciones').select('mensajes, bot_activo, derivacion_vence_en').eq('linea', linea).eq('telefono', identidad).maybeSingle();
     const hist: any[] = Array.isArray(conv?.mensajes) ? conv!.mensajes : [];
     // red de seguridad si el id no coincidió: lo que dijo el bot en sus últimos
     // turnos no es de una persona
@@ -5540,7 +5534,8 @@ export class BotService {
     // 69 audios del equipo en una semana, y esos tampoco pausaban el bot.
     const paraComparar = esMedia ? epigrafeMedia : texto;
     if (paraComparar && dichoPorElBot.includes(paraComparar)) return { ignorado: 'coincide con lo último del bot' };
-    this.log.log(`una persona contestó desde el teléfono a ${identidad}: el bot queda pausado ${minutosPausaTelefono()} min (vuelve solo)`);
+    const apagada = estaApagada(conv as any);
+    this.log.log(`una persona contestó desde el teléfono a ${identidad}: ${apagada ? 'la charla estaba apagada y sigue apagada' : `el bot queda pausado ${minutosPausaTelefono()} min (vuelve solo)`}`);
     // Lo que se escribió desde el teléfono va también a RESPONDE: sin esto la
     // charla quedaba con los mensajes del cliente solos y no se entendía nada
     // (16/9/2026: faltaban 8 respuestas en una charla de 23 mensajes). Con el
@@ -5556,9 +5551,9 @@ export class BotService {
       // en: cuándo (revisión del 21/10/2026): cuenta como «la lleva una persona» solo unas horas
       mensajes: [...hist, ...(texto ? [{ role: 'assistant', content: texto, de: 'telefono', en: new Date().toISOString() }] : [])].slice(-40),
       actualizado_en: new Date().toISOString(),
-      bot_activo: false, derivada_en: new Date().toISOString(), derivada_motivo: MOTIVO_TELEFONO,
-      // vuelve solo al minuto del último mensaje desde el teléfono (16/10/2026; 1 min desde el 3/12/2026)
-      atendida_por: null, derivacion_vence_en: vencePausaTelefono(), acuse_derivacion_en: null,
+      // vuelve solo al minuto del último mensaje desde el teléfono (16/10/2026; 1 min desde el 3/12/2026),
+      // salvo que la charla estuviera apagada: escribir no la prende (4/12/2026)
+      atendida_por: null, ...pausaAlEscribirUnaPersona(conv as any, MOTIVO_TELEFONO),
     }, { onConflict: 'linea,telefono' }).then(() => null, () => null);
     // si le dice que falta algo de su pedido, queda en el historial del pedido (22/11/2026)
     if (texto) anotarAvisoDelTelefono(this.db, { linea, chat: identidad, texto }).catch(() => null);
@@ -6109,11 +6104,8 @@ export class BotService {
         ].slice(-40),
         actualizado_en: new Date().toISOString(), bot_activo: false,
         derivada_en: new Date().toISOString(), derivada_motivo: `El cliente mandó ${queEs}: hay que escucharlo/abrirlo`, resuelta_en: null,
-        // Vence sola: sin esto, 68 charlas quedaron derivadas para siempre (nadie
-        // las tomó) y esos clientes solo recibían "ya está avisado" (2026-09-08).
-        // (3/12/2026) Las 4 h que se anotaban acá no las miraba nadie: el reloj solo
-        // devolvía las pausas del teléfono. Ahora vence como toda pausa sin persona.
-        atendida_por: null, derivacion_vence_en: vencePausaSinEscribir(),
+        // apagada hasta que la tome una persona (4/12/2026): queda esperando en el panel
+        atendida_por: null, derivacion_vence_en: null,
       }, { onConflict: 'linea,telefono' }).then(() => null, () => null);
       if (yaAviso) return { contestado: false, motivo: `${queEs}: ya avisado, derivado` };
       await this.simularEscritura(desde, aviso, linea);
@@ -6509,7 +6501,7 @@ export class BotService {
 
     const { data: conv } = await this.db
       .from('bot_conversaciones')
-      .select('mensajes')
+      .select('mensajes, bot_activo, derivacion_vence_en')
       .eq('linea', linea)
       .eq('telefono', telefono)
       .maybeSingle();
@@ -6524,12 +6516,10 @@ export class BotService {
         // lo escribió una persona desde el panel (21/10/2026, ver mensajePropio)
         mensajes: [...historial, { role: 'assistant', content: mensaje, de: 'persona', en: new Date().toISOString() }].slice(-40),
         actualizado_en: new Date().toISOString(),
-        bot_activo: false,
         atendida_por: usuarioId ?? null,
-        // como desde el teléfono (3/12/2026): vuelve al minuto del último mensaje de la persona.
-        // Antes quedaba sin plazo y sin motivo: 52 charlas apagadas para siempre
-        derivada_en: new Date().toISOString(), derivada_motivo: MOTIVO_PANEL,
-        derivacion_vence_en: vencePausaTelefono(), acuse_derivacion_en: null, resuelta_en: null,
+        // como desde el teléfono (3/12/2026): vuelve al minuto del último mensaje de la persona,
+        // salvo que la charla estuviera apagada: escribir no la prende (4/12/2026)
+        ...pausaAlEscribirUnaPersona(conv as any, MOTIVO_PANEL),
       },
       { onConflict: 'linea,telefono' },
     );
@@ -6547,9 +6537,8 @@ export class BotService {
   // Pausar el bot en UNA charla sin tener que escribir nada (la persona va a
   // atender por el teléfono, o quiere leer tranquila antes de responder).
   async pausarBot(linea: string, telefono: string, usuarioId?: string) {
-    // vence sola (3/12/2026): si en la media hora nadie escribió, vuelve el bot; si la persona
-    // escribe, manda su plazo de un minuto
-    const marca = { bot_activo: false, derivada_en: new Date().toISOString(), derivada_motivo: 'Pausado desde la bandeja', resuelta_en: null, atendida_por: usuarioId ?? null, derivacion_vence_en: vencePausaSinEscribir(), acuse_derivacion_en: null };
+    // apagada hasta que la vuelvan a prender (Leandro, 4/12/2026)
+    const marca = { bot_activo: false, derivada_en: new Date().toISOString(), derivada_motivo: 'Pausado desde la bandeja', resuelta_en: null, atendida_por: usuarioId ?? null, derivacion_vence_en: null, acuse_derivacion_en: null };
     const { data: tocadas, error } = await this.db
       .from('bot_conversaciones').update(marca).eq('linea', linea).eq('telefono', telefono).select('telefono');
     if (error) throw new BadRequestException(error.message);
@@ -7171,8 +7160,8 @@ export class BotService {
   // charla delante (lo que dijo la persona incluido). Si era un «gracias», algo personal para
   // ella o un proveedor, el turno se calla como con cualquier mensaje. Solo en las líneas de
   // pedidos y de 8 a 22: de noche queda para cuando el cliente vuelva a escribir.
-  // Desde el 3/12/2026 vale para TODA pausa: también la que nadie atendió («Vos» en la app, «Te
-  // paso con una persona», un archivo), contando desde que el cliente empezó a esperar.
+  // También cuando una persona vuelve a prender una charla apagada sin haber contestado lo que
+  // quedó: cuenta desde que el cliente empezó a esperar (las apagadas no vuelven solas, 4/12/2026).
   async retomarDespuesDeLaPausa(linea: string, telefono: string, opciones: { esperandoDesde?: string | null; motivoPausa?: string | null } = {}) {
     if (!enHorarioDeMensajes()) return { retomado: false, motivo: 'fuera de horario (de 8 a 22)' };
     if ((await this.lineas.tipo(linea)) !== 'pedidos') return { retomado: false, motivo: 'no es una línea de pedidos' };

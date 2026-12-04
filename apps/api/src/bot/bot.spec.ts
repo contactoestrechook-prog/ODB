@@ -1143,7 +1143,7 @@ describe('pausa del bot por conversación (auditoría 2026-09-08)', () => {
     const r: any = await s.charla({ linea: 'pedidos', telefono: '5491144556679', mensaje: '¿alguna novedad?' });
     expect(crear).not.toHaveBeenCalled();
     expect(r.respuesta).toBeNull();
-    expect(r.motivo).toContain('RESPONDE');
+    expect(r.motivo).toContain('la vuelve a prender una persona');
     // el mensaje queda en el hilo para quien atiende
     const up = db.llamadas.upsert.find((u: any) => u.tabla === 'bot_conversaciones');
     expect(up.fila.mensajes.at(-1).content).toContain('alguna novedad');
@@ -1170,6 +1170,19 @@ describe('pausa del bot por conversación (auditoría 2026-09-08)', () => {
     const faltan = Date.parse(up.fila.derivacion_vence_en) - Date.now();
     expect(faltan).toBeGreaterThan(55_000);
     expect(faltan).toBeLessThanOrEqual(60_000);
+  });
+
+  it('un fromMe en una charla APAGADA («Vos», derivada) la deja apagada: escribir no la prende (Leandro, 4/12/2026)', async () => {
+    const db = dbFalsa({
+      bot_envios: { data: null, error: null },
+      bot_conversaciones: { data: { mensajes: [{ role: 'user', content: 'quiero hablar con alguien' }], bot_activo: false, derivacion_vence_en: null }, error: null },
+    });
+    const { s } = servicio(db);
+    await s.webhookWaha({ event: 'message.any', payload: { fromMe: true, id: 'ID-APAGADA', from: '5491122812200@c.us', to: '5491155556667@c.us', body: 'Hola, soy Jaqui, ¿en qué te ayudo?', timestamp: Math.floor(Date.now() / 1000) } });
+    const up = db.llamadas.upsert.find((u: any) => u.tabla === 'bot_conversaciones');
+    expect(up.fila.mensajes.at(-1)).toMatchObject({ content: 'Hola, soy Jaqui, ¿en qué te ayudo?', de: 'telefono' });
+    expect(up.fila.derivacion_vence_en).toBeUndefined();
+    expect(up.fila.bot_activo).toBeUndefined();
   });
 
   it('un fromMe VIEJO (sincronización de historial al re-vincular) se ignora', async () => {
@@ -1312,7 +1325,6 @@ describe('respuestas escritas desde el teléfono: también llegan a RESPONDE (16
 // preguntaba en cada mensaje y se copiaba acá (16/9/2026): un «Vos» viejo apagaba el bot para siempre,
 // y en la línea local la app decía «IA» con el bot apagado desde el 28/10 (Vany, La Providencia 287).
 describe('un solo interruptor, el de ODB (3/12/2026)', () => {
-  const MEDIA_HORA = 30 * 60_000;
   const cerca = (iso: string, ms: number) => Math.abs(Date.parse(iso) - (Date.now() + ms)) < 5_000;
   const armar = (conv: any) => {
     const db = dbFalsa({ bot_conversaciones: { data: conv, error: null }, lineas_whatsapp: { data: { avisar_proveedores_a: null }, error: null } });
@@ -1333,13 +1345,12 @@ describe('un solo interruptor, el de ODB (3/12/2026)', () => {
     expect(await (s as any).respondeBloqueado('5491133344455')).toBe(false);
   });
 
-  it('«Vos» en la app → la charla de ODB queda en pausa con plazo: vuelve sola a la media hora', async () => {
+  it('«Vos» en la app → la charla de ODB queda APAGADA, sin plazo: no vuelve sola (Leandro, 4/12/2026)', async () => {
     const { s, db } = armar([{ telefono: '5491133344455', bot_activo: true }]);
     const r: any = await s.interruptorDesdeResponde({ whatsappId: '5491133344455', linea: 'pedidos', modoHumano: true });
     expect(r.pausada).toBe(true);
     const up = db.llamadas.update.find((u: any) => u.tabla === 'bot_conversaciones');
-    expect(up.fila).toMatchObject({ bot_activo: false, derivada_motivo: 'Pausado desde RESPONDE' });
-    expect(cerca(up.fila.derivacion_vence_en, MEDIA_HORA)).toBe(true);
+    expect(up.fila).toMatchObject({ bot_activo: false, derivada_motivo: 'Pausado desde RESPONDE', derivacion_vence_en: null });
   });
 
   it('«Vos» con la charla ya en pausa (una persona escribiendo) no toca su plazo de un minuto', async () => {
@@ -1355,11 +1366,11 @@ describe('un solo interruptor, el de ODB (3/12/2026)', () => {
     expect((s as any).volverAlBot).toHaveBeenCalledWith('local', '227208148869238', 'reactivada desde RESPONDE', { avisarAResponde: false });
   });
 
-  it('derivar a una persona: pausa con plazo de media hora y la app en «Vos» (antes, sin vencimiento)', async () => {
+  it('derivar a una persona: apagada sin plazo y la app en «Vos» (se le prometió una persona; 4/12/2026)', async () => {
     const { s, db, rpcs } = armar(null);
     await s.derivarAHumano('pedidos', '227208148869238', 'Reclamo por un faltante');
     const marca = db.llamadas.update.find((u: any) => u.tabla === 'bot_conversaciones');
-    expect(cerca(marca.fila.derivacion_vence_en, MEDIA_HORA)).toBe(true);
+    expect(marca.fila.derivacion_vence_en).toBeNull();
     expect(rpcs).toContainEqual({ fn: 'odb_interruptor', args: { p_whatsapp_id: '227208148869238@lid', p_linea: 'pedidos', p_principal: true, p_modo_humano: true, p_nombre: null } });
   });
 
@@ -1375,12 +1386,12 @@ describe('un solo interruptor, el de ODB (3/12/2026)', () => {
     expect(rpcs).toContainEqual({ fn: 'odb_interruptor', args: expect.objectContaining({ p_whatsapp_id: '5491133344455', p_modo_humano: false }) });
   });
 
-  it('«Pausar» en la bandeja: vuelve sola a la media hora', async () => {
+  it('«Pausar» en la bandeja: apagada sin plazo, no vuelve sola (4/12/2026)', async () => {
     const { s, db } = armar({ bot_activo: true });
     await s.pausarBot('pedidos', '5491133344455');
     const up = db.llamadas.update.find((u: any) => u.tabla === 'bot_conversaciones');
     expect(up.fila.derivada_motivo).toBe('Pausado desde la bandeja');
-    expect(cerca(up.fila.derivacion_vence_en, MEDIA_HORA)).toBe(true);
+    expect(up.fila.derivacion_vence_en).toBeNull();
   });
 
   it('contestar desde el panel: vuelve al minuto del último mensaje, como desde el teléfono (antes, para siempre y sin motivo)', async () => {
@@ -1391,6 +1402,17 @@ describe('un solo interruptor, el de ODB (3/12/2026)', () => {
     const up = db.llamadas.upsert.find((u: any) => u.tabla === 'bot_conversaciones');
     expect(up.fila).toMatchObject({ bot_activo: false, derivada_motivo: 'Atendida desde el panel' });
     expect(cerca(up.fila.derivacion_vence_en, 60_000)).toBe(true);
+  });
+
+  it('contestar desde el panel en una charla APAGADA: sigue apagada, no se le pone el minuto (4/12/2026)', async () => {
+    const { s, db } = armar({ mensajes: [], bot_activo: false, derivacion_vence_en: null });
+    (s as any).enviarPorWhatsapp = jest.fn(async () => ({ enviado: true }));
+    (s as any).respondeRegistrar = jest.fn(async () => null);
+    await s.responderComoHumano('pedidos', '5491133344455', 'Te lo llevo yo a las 18');
+    const up = db.llamadas.upsert.find((u: any) => u.tabla === 'bot_conversaciones');
+    expect(up.fila.derivacion_vence_en).toBeUndefined();
+    expect(up.fila.bot_activo).toBeUndefined();
+    expect(up.fila.mensajes.at(-1)).toMatchObject({ content: 'Te lo llevo yo a las 18', de: 'persona' });
   });
 });
 
