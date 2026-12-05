@@ -14,6 +14,8 @@ import { codigoDe, textoDeConsulta, textoDeDevuelto, textoDeRespuesta, type Tipo
 import { ladoDe, limpiarMensaje, MOTIVO_MINIMO, type Lado } from './consultas';
 import { argumentosDeEdicion, avisoParaQuienArma, type EdicionPedido, type ResultadoEdicion } from '../pedidos/editar-pedido';
 import { pasarAliasPendiente } from '../pedidos/alias-pendiente';
+import { ordenQuienLoArma, sistemaDe } from './quien-lo-arma';
+import type { FilaConexion } from '../conexiones/conexiones';
 
 // OP SALÓN (Leandro, 5/11/2026). Tres trabajos del que está en el salón:
 //  1. el stock y DÓNDE está cada cosa (stock.ubicacion, por sucursal);
@@ -499,8 +501,22 @@ export class SalonService {
       const suc = (ped as any)?.sucursal_id;
       if (suc) gente = gente.filter((u) => sirveEnSucursal(u, suc));
     }
-    // salón y fiambrería primero: son los que arman
-    return gente.sort((a, b) => Number(a.area === 'deposito') - Number(b.area === 'deposito'));
+    // quién tiene el sistema abierto (5/12/2026: la picada asignada a Romina, que
+    // no lo abría desde el 3/12, no le apareció a nadie). Si la medición falla,
+    // la lista sale igual, sin el dato: asignar no se frena por esto.
+    const filas = new Map<string, FilaConexion[]>();
+    let medido = true;
+    if (gente.length) {
+      const { data: conexiones, error: e } = await this.db.from('conexiones_equipo')
+        .select('usuario_id, aparato, ultima_senal, ultimo_uso, pantalla').in('usuario_id', gente.map((u) => String(u.id)));
+      if (e) { medido = false; this.log.warn(`«quién lo arma» sale sin el sistema abierto: ${e.message}`); }
+      for (const f of (conexiones ?? []) as (FilaConexion & { usuario_id: string })[]) {
+        filas.set(f.usuario_id, [...(filas.get(f.usuario_id) ?? []), f]);
+      }
+    }
+    const ahora = Date.now();
+    // salón y fiambrería primero (son los que arman); en cada grupo, quien lo tiene abierto
+    return ordenQuienLoArma(gente.map((u) => ({ ...u, sistema: medido ? sistemaDe(filas.get(String(u.id)) ?? [], ahora) : null })));
   }
 
   /** La caja (o quien tenga el pedido) le asigna el armado a alguien. */
