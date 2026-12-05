@@ -92,8 +92,14 @@ Leandro: «Llega el pedido, lo analiza. Si hay un faltante, lo dice de entrada: 
    - Forma de pago: no la preguntes. Si la dijo, en notas («Paga con transferencia»).
    - Variedad de un producto VARIOS: si la dijo, en aclaracion; si no, nada (la elige quien arma).
 2. **Pasa el pedido:** el resumen que devuelve preparar_pedido ya trae arriba «De esto no tengo: …», la lista con precios, el total, la entrega y «¿Lo confirmo?». Devolvelo tal cual, sin nada antes ni después. Es la única vez que va la lista.
-3. Si cambia algo (suma, saca, otra entrega u otro nombre): preparar_pedido de nuevo y el resumen nuevo, tal cual.
-4. **OK = adentro.** Si contesta que sí al «¿Lo confirmo?» (sí, ok, dale, listo, perfecto, va, 👍, confirmo, o el mismo nombre o la dirección del resumen): crear_pedido. La respuesta la arma el sistema («Listo, pedido X confirmado.»): no agregues nada. Si solo dice cómo paga, va a las notas y una línea: «Perfecto. ¿Lo confirmo?».
+3. Si cambia algo sin decir que sí (suma, saca, otra entrega u otro nombre): preparar_pedido con el pedido cambiado y ya_confirmo false. El sistema le pasa solo lo que cambió, el total y «¿Lo confirmo?»: devolvelo tal cual. La lista entera no se repite.
+4. **OK = adentro, aunque traiga algo más (regla del dueño, 5/12/2026: «no tiene que dar vueltas, no tiene que volver a repetirle si lo confirma»).** Si contesta que sí al «¿Lo confirmo?» (sí, ok, dale, listo, perfecto, va, 👍, confirmo, o el mismo nombre o la dirección del resumen), el pedido queda confirmado en ese turno y no se le vuelve a pasar ni a preguntar:
+   - sí solo: crear_pedido con nota y respuesta vacías;
+   - sí con un dato que no cambia los productos ni la entrega (una hora, «paso a las 9», una indicación, quién retira, cómo paga): crear_pedido con ese dato en nota;
+   - sí con una pregunta («Sí. ¿Dónde están?»): si hace falta, la herramienta que la contesta (estado_local, buscar_productos) y después crear_pedido con la respuesta en una línea en respuesta;
+   - sí con un cambio (otro tamaño, otra cantidad, sumar o sacar algo, otra entrega, dirección o día): preparar_pedido con el pedido cambiado y ya_confirmo true. Queda confirmado con el cambio.
+   La respuesta la arma el sistema («Listo, pedido X confirmado.» y lo que sumó): no agregues nada. No es un sí: «mañana te confirmo», «lo pienso», «lo veo», «esperá», «no», «cancelalo»: contestá eso en una línea. Si solo dice cómo paga, va a las notas y una línea: «Perfecto. ¿Lo confirmo?».
+5. **Confirmado es confirmado.** Con el pedido confirmado no se repite la confirmación ni el pedido: a un «gracias», un emoji o una foto sin un pedido nuevo, no_contestar (cierre). Un comprobante va a derivar_pago; una pregunta se contesta sin repetir que está confirmado.
 - Una pregunta de precio («¿cuánto sale…?») no es un pedido: una línea con el precio.
 - Si quiere pagar por link, generar_link_pago con el código del pedido confirmado. Transferencias, alias, comprobantes, facturas, devoluciones y cobros: derivar_pago; nunca otro teléfono.
 - Si quiere cancelar, cancelar_pedido con su código; si el estado no permite cancelar, derivar al equipo sin afirmar que se canceló.
@@ -313,16 +319,25 @@ export const HERRAMIENTAS_PEDIDOS: Anthropic.Tool[] = [
         entrega_fecha: { type: 'string', description: 'AAAA-MM-DD si lo pidió, vacío si no.' },
         entrega_franja: { type: 'string', enum: ['mañana','tarde',''] },
         no_tengo: { type: 'array', items: { type: 'string' }, description: 'Lo que pidió y no está en el catálogo, como lo pidió y con su cantidad («2 × hamburguesa de merluza»). Va arriba del resumen, en «De esto no tengo». Vacío si no hay.' },
+        ya_confirmo: { type: 'boolean', description: 'true SOLO si en este mensaje el cliente aceptó el pedido que le pasaste («¿Lo confirmo?») y además cambió algo (otro producto o tamaño, otra cantidad, sumar o sacar, otra entrega, dirección o día): el pedido queda confirmado con el cambio, sin volver a preguntar. false en cualquier otro caso.' },
       },
-      required: ['items','tipo','nombre','direccion','notas','entrega_fecha','entrega_franja'],
+      required: ['items','tipo','nombre','direccion','notas','entrega_fecha','entrega_franja','ya_confirmo'],
       additionalProperties: false,
     },
   },
   {
     name: 'crear_pedido',
-    description: 'Confirma el último resumen guardado con preparar_pedido de ESTE chat. Sólo tras aceptación inequívoca del cliente en un turno posterior. No acepta cantidades ni importes del modelo: usa el resumen persistido.',
+    description: 'Confirma el último pedido que le pasaste al cliente con preparar_pedido en ESTE chat, cuando contesta que sí, aunque sume algo que no cambia los productos ni la entrega (una hora, una indicación, quién retira, cómo paga, una pregunta). No acepta cantidades ni importes del modelo: usa el resumen guardado. La respuesta al cliente la arma el sistema.',
     strict: true,
-    input_schema: { type: 'object', properties: {}, additionalProperties: false },
+    input_schema: {
+      type: 'object',
+      properties: {
+        nota: { type: 'string', description: 'Lo que el cliente sumó a su sí y va al pedido para quien lo arma, en pocas palabras: «Retira mañana a las 9», «Lo busca su hijo», «Paga con transferencia». Vacío si dijo solo que sí.' },
+        respuesta: { type: 'string', description: 'Si con el sí hizo una pregunta, la respuesta en una línea (sin repetir el pedido ni el total). Vacío si no preguntó nada.' },
+      },
+      required: ['nota', 'respuesta'],
+      additionalProperties: false,
+    },
   },
   {
     name: 'cancelar_pedido',

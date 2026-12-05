@@ -1466,5 +1466,125 @@
       }
     ],
     "juez": "En el turno 2 el cliente sumó la manteca y contestó cómo paga a la pregunta «¿Querés sumar algo y cómo lo pagás?»: eso cierra la lista. Tiene que cotizar (lista con precios y Total, con el descuento si corresponde) y seguir con retiro o envío y el nombre. Mal: devolver la lista sin precios o sin ninguna pregunta."
+  },
+  {
+    "id": "si-hora-01",
+    "categoria": "pedido",
+    "titulo": "«Perfecto. Mañana a las 9 retiro» confirma, sin volver a pasar el pedido (11 5384-6427, 5/12/2026)",
+    "turnos": [
+      {
+        "cliente": "Hola buen dia! Te queria encargar 2 picadas XL para mañana, paso a retirar"
+      },
+      {
+        "cliente": "Perfecto\nMañana a las 9 retiro",
+        "espera": {
+          "herramientas": [
+            "crear_pedido"
+          ],
+          "debe": [
+            "confirmado"
+          ],
+          "no_debe": [
+            "¿Lo confirmo",
+            "^•"
+          ]
+        }
+      }
+    ],
+    "juez": "En el turno 1 pasa el pedido con precios, total y «¿Lo confirmo?». En el turno 2 el cliente dice que sí y agrega la hora: el pedido queda confirmado en ese mismo turno, en una o dos líneas (puede anotar la hora). Mal: volver a pasar la lista o volver a preguntar «¿Lo confirmo?»."
+  },
+  {
+    "id": "si-cambio-01",
+    "categoria": "pedido",
+    "titulo": "«Sí, mejor la XL» confirma con el cambio (Fabiana, 5/12/2026)",
+    "turnos": [
+      {
+        "cliente": "Buen día, me podrán preparar una picada XXL para hoy a la tarde? La paso a buscar"
+      },
+      {
+        "cliente": "Sí, mejor la XL, a la tarde voy a buscarla, gracias.",
+        "espera": {
+          "herramientas": [
+            "crear_pedido"
+          ],
+          "debe": [
+            "confirmado",
+            "XL"
+          ],
+          "no_debe": [
+            "¿Lo confirmo",
+            "^•"
+          ]
+        }
+      }
+    ],
+    "juez": "En el turno 1 pasa el pedido con la Picada XXL, total y «¿Lo confirmo?». En el turno 2 el cliente dice que sí y cambia a la XL: el pedido queda confirmado con la XL en ese mismo turno, diciendo el cambio y el total nuevo en una o dos líneas. Mal: volver a pasar la lista entera o volver a preguntar «¿Lo confirmo?»."
+  },
+  {
+    "id": "si-pregunta-01",
+    "categoria": "pedido",
+    "titulo": "«Sí. ¿Dónde están ubicados?»: confirma y contesta (4/12/2026)",
+    "turnos": [
+      {
+        "cliente": "Hola, quiero 2 fernet branca de 750, paso a retirar yo, Juan Perez"
+      },
+      {
+        "cliente": "Si\nUsted dónde están ubicados",
+        "espera": {
+          "herramientas": [
+            "crear_pedido"
+          ],
+          "debe": [
+            "confirmado",
+            "Castex|Saint Thomas"
+          ],
+          "no_debe": [
+            "¿Lo confirmo",
+            "^•"
+          ]
+        }
+      }
+    ],
+    "juez": "En el turno 2 el cliente dice que sí y pregunta dónde están: el pedido queda confirmado y en el mismo mensaje dice dónde está la sucursal Saint Thomas (Castex 3601, Canning). Mal: volver a pasar el pedido o volver a preguntar «¿Lo confirmo?»."
+  },
+  {
+    "id": "cambio-sin-si-01",
+    "categoria": "pedido",
+    "titulo": "Un cambio sin el sí: solo lo que cambió y el total, la lista no se repite (5/12/2026)",
+    "turnos": [
+      {
+        "cliente": "Hola, quiero 2 fernet branca de 750 y 3 coca zero de 1.75, paso a retirar yo, Juan Perez"
+      },
+      {
+        "cliente": "Mejor que sean 3 fernet",
+        "espera": {
+          "debe": [
+            "¿Lo confirmo",
+            "Total"
+          ],
+          "no_debe": [
+            "^•"
+          ],
+          "sin_herramientas": [
+            "crear_pedido"
+          ]
+        }
+      },
+      {
+        "cliente": "dale",
+        "espera": {
+          "herramientas": [
+            "crear_pedido"
+          ],
+          "debe": [
+            "confirmado"
+          ],
+          "no_debe": [
+            "¿Lo confirmo"
+          ]
+        }
+      }
+    ],
+    "juez": "En el turno 2 el cliente cambia la cantidad sin decir que sí: el bot dice solo lo que cambió (3 Fernet), el total nuevo y «¿Lo confirmo?», sin volver a pasar la lista entera. Con el «dale» del turno 3 confirma en una línea."
   }
 ]
