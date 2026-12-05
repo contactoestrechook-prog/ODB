@@ -11,7 +11,7 @@ import { SYSTEM_PEDIDOS } from './agente-bot';
 import { RE_PEDIDO_CONFIRMADO } from './bot.service';
 import { BotService } from './bot.service';
 import { aceptaElResumen, cambiaLaModalidad, siConAgregado } from './cierre-con-dato';
-import { presentacionProducto } from './comercio';
+import { packDelProveedor, presentacionProducto } from './comercio';
 import { cambiosDeProductos, confirmadoConAgregado, empiezaConSi, entregaPorDefecto, faltantesNuevos, lineaNoTengo, noEsUnSi, renglonNoTengo, repiteLaConfirmacion, respuestaPedidoConfirmado, sinElCuando } from './proceso-pedido';
 
 process.env.ANTHROPIC_API_KEY ??= 'test';
@@ -437,5 +437,110 @@ describe('CANDADO · packs de cerveza y lo que no hay, una vez (Nacho, 5/12/2026
     expect(confirmaciones(db)).toHaveLength(0);
     expect(c.fija.texto).toMatch(/^De esto no tengo: 1 × Hielo 5 kg\.\n[\s\S]*¿Lo confirmo\?$/);
     expect(c.fija.texto).not.toMatch(/Chandon/);
+  });
+});
+
+// ============================================================
+// CANDADO · UN PACK ES COMO VIENE DEL PROVEEDOR (Leandro, 5/12/2026: «Como viene en el proveedor
+// todo»). Las descripciones son las de proveedor_articulos (cómo factura cada proveedor).
+// ============================================================
+describe('CANDADO · un pack es como viene del proveedor (5/12/2026)', () => {
+  beforeEach(() => { process.env.ANTHROPIC_API_KEY = 'test'; });
+
+  it('lee el pack (y la caja) de cómo lo factura el proveedor', () => {
+    expect(packDelProveedor('CC PET 1.75X8', 8)).toEqual({ pack: 8 });
+    expect(packDelProveedor('CC LIGHT PET 1.75L X 8', 8)).toEqual({ pack: 8 });
+    expect(packDelProveedor('Schweppes Tonica 1.5x8', 8)).toEqual({ pack: 8 });
+    expect(packDelProveedor('VILLAVICENCIO PET SG 500 X12', 12)).toEqual({ pack: 12 });
+    expect(packDelProveedor('VILLAVICENCIO PET CG 1500 X6', 6)).toEqual({ pack: 6 });
+    expect(packDelProveedor('PEPSI BLACK PET X6 1.500CC 202', 6)).toEqual({ pack: 6 });
+    // cajas de packs: el pack es el segundo número
+    expect(packDelProveedor('STELLA ARTOIS 0.0 SY OW 4X6 33', 24)).toEqual({ pack: 6, caja: 24 });
+    expect(packDelProveedor('CORONA 0.0 OW 6X4 330CC CLUSTE', 24)).toEqual({ pack: 4, caja: 24 });
+    expect(packDelProveedor('STELLA ARTOIS CAN 4X4 710CC', 16)).toEqual({ pack: 4, caja: 16 });
+    expect(packDelProveedor('Speed x6', 12)).toEqual({ pack: 6, caja: 12 });
+    // una medida no es un pack: «6x75cl» es la caja de 6 botellas de 75 cl
+    expect(packDelProveedor('TERRAZAS Malbec Rose 6x75cl', 6)).toEqual({ pack: 6 });
+    expect(packDelProveedor('DV GARNACH LUNLUN 25 4X75 TERR', 4)).toEqual({ pack: 4 });
+    expect(packDelProveedor('SKYY VODKA 12X700', 12)).toEqual({ pack: 12 });
+    expect(packDelProveedor('SAINT FELICIEN MB 24 4X1,5 LTS', 4)).toEqual({ pack: 4 });
+    expect(packDelProveedor('SUEROX MANZANA 6X630 ML x1 un', 6)).toEqual({ pack: 6 });
+    // el pack pegado a la medida
+    expect(packDelProveedor('SP ZERO 1.75LX8', 8)).toEqual({ pack: 8 });
+    expect(packDelProveedor('CC ZERO 600MLX6', 6)).toEqual({ pack: 6 });
+    // sin decir cómo viene: el bulto si es hasta 12; más es lo que se compró (un vino «18»), no la caja
+    expect(packDelProveedor('KAIKEN ULTRA MALBEC 2023', 6)).toEqual({ pack: 6 });
+    expect(packDelProveedor('CDC RESERVA CABERNET FRANC', 18)).toBeNull();
+    expect(packDelProveedor('LP RVA DON JUAN x 1500 MAGNUM 1500CC', null)).toBeNull();
+    // más de 12 sin packs adentro es la caja: el pack de esas cervezas sale de la regla (6)
+    expect(packDelProveedor("BIRRA MORETTI L'AUTENTICA 24 * 330 CC", 24)).toEqual({ caja: 24 });
+    expect(packDelProveedor('MILLER LN 330 X24', 24)).toEqual({ caja: 24 });
+    expect(packDelProveedor('Modelo Especial - Bulto x24', 24)).toEqual({ caja: 24 });
+    expect(packDelProveedor('Speed', 24)).toBeNull();
+    expect(packDelProveedor('LP EST ICE WINE X 3 - CAJA X 2 EST X 3 BO', 6)).toEqual({ pack: 3, caja: 6 });
+    // sin pack: nada (valen las reglas del prompt)
+    expect(packDelProveedor('QUESO DANBO X KG', 1)).toBeNull();
+    expect(packDelProveedor('', null)).toBeNull();
+  });
+
+  it('el prompt lo manda: packProveedor primero, las reglas fijas si no hay dato', () => {
+    expect(SYSTEM_PEDIDOS).toContain('Un pack es como viene del proveedor');
+    expect(SYSTEM_PEDIDOS).toMatch(/packProveedor = unidades de un pack; cajaProveedor = la caja entera/);
+    expect(SYSTEM_PEDIDOS).toMatch(/sin cajaProveedor, una caja es un packProveedor/);
+    expect(SYSTEM_PEDIDOS).toMatch(/Si la ficha no trae packProveedor, el pack sale de las reglas de abajo/);
+    expect(SYSTEM_PEDIDOS.indexOf('Un pack es como viene del proveedor')).toBeLessThan(SYSTEM_PEDIDOS.indexOf('Pack de gaseosas'));
+  });
+
+  it('la ficha del producto que ve el bot trae el pack del proveedor (el renglón más usado)', async () => {
+    const tablas: Record<string, any> = {
+      categorias: { data: [] },
+      sucursales: { data: { nombre: 'Suc Sant Thomas' } },
+      productos: { data: [
+        { id: 'p-villa', sku: 'L133', nombre: 'Villavicencio Sin Gas 500cm3', unidades_pack: 1, vendido_por_peso: false, unidades_vendidas: 4158, categoria: { nombre: 'Aguas' } },
+        { id: 'p-stella', sku: 'L999', nombre: 'Stella Artois 473cc', unidades_pack: 1, vendido_por_peso: false, unidades_vendidas: 900, categoria: { nombre: 'Cervezas' } },
+        { id: 'p-corona', sku: 'L112', nombre: 'Corona x 355c', unidades_pack: 1, vendido_por_peso: false, unidades_vendidas: 20830, categoria: { nombre: 'Cervezas' } },
+        { id: 'p-oreo', sku: 'L555', nombre: 'Oreo Tripack', unidades_pack: 1, vendido_por_peso: false, unidades_vendidas: 50, categoria: { nombre: 'Galletitas Dulces' } },
+      ] },
+      proveedor_articulos: { data: [
+        { producto_id: 'p-villa', descripcion: 'VILLAVICENCIO PET SG 500 X12', unidades_por_bulto: 12, veces: 3, ultima_fecha: '2026-11-20' },
+        { producto_id: 'p-villa', descripcion: 'VILLAVICENCIO 500 X6', unidades_por_bulto: 6, veces: 1, ultima_fecha: '2026-12-01' },
+        { producto_id: 'p-stella', descripcion: 'STELLA ARTOIS 0.0 SY OW 4X6 33', unidades_por_bulto: 24, veces: 2, ultima_fecha: '2026-11-28' },
+        { producto_id: 'p-oreo', descripcion: 'OREO TRIPACK CLASICA X 354G x1 un', unidades_por_bulto: 12, veces: 4, ultima_fecha: '2026-11-28' },
+      ] },
+    };
+    const db: any = {
+      rpc: jest.fn(async () => ({ data: null, error: null })),
+      from(tabla: string) {
+        const res = () => tablas[tabla] ?? { data: null, error: null };
+        const b: any = new Proxy({}, {
+          get(_t, k) {
+            if (k === 'then') return (ok: any, err: any) => Promise.resolve(res()).then(ok, err);
+            if (k === 'maybeSingle' || k === 'single') return async () => res();
+            return () => b;
+          },
+        });
+        return b;
+      },
+    };
+    const s: any = new BotService(db, {} as any, {} as any, {} as any, {} as any);
+    s.identificarCliente = jest.fn(async () => ({ existe: false }));
+    s.preciosDelCliente = jest.fn(async () => [{ producto_id: 'p-villa', precio_final: 1500 }, { producto_id: 'p-stella', precio_final: 2900 }, { producto_id: 'p-corona', precio_final: 3900 }, { producto_id: 'p-oreo', precio_final: 4000 }]);
+    const sucursal = [{ sucursal: 'Suc Sant Thomas', cantidad: 50 }];
+    s.catalogo = { consultarStock: jest.fn(async () => ({ items: [
+      { sku: 'L133', nombre: 'Villavicencio Sin Gas 500cm3', total: 50, sucursales: sucursal },
+      { sku: 'L999', nombre: 'Stella Artois 473cc', total: 50, sucursales: sucursal },
+      { sku: 'L112', nombre: 'Corona x 355c', total: 50, sucursales: sucursal },
+      { sku: 'L555', nombre: 'Oreo Tripack', total: 50, sucursales: sucursal },
+    ] })) };
+    const r: any = await s.buscarProductos('agua villavicencio', () => undefined, '111');
+    const de = (sku: string) => r.items.find((i: any) => i.sku === sku);
+    expect(de('L133')).toMatchObject({ packProveedor: 12 });
+    expect(de('L133').cajaProveedor).toBeUndefined();
+    expect(de('L999')).toMatchObject({ packProveedor: 6, cajaProveedor: 24 });
+    // sin dato del proveedor: nada (la Corona va por la regla de la cerveza, 6)
+    expect(de('L112').packProveedor).toBeUndefined();
+    // en almacén no: el bulto de 12 tripacks no es «un pack de Oreo»
+    expect(de('L555').packProveedor).toBeUndefined();
+    expect(de('L555').cajaProveedor).toBeUndefined();
   });
 });

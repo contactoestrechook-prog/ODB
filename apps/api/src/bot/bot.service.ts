@@ -6,7 +6,7 @@ import { elegirPorDefecto } from './completo';
 import { conDescuentoEfectivo, porcentajeEfectivo, RUBROS_DESCUENTO_EFECTIVO, tieneDescuentoEfectivo } from './descuento-efectivo';
 import { esProbador, esSilenciado, loQueQuedoSinContestar, MOTIVO_PANEL, MOTIVO_TELEFONO, minutosPausaTelefono, motivoAlVolver, vencePausaSinEscribir, vencePausaTelefono } from './pausa';
 import { enHorarioDeMensajes } from '../reemplazos/reemplazos';
-import { agruparItems, cantidadesIndividuales, confirmacionInequivoca, idWhatsappCorto, importesDeHerramienta, importesDelTexto, pesos, presentacionProducto } from './comercio';
+import { agruparItems, cantidadesIndividuales, confirmacionInequivoca, idWhatsappCorto, importesDeHerramienta, importesDelTexto, ES_BEBIDA, packDelProveedor, pesos, presentacionProducto } from './comercio';
 import { aclaracionesPorSku, notasConAclaraciones, sinAclaraciones } from '../comun/aclaraciones';
 import { BadRequestException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { volumenMl, etiquetaVolumen, pideTamano, resumenDeTamanos, cantidadesPedidas, PALABRA_GENERICA } from './formatos';
@@ -3111,6 +3111,35 @@ export class BotService {
       .map((s: any) => `${String(s.sucursal ?? s.nombre ?? '').replace(/^Suc /, '').replace(/^Sant Thomas/, 'Saint Thomas')}: ${Number(s.cantidad ?? 0)}`)
       .join(' · ');
   }
+  /**
+   * UN PACK ES COMO VIENE DEL PROVEEDOR (Leandro, 5/12/2026: «Como viene en el proveedor todo»).
+   * De cada producto, cuántas unidades trae el pack del proveedor (y la caja, si viene en cajas de
+   * packs), de cómo lo factura (proveedor_articulos, el renglón más usado; comercio.ts,
+   * packDelProveedor). Va en la ficha que ve el bot: «2 packs» = 2 × packProveedor unidades.
+   * Solo bebidas: en almacén el bulto no es lo que el cliente llama pack (el tripack de Oreo viene en
+   * bultos de 12). Si el producto no tiene el dato, valen las reglas del prompt (Coca 8, Pepsi 6,
+   * cerveza 6, agua).
+   */
+  private async packsDelProveedor(productos: { id: string; categoria?: string | null }[]): Promise<Map<string, { packProveedor?: number; cajaProveedor?: number }>> {
+    const out = new Map<string, { packProveedor?: number; cajaProveedor?: number }>();
+    const unicos = [...new Set(productos.filter((p) => p.id && ES_BEBIDA.test(String(p.categoria ?? ''))).map((p) => p.id))];
+    if (!unicos.length) return out;
+    try {
+      const { data } = await this.db.from('proveedor_articulos')
+        .select('producto_id, descripcion, unidades_por_bulto, veces, ultima_fecha').in('producto_id', unicos);
+      const filas = (Array.isArray(data) ? data : []).slice()
+        .sort((a: any, b: any) => (Number(b.veces ?? 0) - Number(a.veces ?? 0)) || String(b.ultima_fecha ?? '').localeCompare(String(a.ultima_fecha ?? '')));
+      for (const f of filas as any[]) {
+        const id = String(f?.producto_id ?? '');
+        if (!id || out.has(id) || !unicos.includes(id)) continue;
+        const p = packDelProveedor(f.descripcion, f.unidades_por_bulto);
+        if (p) out.set(id, { ...(p.pack ? { packProveedor: p.pack } : {}), ...(p.caja ? { cajaProveedor: p.caja } : {}) });
+      }
+    } catch (e: any) {
+      this.log.warn(`no pude leer los packs del proveedor: ${e?.message ?? e}`);
+    }
+    return out;
+  }
   private sinNulos<T extends Record<string, any>>(o: T): Partial<T> {
     const r: any = {};
     for (const [k, v] of Object.entries(o)) if (v !== null && v !== undefined && v !== false && v !== '') r[k] = v;
@@ -3195,6 +3224,8 @@ export class BotService {
     const sinStock = stock.filter((p: any) => !(Number(p.total) > 0) && !aPedido(p));
     // las variedades que se conocen de cada producto VARIOS (20/11/2026: las dice quien arma)
     const conocidas: Map<string, string[]> = (await this.reemplazos?.variedadesDe((prods ?? []).map((p: any) => String(p.id))).catch(() => null)) ?? new Map<string, string[]>();
+    // cómo viene del proveedor: el pack y la caja (5/12/2026)
+    const packs = await this.packsDelProveedor((prods ?? []).map((p: any) => ({ id: String(p.id), categoria: p.categoria?.nombre ?? null })));
     const items = conStock.map((p: any) => {
       const prod = idPorSku.get(p.sku);
       const pr = prod ? precioPorId.get(prod.id) : null;
@@ -3208,6 +3239,7 @@ export class BotService {
         promo: pr?.descuento_nombre ? `${pr.descuento_nombre} (antes $${Math.round(pr.precio_lista)})` : null,
         alcohol: !!prod?.es_alcohol,
         ...presentacionProducto({ ...prod, nombre: p.nombre }),
+        ...(prod ? packs.get(String(prod.id)) ?? {} : {}),
         medida: etiquetaVolumen(volumenMl(p.nombre)),
         ...(aPedido(p) ? { seArmaAPedido: true } : {}),
         // para cuántas personas es (las picadas, 30/11/2026)
@@ -3256,6 +3288,7 @@ export class BotService {
           if (conAlgo.length) {
             const pr = await this.preciosDelCliente(conAlgo.map((p) => p.id), telefono);
             const precioDe = new Map<string, any>((pr ?? []).map((r: any) => [r.producto_id, r]));
+            const packsAlt = await this.packsDelProveedor(conAlgo.map((p) => ({ id: String(p.id), categoria: categoriaAlt })));
             // ranking: (1) misma marca/otro tamaño (primera palabra del nombre
             // buscado), (2) misma categoría por precio (ronda 8: a "Coca de 1.5"
             // le ofreció Pepsi habiendo Coca 1.75)
@@ -3267,6 +3300,7 @@ export class BotService {
                 nombre: p.nombre,
                 precio: precioDe.get(p.id)?.precio_final != null ? Number(precioDe.get(p.id).precio_final) : null,
                 ...presentacionProducto(p),
+                ...(packsAlt.get(String(p.id)) ?? {}),
                 alcohol: !!p.es_alcohol,
                 medida: etiquetaVolumen(volumenMl(p.nombre)),
                 ...(personasValidas(p.pican_personas) ? { picanPersonas: Number(p.pican_personas) } : {}),
