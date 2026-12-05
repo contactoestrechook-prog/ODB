@@ -12,6 +12,7 @@ import { Aviso, Boton, Cargando, Confirmar, Tarjeta, Vacio, unir } from '../kit'
 import { FichaDelPedido, type Ficha } from '../FichaDelPedido';
 import { cantidadLegible, haceCuanto } from '../../lib/pedidos';
 import { nombrePropio } from './comun';
+import { Entregadas } from './Entregadas';
 
 export type ParaEntregar = {
   id: string;
@@ -82,7 +83,7 @@ export function ParaEntregarFiambreria({ lista, error, recargar }: { lista: Para
       )}
       {(fallo || error) && <Aviso tono="error">{fallo ?? error}</Aviso>}
       {lista && lista.length === 0 ? (
-        <Vacio titulo="No hay nada para entregar" texto="Cuando termines de armar una picada para retirar, aparece acá hasta que se la des al cliente." />
+        <Vacio titulo="No hay nada para entregar" texto="Cuando termines de armar una picada para retirar, aparece acá hasta que se la des al cliente. Las que ya diste están abajo, en Entregadas." />
       ) : (
         <ul className="grid gap-3 lg:grid-cols-2">
           {(lista ?? []).map((p) => (
@@ -108,6 +109,8 @@ export function ParaEntregarFiambreria({ lista, error, recargar }: { lista: Para
           ))}
         </ul>
       )}
+      {/* las que ya se llevaron: hoy, ayer u otro día (5/12/2026) */}
+      <Entregadas recargarCuando={hecho} />
       <Confirmar
         abierto={!!elegido}
         titulo={elegido ? `¿Le diste ${elegido.codigo} a ${nombrePropio(elegido.ficha.quien) || elegido.ficha.quien}?` : ''}

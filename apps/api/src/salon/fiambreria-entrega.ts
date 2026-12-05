@@ -49,14 +49,21 @@ export const yaPagado = (p: PedidoParaEntregar) => !!p.pagado_en || esPedidosYa(
  * fiambrería (tocó «Lo preparo» o se lo asignaron a alguien de fiambrería), que el cliente todavía
  * no se llevó: listo, o ya cobrado por la caja hace menos de 12 horas.
  */
+/** Un retiro con algo de fiambrería que armó fiambrería («Lo preparo» o asignado a alguien de fiambrería). */
+export function esDeFiambreriaParaRetirar(
+  p: PedidoParaEntregar,
+  o: { esDeFiambreria: (categoria?: string | null) => boolean; deFiambreria: Set<string> },
+): boolean {
+  if (p.canal === 'domicilio') return false;
+  const suyo = !!p.fiambreria_por || (!!p.asignado_a && o.deFiambreria.has(String(p.asignado_a)));
+  return suyo && (p.items ?? []).some((i) => o.esDeFiambreria(i?.producto?.categoria?.nombre));
+}
+
 export function leTocaAFiambreria(
   p: PedidoParaEntregar,
   o: { esDeFiambreria: (categoria?: string | null) => boolean; deFiambreria: Set<string>; ahora: number },
 ): boolean {
-  if (p.canal === 'domicilio' || p.retirado_en) return false;
-  const suyo = !!p.fiambreria_por || (!!p.asignado_a && o.deFiambreria.has(String(p.asignado_a)));
-  if (!suyo) return false;
-  if (!(p.items ?? []).some((i) => o.esDeFiambreria(i?.producto?.categoria?.nombre))) return false;
+  if (p.retirado_en || !esDeFiambreriaParaRetirar(p, o)) return false;
   if (p.estado === 'listo') return true;
   return p.estado === 'entregado' && !!p.entregado_en && o.ahora - Date.parse(p.entregado_en) <= COBRADO_PARA_ENTREGAR_MS;
 }
@@ -109,4 +116,86 @@ export function paraEntregar(p: PedidoParaEntregar, o: { esDeFiambreria: (catego
     otros: items.filter((i) => !o.esDeFiambreria(i?.producto?.categoria?.nombre)).map(renglon),
     listoEn: (p.listo_en as string | null | undefined) ?? null,
   };
+}
+
+/* ------------------------------------------------------------ las entregadas */
+
+// «Y que figuren las entregadas también del día. Solo las del día… O que puedan filtrar por día y
+// que busquen las que entregaron los días pasados también… Con los datos del cliente, todo»
+// (Leandro, 5/12/2026). Lo que fiambrería armó y el cliente se llevó ese día (retirado_en). Las de
+// antes del 5/12 se dieron por retiradas cuando la caja las entregó (sin quién las dio).
+
+const ZONA = 'America/Argentina/Buenos_Aires';
+/** «2026-12-05», el día de Buenos Aires. */
+export const diaBA = (cuando: number | Date): string => new Intl.DateTimeFormat('en-CA', { timeZone: ZONA }).format(new Date(cuando));
+
+/** Desde y hasta (sin incluir) de un día de Buenos Aires; null si el día no es una fecha. */
+export function limitesDelDia(dia: string): { desde: string; hasta: string } | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) return null;
+  const desde = Date.parse(`${dia}T00:00:00-03:00`);
+  if (Number.isNaN(desde) || diaBA(desde) !== dia) return null;
+  return { desde: new Date(desde).toISOString(), hasta: new Date(desde + 86_400_000).toISOString() };
+}
+
+const NOMBRE_MEDIO: Record<string, string> = {
+  efectivo: 'efectivo', tarjeta: 'tarjeta', transferencia: 'transferencia', mercadopago: 'Mercado Pago',
+  pedidosya: 'PedidosYa', cta_cte: 'cuenta corriente', dolares: 'dólares',
+};
+const pesos = (n: number) => `$${Math.round(n).toLocaleString('es-AR')}`;
+
+/** Cómo quedó el cobro de un pedido ya retirado: cobrado (con qué), falta cobrar o cancelado. */
+export function cobroDeLaEntregada(p: PedidoParaEntregar, pagos: { medio: string; monto: number | string }[]): { cobrado: boolean; texto: string } {
+  if (p.estado === 'cancelado') return { cobrado: false, texto: 'Cancelado' };
+  if (p.estado !== 'entregado') return { cobrado: false, texto: 'Falta cobrar en la caja' };
+  if (esPedidosYa(p)) return { cobrado: true, texto: 'Lo cobró PedidosYa' };
+  if (p.pagado_en && !pagos.length) return { cobrado: true, texto: 'Pagado con Mercado Pago' };
+  if (!pagos.length) return { cobrado: true, texto: 'Cobrado en la caja' };
+  return { cobrado: true, texto: `Cobrado: ${pagos.map((x) => `${NOMBRE_MEDIO[x.medio] ?? x.medio} ${pesos(Number(x.monto) || 0)}`).join(' + ')}` };
+}
+
+export type Entregada = {
+  id: string;
+  codigo: string;
+  /** cuándo se lo llevó el cliente */
+  retiradoEn: string;
+  /** quién se lo dio (null en las de antes del 5/12: las entregaba la caja) */
+  entregoNombre: string | null;
+  /** el cliente: nombre y teléfono, aparte de quién retiró */
+  cliente: { nombre: string | null; telefono: string | null };
+  ficha: FichaParaQuienArma;
+  cobro: { cobrado: boolean; texto: string };
+  total: number;
+  suyos: { cantidad: number; nombre: string }[];
+  otros: { cantidad: number; nombre: string }[];
+};
+
+/** La fila de «Entregadas». */
+export function entregada(
+  p: PedidoParaEntregar,
+  o: { esDeFiambreria: (categoria?: string | null) => boolean; pagos: { medio: string; monto: number | string }[]; nombres: Map<string, string> },
+): Entregada {
+  const base = paraEntregar(p, { esDeFiambreria: o.esDeFiambreria, ahora: new Date(String(p.retirado_en)) });
+  const quien = (id: unknown) => (id ? o.nombres.get(String(id)) ?? null : null);
+  const tel = String(p.cliente?.telefono ?? p.contacto_telefono ?? '').replace(/\D/g, '');
+  return {
+    id: base.id,
+    codigo: base.codigo,
+    retiradoEn: String(p.retirado_en),
+    entregoNombre: quien(p.retirado_por) ?? quien(p.entregado_por),
+    cliente: {
+      nombre: String(p.cliente?.nombre ?? p.contacto_nombre ?? '').trim() || null,
+      telefono: tel && tel.length < 14 ? (base.ficha.telefono ?? telefonoCorto(tel)) : null,
+    },
+    ficha: base.ficha,
+    cobro: cobroDeLaEntregada(p, o.pagos),
+    total: Math.round(Number(p.total) || 0),
+    suyos: base.suyos,
+    otros: base.otros,
+  };
+}
+
+/** «5491132819239» → «11 3281-9239». */
+function telefonoCorto(d: string): string {
+  const m = d.match(/^(?:549)?(11|\d{3})(\d{3,4})(\d{4})$/);
+  return m ? `${m[1]} ${m[2]}-${m[3]}` : `+${d}`;
 }

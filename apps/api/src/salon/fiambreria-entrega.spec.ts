@@ -2,7 +2,7 @@
 // entregado, no el dueño del negocio… Nunca cobran ellas, pero sí la picada la tienen ellas y
 // entregan»). Con los pedidos de picada de ese día, tal como estaban en la base.
 import 'reflect-metadata';
-import { cobroAlEntregar, leTocaAFiambreria, paraEntregar } from './fiambreria-entrega';
+import { cobroAlEntregar, cobroDeLaEntregada, entregada, leTocaAFiambreria, limitesDelDia, paraEntregar } from './fiambreria-entrega';
 import { esDeFiambreria, SalonService } from './salon.service';
 import { SalonController } from './salon.controller';
 import { ROLES } from '../auth/decorators';
@@ -119,5 +119,75 @@ describe('«Entregado» de fiambrería', () => {
   it('quién puede: fiambrería (y dueño y gerente); la caja no por acá', () => {
     expect(Reflect.getMetadata(ROLES, SalonController.prototype.fiambreriaEntregue)).toEqual(['fiambreria', 'gerente', 'dueno']);
     expect(Reflect.getMetadata(ROLES, SalonController.prototype.fiambreriaParaEntregar)).toEqual(['fiambreria', 'gerente', 'dueno']);
+  });
+});
+
+// «Y que figuren las entregadas también del día… o que puedan filtrar por día y que busquen las que
+// entregaron los días pasados… con los datos del cliente, todo» (Leandro, 5/12/2026)
+describe('las entregadas', () => {
+  it('el día de Buenos Aires: de 0 a 24 h (-03:00); una fecha mal escrita no sirve', () => {
+    expect(limitesDelDia('2026-12-05')).toEqual({ desde: '2026-12-05T03:00:00.000Z', hasta: '2026-12-06T03:00:00.000Z' });
+    expect(limitesDelDia('2026-13-40')).toBeNull();
+    expect(limitesDelDia('5/12')).toBeNull();
+  });
+
+  it('cómo quedó el cobro: con qué se cobró, falta cobrar o PedidosYa', () => {
+    const cobrada = { ...FABIANA, estado: 'entregado' };
+    expect(cobroDeLaEntregada(cobrada, [{ medio: 'efectivo', monto: '79500.00' }])).toEqual({ cobrado: true, texto: 'Cobrado: efectivo $79.500' });
+    expect(cobroDeLaEntregada(cobrada, [{ medio: 'efectivo', monto: 50000 }, { medio: 'tarjeta', monto: 29500 }]).texto).toBe('Cobrado: efectivo $50.000 + tarjeta $29.500');
+    expect(cobroDeLaEntregada(FABIANA, [])).toEqual({ cobrado: false, texto: 'Falta cobrar en la caja' });
+    expect(cobroDeLaEntregada({ ...cobrada, origen: 'pedidosya', qr_retiro: 'PY-9' }, []).texto).toBe('Lo cobró PedidosYa');
+  });
+
+  it('la fila: el cliente con su teléfono, quién retiró, quién se lo dio y a qué hora', () => {
+    const e = entregada(
+      { ...FABIANA, estado: 'entregado', retirado_en: '2026-12-05T18:20:00Z', retirado_por: FIAMBRE_ODB, entregado_por: MATIAS },
+      { esDeFiambreria, pagos: [{ medio: 'tarjeta', monto: 79500 }], nombres: new Map([[FIAMBRE_ODB, 'Fiambre ODB'], [MATIAS, 'Matias Ezequiel Bartacovich']]) },
+    );
+    expect(e).toMatchObject({
+      codigo: 'PICKUP-53C0921BE319', retiradoEn: '2026-12-05T18:20:00Z', entregoNombre: 'Fiambre ODB',
+      cliente: { nombre: 'Fabiana Degustación Lista St Este 72', telefono: '11 3281-9239' },
+      cobro: { cobrado: true, texto: 'Cobrado: tarjeta $79.500' }, total: 79500, suyos: [{ cantidad: 1, nombre: 'Picada ODB XL' }],
+    });
+    expect(e.ficha.quien).toBe('Fabiana');
+  });
+
+  it('las de antes del 5/12 (las daba la caja): «se lo dio» quien la entregó en la caja', () => {
+    const e = entregada(
+      { ...FABIANA, estado: 'entregado', retirado_en: '2026-12-02T19:28:00Z', retirado_por: null, entregado_por: MATIAS },
+      { esDeFiambreria, pagos: [{ medio: 'efectivo', monto: 44500 }], nombres: new Map([[MATIAS, 'Matias Ezequiel Bartacovich']]) },
+    );
+    expect(e.entregoNombre).toBe('Matias Ezequiel Bartacovich');
+  });
+
+  it('el servicio: solo lo que armó fiambrería, con los pagos de cada venta; sin día, hoy', async () => {
+    const pedidos = [
+      { ...FABIANA, estado: 'entregado', retirado_en: '2026-12-05T18:20:00Z', retirado_por: FIAMBRE_ODB, entregado_por: MATIAS, venta_id: 'v1' },
+      { ...FABIANA, id: 'otro', qr_retiro: 'PICKUP-D85021EB6F7D', asignado_a: MATIAS, fiambreria_por: null, retirado_en: '2026-12-05T17:00:00Z', items: [{ producto_id: 'b', cantidad: 12, precio_unitario: 54000, producto: { nombre: 'Baron B Brut Nature', categoria: { nombre: 'Espumantes Brut Nature' } } }] },
+    ];
+    const filtros: any[] = [];
+    const db: any = {
+      from: (tabla: string) => {
+        const q: any = {
+          select: () => q, order: () => q, neq: () => q, or: () => q, overlaps: () => q,
+          gte: (c: string, v: string) => { filtros.push(['gte', c, v]); return q; },
+          lt: (c: string, v: string) => { filtros.push(['lt', c, v]); return q; },
+          in: () => q,
+          then: (ok: any) => ok({
+            data: tabla === 'pedidos' ? pedidos : tabla === 'usuarios' ? [{ id: FIAMBRE_ODB, nombre: 'Fiambre ODB' }] : tabla === 'pagos' ? [{ venta_id: 'v1', medio: 'efectivo', monto: 79500 }] : [],
+            error: null,
+          }),
+        };
+        return q;
+      },
+    };
+    const s = new SalonService(db, {} as any, {} as any, {} as any);
+    jest.spyOn(s as any, 'sucursalDe').mockResolvedValue(null);
+    const r = await s.fiambreriaEntregadas({ sub: FIAMBRE_ODB, rol: 'fiambreria', roles: ['fiambreria'] }, '2026-12-05');
+    expect(filtros).toEqual([['gte', 'retirado_en', '2026-12-05T03:00:00.000Z'], ['lt', 'retirado_en', '2026-12-06T03:00:00.000Z']]);
+    expect(r.dia).toBe('2026-12-05');
+    expect(r.entregadas.map((e) => [e.codigo, e.cobro.texto, e.entregoNombre])).toEqual([['PICKUP-53C0921BE319', 'Cobrado: efectivo $79.500', 'Fiambre ODB']]);
+    await expect(s.fiambreriaEntregadas({ sub: FIAMBRE_ODB, rol: 'fiambreria' }, 'mañana')).rejects.toThrow('fecha');
+    expect(Reflect.getMetadata(ROLES, SalonController.prototype.fiambreriaEntregadas)).toEqual(['fiambreria', 'gerente', 'dueno']);
   });
 });

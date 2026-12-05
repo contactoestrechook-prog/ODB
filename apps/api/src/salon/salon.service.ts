@@ -16,7 +16,7 @@ import { argumentosDeEdicion, avisoParaQuienArma, type EdicionPedido, type Resul
 import { pasarAliasPendiente } from '../pedidos/alias-pendiente';
 import { ordenQuienLoArma, sistemaDe } from './quien-lo-arma';
 import { fichaParaQuienArma } from '../pedidos/ficha-armado';
-import { cobroAlEntregar, COBRADO_PARA_ENTREGAR_MS, leTocaAFiambreria, paraEntregar, yaPagado } from './fiambreria-entrega';
+import { cobroAlEntregar, COBRADO_PARA_ENTREGAR_MS, diaBA, entregada, esDeFiambreriaParaRetirar, leTocaAFiambreria, limitesDelDia, paraEntregar, yaPagado } from './fiambreria-entrega';
 import type { FilaConexion } from '../conexiones/conexiones';
 
 // OP SALÓN (Leandro, 5/11/2026). Tres trabajos del que está en el salón:
@@ -457,6 +457,41 @@ export class SalonService {
     return ((data ?? []) as any[])
       .filter((p) => leTocaAFiambreria(p, { esDeFiambreria, deFiambreria, ahora }))
       .map((p) => paraEntregar(p, { esDeFiambreria }));
+  }
+
+  /**
+   * «Entregadas» de un día (Leandro, 5/12/2026: «que figuren las entregadas también del día… o que
+   * puedan filtrar por día y que busquen las que entregaron los días pasados… con los datos del
+   * cliente, todo»): lo que armó fiambrería y el cliente se llevó ese día, con quién se lo dio y
+   * cómo se cobró. Sin día, hoy.
+   */
+  async fiambreriaEntregadas(quien: Usuario, dia?: string) {
+    const elegido = String(dia ?? '').trim() || diaBA(Date.now());
+    const limites = limitesDelDia(elegido);
+    if (!limites) throw new BadRequestException('El día tiene que ser una fecha (AAAA-MM-DD)');
+    const propia = deSuSucursal(quien.rol) ? await this.sucursalDe(quien.sub) : null;
+    let q = this.db.from('pedidos').select(`${SalonService.COLUMNAS_PARA_ENTREGAR}, retirado_por, entregado_por, venta_id`)
+      .gte('retirado_en', limites.desde).lt('retirado_en', limites.hasta)
+      .neq('canal', 'domicilio')
+      .order('retirado_en', { ascending: false });
+    if (propia) q = q.or(`sucursal_id.eq.${propia},sucursal_id.is.null`);
+    const [{ data, error }, deFiambreria] = await Promise.all([q, this.losDeFiambreria()]);
+    if (error) throw new BadRequestException(this.faltaMigracion(error.message));
+    const suyos = ((data ?? []) as any[]).filter((p) => esDeFiambreriaParaRetirar(p, { esDeFiambreria, deFiambreria }));
+    const ventas = suyos.map((p) => p.venta_id).filter(Boolean);
+    const personas = [...new Set(suyos.flatMap((p) => [p.retirado_por, p.entregado_por]).filter(Boolean).map(String))];
+    const [{ data: pagos }, { data: usuarios }] = await Promise.all([
+      ventas.length ? this.db.from('pagos').select('venta_id, medio, monto').in('venta_id', ventas) : Promise.resolve({ data: [] as any[] }),
+      personas.length ? this.db.from('usuarios').select('id, nombre').in('id', personas) : Promise.resolve({ data: [] as any[] }),
+    ]);
+    const nombres = new Map(((usuarios ?? []) as any[]).map((u) => [String(u.id), String(u.nombre ?? '')]));
+    return {
+      dia: elegido,
+      entregadas: suyos.map((p) => entregada(p, {
+        esDeFiambreria, nombres,
+        pagos: ((pagos ?? []) as any[]).filter((x) => x.venta_id === p.venta_id).map((x) => ({ medio: String(x.medio), monto: x.monto })),
+      })),
+    };
   }
 
   /**

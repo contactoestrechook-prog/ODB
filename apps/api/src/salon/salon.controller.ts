@@ -215,6 +215,13 @@ export class SalonController {
     return this.salon.fiambreriaParaEntregar(req.usuario ?? {});
   }
 
+  // «Entregadas» de un día (5/12/2026): ?dia=AAAA-MM-DD; sin día, hoy
+  @Roles('fiambreria', 'gerente', 'dueno')
+  @Get('fiambreria/entregadas')
+  fiambreriaEntregadas(@Query('dia') dia: string, @Req() req: any) {
+    return this.salon.fiambreriaEntregadas(req.usuario ?? {}, dia);
+  }
+
   @Roles('fiambreria', 'gerente', 'dueno')
   @Post('fiambreria/:id/entregue')
   fiambreriaEntregue(@Param('id') id: string, @Req() req: any) {
