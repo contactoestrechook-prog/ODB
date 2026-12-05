@@ -8,6 +8,7 @@ import { CharlaPedido } from './CharlaPedido';
 import { nombrePropio, type MensajePedido } from './salon/comun';
 import { cuentaDePedidos, EVENTO_CUENTA, type CuentaPedidos } from './AvisoPedidoNuevo';
 import { sonarRafaga } from '../lib/usar-alarma';
+import { FichaDelPedido, type Ficha } from './FichaDelPedido';
 
 // EL ARMADO A PANTALLA COMPLETA (Leandro, 5/11/2026: «una vez que tienen el
 // pedido se les abre en casi toda la pantalla; a medida que escanean se va
@@ -38,6 +39,8 @@ export type PedidoArmado = {
   asignadoEn: string; cargas: CargaArmado[]; items: ItemArmado[]; cambios?: CambioArmado[];
   /** quién se lo asignó (a quién le pregunta) y la charla con la caja (21/11/2026) */
   asignadoPorNombre?: string | null; mensajes?: MensajePedido[];
+  /** quién retira, cuándo, el domicilio y el pago (5/12/2026) */
+  ficha?: Ficha | null;
 };
 const ABIERTO = ['propuesto', 'en_cola', 'preguntado'];
 /** «2 × Manteca x 100 gr», «Manteca x 100 gr», «250 g de Jamón». */
@@ -616,6 +619,8 @@ export function ArmadoPantalla({ p, ahora, onVolver, onTerminado, onDevuelto, on
 
       {/* lo que falta (tocar = carga manual) y lo que ya está */}
       <div className="flex-1 overflow-y-auto px-4 py-3">
+        {/* quién retira, cuándo, el domicilio y el pago (Leandro, 5/12/2026) */}
+        <FichaDelPedido ficha={p.ficha} className="mb-3 rounded-xl bg-white px-3 py-2.5 ring-1 ring-black/[0.06]" />
         <TextoClaro rotulo="Nota" texto={p.notas} className="mb-3 rounded-xl bg-atencion-suave px-3 py-2 text-sm text-tinta" />
         {cambios.length > 0 && <CambiosConElCliente cambios={cambios} ahora={ahora} aMano={sinWhatsapp} onAnotar={anotar} onQuitar={quitar} />}
         <ul className="space-y-2">

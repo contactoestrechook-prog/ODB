@@ -9,6 +9,7 @@
 
 import { cuandoLegible } from '../comun/cuando';
 import { sinRestosDeMarcado } from '../comun/texto-limpio';
+import { fichaParaQuienArma } from '../pedidos/ficha-armado';
 
 // pedido_asignado es el único que NO va a administración: va al celular de quien
 // lo arma (16/11/2026, ver textoDeAsignado)
@@ -35,6 +36,8 @@ export type PedidoParaAviso = {
   entrega_fecha: string | null;
   entrega_franja: string | null;
   pagado_en: string | null;
+  /** cómo dijo que paga (efectivo, tarjeta, transferencia, cuenta_corriente…), si lo dijo */
+  forma_pago?: string | null;
   cliente: { nombre: string | null; telefono: string | null } | null;
   /** lo que dejó quien compró sin cuenta en la web o la app (6/10/2026) */
   contacto?: { nombre: string | null; telefono: string | null } | null;
@@ -244,13 +247,20 @@ export function textoDeAsignado(p: PedidoParaAviso, opciones: { nombre?: string 
   const renglones = p.items.length
     ? p.items.map((i) => `• ${Number(i.cantidad).toLocaleString('es-AR', { maximumFractionDigits: 3 })} × ${i.nombre}`)
     : ['• (sin productos cargados: revisá el pedido en el sistema)'];
+  // quién retira, el pago y la nota sin repetir (Leandro, 5/12/2026: «tiene que decir quién retira, la
+  // forma de pago y el domicilio… si ya está pago o la forma de pago»; pedidos/ficha-armado.ts)
+  const ficha = fichaParaQuienArma({
+    ...p, cliente: p.cliente ? { nombre: p.cliente.nombre, telefono: p.telefonoReal || p.cliente.telefono } : null,
+    contacto_nombre: p.contacto?.nombre ?? null, contacto_telefono: p.contacto?.telefono ?? null,
+  });
   return [
     encabezado('pedido_asignado', codigoDe(p)),
     `${nombre ? `${nombre}, te` : 'Te'} asignaron este pedido para armar.`,
     entregaDe(p),
-    clienteDe(p) ? `Cliente: ${clienteDe(p)}` : null,
+    `${ficha.rotuloQuien}: ${ficha.quien}${ficha.telefono ? ` · ${ficha.telefono}` : ''}`,
+    `Pago: ${ficha.pago}`,
     ...(opciones.conRenglones ? renglones : []),
-    sinRestosDeMarcado(p.notas) ? `Notas: ${sinRestosDeMarcado(p.notas).slice(0, 300)}` : null,
+    ficha.notas ? `Notas: ${ficha.notas.slice(0, 300)}` : null,
     `Lo ves en el sistema, con dónde está cada producto: ${linkDelSalon()}`,
   ].filter(Boolean).join('\n');
 }

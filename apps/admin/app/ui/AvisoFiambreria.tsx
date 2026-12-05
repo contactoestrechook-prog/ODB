@@ -9,6 +9,7 @@ import { useAlarmaHastaQueSeAtienda } from '../lib/usar-alarma';
 import { Boton, FOCO, IconoCerrar, TextoClaro, unir } from './kit';
 import { pesos } from '../lib/formato';
 import { FaltaEnGondola, cantidadDe, traerParecidos, type Reemplazo } from './FaltaEnGondola';
+import { FichaDelPedido, type Ficha } from './FichaDelPedido';
 
 // PEDIDO CON FIAMBRERÍA (Leandro, 19/11/2026: «que a las cajas les salga el pop
 // up cada vez que hay un pedido, también a fiambrería si es que hay algo de
@@ -25,6 +26,8 @@ import { FaltaEnGondola, cantidadDe, traerParecidos, type Reemplazo } from './Fa
 type Parte = {
   id: string; codigo: string; creadoEn: string; canal: string; cliente: string | null; envio: string | null; notas: string | null;
   items: { productoId: string | null; cantidad: number; nombre: string; sku: string | null; porPeso: boolean }[]; otros: number;
+  /** quién retira, cuándo, el domicilio y el pago (5/12/2026) */
+  ficha?: Ficha | null;
   /** lo tomé yo («Lo preparo»): no suena, y se corrige hasta «Listo» */
   mio?: boolean;
 };
@@ -232,9 +235,12 @@ export function AvisoFiambreria() {
           <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-4 py-3">
             <p className="min-w-0 break-words text-sm text-tinta">
               <span className="importe font-bold">{primero.codigo}</span>
-              {primero.cliente && <span> · {primero.cliente}</span>}
+              {primero.cliente && !primero.ficha && <span> · {primero.cliente}</span>}
             </p>
-            <p className="text-sm text-tinta/70">{primero.envio ? `Envío a ${primero.envio}` : 'Retira en el local'}</p>
+            {/* quién retira, cuándo, el domicilio y el pago (Leandro, 5/12/2026) */}
+            {primero.ficha
+              ? <FichaDelPedido ficha={primero.ficha} className="pb-1" />
+              : <p className="text-sm text-tinta/70">{primero.envio ? `Envío a ${primero.envio}` : 'Retira en el local'}</p>}
             <ul className="divide-y divide-black/[0.06] border-y border-black/[0.06]">
               {primero.items.map((it, i) => (
                 <li key={it.productoId ?? i} className="flex min-w-0 items-center gap-3 py-1.5">

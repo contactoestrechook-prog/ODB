@@ -8,13 +8,14 @@ import { PedidosService } from '../pedidos/pedidos.service';
 import { ReemplazosService } from '../reemplazos/reemplazos.service';
 import { tiemposPorPreparador } from './tiempos';
 import { reservadoDelRenglon } from '../pedidos/sin-stock';
-import { aclaracionDe, aclaracionesDeNotas, sinAclaraciones } from '../comun/aclaraciones';
+import { aclaracionDe, aclaracionesDeNotas } from '../comun/aclaraciones';
 import { resumirLugares, tieneLugar, type FilaStockLugar } from './lugares';
 import { codigoDe, textoDeConsulta, textoDeDevuelto, textoDeRespuesta, type TipoAviso } from '../avisos/aviso-pedido';
 import { ladoDe, limpiarMensaje, MOTIVO_MINIMO, type Lado } from './consultas';
 import { argumentosDeEdicion, avisoParaQuienArma, type EdicionPedido, type ResultadoEdicion } from '../pedidos/editar-pedido';
 import { pasarAliasPendiente } from '../pedidos/alias-pendiente';
 import { ordenQuienLoArma, sistemaDe } from './quien-lo-arma';
+import { fichaParaQuienArma } from '../pedidos/ficha-armado';
 import type { FilaConexion } from '../conexiones/conexiones';
 
 // OP SALÓN (Leandro, 5/11/2026). Tres trabajos del que está en el salón:
@@ -54,6 +55,8 @@ export function parteDeFiambreria(p: any) {
   const items = ((p?.items ?? []) as any[]);
   const suyos = items.filter((it) => esDeFiambreria(it?.producto?.categoria?.nombre));
   if (!suyos.length) return null;
+  // quién retira, cuándo, el domicilio y el pago (Leandro, 5/12/2026, pedidos/ficha-armado.ts)
+  const ficha = fichaParaQuienArma(p);
   return {
     id: String(p.id),
     codigo: p.qr_retiro || String(p.id).slice(0, 8).toUpperCase(),
@@ -63,7 +66,9 @@ export function parteDeFiambreria(p: any) {
     origen: p.origen ?? null,
     cliente: p.cliente?.nombre || p.contacto_nombre || null,
     envio: p.canal === 'domicilio' ? (p.destino_direccion || 'dirección sin cargar') : null,
-    notas: p.notas ?? null,
+    // la nota sin lo que ya dice la ficha («Retira: …», la transferencia)
+    notas: ficha.notas,
+    ficha,
     sucursalId: p.sucursal_id ?? null,
     items: suyos.map((it) => ({
       productoId: it.producto_id ? String(it.producto_id) : null,
@@ -402,8 +407,9 @@ export class SalonService {
     const propia = deSuSucursal(quien.rol) ? await this.sucursalDe(quien.sub) : null;
     let q = this.db
       .from('pedidos')
-      .select(`id, estado, canal, origen, qr_retiro, notas, creado_en, sucursal_id, contacto_nombre, destino_direccion, fiambreria_por,
-        cliente:clientes(nombre),
+      .select(`id, estado, canal, origen, qr_retiro, notas, creado_en, sucursal_id, contacto_nombre, contacto_telefono, destino_direccion, fiambreria_por,
+        entrega_fecha, entrega_franja, forma_pago, pagado_en, tiendanube_order_id,
+        cliente:clientes(nombre, telefono), sucursal:sucursales(nombre),
         items:pedidos_items(producto_id, cantidad, producto:productos(sku, nombre, vendido_por_peso, categoria:categorias(nombre)))`)
       .in('estado', ESTADOS_ABIERTOS)
       .gte('creado_en', new Date(Date.now() - FIAMBRERIA_HASTA_MS).toISOString())
@@ -576,7 +582,8 @@ export class SalonService {
     let q = this.db
       .from('pedidos')
       .select(`id, estado, canal, origen, qr_retiro, notas, creado_en, asignado_a, asignado_en, asignado_por, sucursal_id, contacto_nombre, reserva_stock,
-        cliente:clientes(nombre), sucursal:sucursales(nombre),
+        contacto_telefono, destino_direccion, entrega_fecha, entrega_franja, forma_pago, pagado_en, tiendanube_order_id,
+        cliente:clientes(nombre, telefono), sucursal:sucursales(nombre),
         items:pedidos_items(producto_id, cantidad, reservado, producto:productos(sku, nombre))`)
       .in('estado', ESTADOS_ABIERTOS)
       .not('asignado_a', 'is', null)
@@ -606,6 +613,7 @@ export class SalonService {
       const cargas = ((carro ?? []) as any[]).filter((c) => c.pedido_id === p.id);
       // lo que aclaró el cliente de cada renglón («limón» del Saphirus VARIOS, 20/11/2026)
       const aclaraciones = aclaracionesDeNotas(p.notas);
+      const ficha = fichaParaQuienArma(p, { sinAclaraciones: true });
       const items = ((p.items ?? []) as any[]).map((i) => {
         const enCarro = cargas.filter((c) => c.producto_id === i.producto_id).reduce((a, c) => a + Number(c.cantidad), 0);
         return {
@@ -630,8 +638,10 @@ export class SalonService {
         origen: p.origen,
         codigo: p.qr_retiro ?? p.id.slice(0, 6).toUpperCase(),
         cliente: p.cliente?.nombre?.trim() || p.contacto_nombre?.trim() || null,
-        // las aclaraciones ya van en su renglón: en la nota no se repiten
-        notas: sinAclaraciones(p.notas) || null,
+        // las aclaraciones ya van en su renglón y quién retira y la transferencia, en la ficha: en la nota no se repiten
+        notas: ficha.notas,
+        // quién retira, cuándo, el domicilio y el pago (Leandro, 5/12/2026, pedidos/ficha-armado.ts)
+        ficha,
         sucursal: p.sucursal?.nombre ?? null,
         sucursalId: p.sucursal_id ?? null,
         asignadoA: p.asignado_a,
