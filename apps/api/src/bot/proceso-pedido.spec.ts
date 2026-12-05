@@ -374,6 +374,11 @@ describe('CANDADO · packs de cerveza y lo que no hay, una vez (Nacho, 5/12/2026
     expect(SYSTEM_PEDIDOS).toContain('«3 pack corona» se anota «• 18 × Corona x 355c»');
     expect(SYSTEM_PEDIDOS).toMatch(/Nunca anotes la cantidad de packs como unidades/);
     expect(SYSTEM_PEDIDOS).toMatch(/aunque el SKU diga presentacion=requiere_verificacion/);
+    // el agua igual (Leandro: «con las aguas pasa lo mismo»): 1,5 y 2 L de a 6, 500 ml de a 12, y la
+    // Villavicencio 1,5 L «x6un» se cobra por botella (un pack son 6 de ese SKU, nunca 1)
+    expect(SYSTEM_PEDIDOS).toMatch(/Pack de agua[^\n]*1,5 L o de 2 L: 6 botellas por pack[^\n]*500 ml: 12 por pack/);
+    expect(SYSTEM_PEDIDOS).toContain('«Un pack de agua Villavicencio» se anota «• 6 × Villavicencio Sin Gas 1.5L x6un»');
+    expect(SYSTEM_PEDIDOS).toMatch(/un pack son 6 de ese SKU, nunca 1/);
     // la regla de las gaseosas sigue: Coca 8, Pepsi 6
     expect(SYSTEM_PEDIDOS).toMatch(/línea Coca-Cola[^.]*es de 8 botellas por pack y la línea Pepsi[^.]*es de 6/);
   });
