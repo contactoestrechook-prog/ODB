@@ -4,8 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { numero, pesos as pesosFmt } from '../lib/formato';
 import { textoVisible } from '../lib/texto';
 import {
-  cantidadLegible, codigoDe, entregaDe, esDomicilio, ESTADOS, haceCuanto, linkWhatsapp, origenDe, pideMedioAlEntregar, siguientePaso, sinTomar,
-  telefonoLegible, type PedidoCola as PedidoDeLaCola,
+  cantidadLegible, cobroDelPedido, codigoDe, entregaDe, esDomicilio, ESTADOS, haceCuanto, linkWhatsapp, medioConDescuento, origenDe, pideMedioAlEntregar,
+  siguientePaso, sinTomar, telefonoLegible, totalSegunMedio, type PedidoCola as PedidoDeLaCola,
 } from '../lib/pedidos';
 import { BotonMicrofono } from './BotonMicrofono';
 import { FaltantesAlEntregar, faltaDeStock, type FaltaDeStock } from './FaltantesAlEntregar';
@@ -586,7 +586,7 @@ function TarjetaPedido({ p, trabajando, onTomar, onAvanzar, onAbrir, onAsignar, 
       )}
       <div className="mt-3 flex min-w-0 items-center justify-between gap-2">
         <Responsable p={p} />
-        <span className="importe shrink-0 text-sm font-semibold text-tinta">{pesos(p.total)}</span>
+        <ImporteDelPedido p={p} />
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
         {sinTomar(p) ? (
@@ -614,6 +614,8 @@ function DetallePedido({ p, trabajando, onCerrar, onTomar, onAvanzar, onCancelar
   const origen = origenDe(p);
   const sig = siguientePaso(p);
   const tel = telefonoLegible(p.clienteTelefono);
+  // en efectivo o por transferencia, con el descuento (5/12/2026)
+  const cobro = cobroDelPedido(p);
   const wa = linkWhatsapp(p.clienteTelefono);
   const terminado = ['entregado', 'cancelado'].includes(p.estado);
   const seArma = ['recibido', 'pagado', 'en_preparacion'].includes(p.estado);
@@ -673,7 +675,7 @@ function DetallePedido({ p, trabajando, onCerrar, onTomar, onAvanzar, onCancelar
             <dd className="break-words text-tinta">{tel ? (wa ? <a href={wa} target="_blank" rel="noreferrer" className={unir('font-semibold text-marca underline-offset-2 hover:underline', FOCO)}>{tel}</a> : tel) : 'No lo dejó'}</dd>
           </div>
           <div className="col-span-2 min-w-0"><dt className="text-xs text-tinta/60">Entrega</dt><dd className="break-words text-tinta">{entregaDe(p)}</dd></div>
-          <div className="min-w-0"><dt className="text-xs text-tinta/60">Pago</dt><dd className="text-tinta">{p.pagado_en ? 'Pagado por Mercado Pago' : String(p.qr_retiro ?? '').startsWith('PY-') ? 'Lo cobra PedidosYa' : p.forma_pago === 'mercadopago' ? 'A cobrar con Mercado Pago' : `A cobrar al entregar${formaLegible(p.forma_pago) ? ` · ${formaLegible(p.forma_pago)}` : ''}`}</dd></div>
+          <div className="min-w-0"><dt className="text-xs text-tinta/60">Pago</dt><dd className="text-tinta">{p.pagado_en ? 'Pagado por Mercado Pago' : String(p.qr_retiro ?? '').startsWith('PY-') ? 'Lo cobra PedidosYa' : p.forma_pago === 'mercadopago' ? 'A cobrar con Mercado Pago' : `A cobrar al entregar${formaLegible(p.forma_pago) ? ` · ${formaLegible(p.forma_pago)}` : ''}`}{cobro.conDescuento && <>: <b className="importe font-semibold">{pesos(cobro.importe)}</b> <span className="text-tinta/60">(con tarjeta, {pesos(cobro.lista)})</span></>}</dd></div>
           <div className="min-w-0"><dt className="text-xs text-tinta/60">Quién lo tiene</dt><dd className="text-tinta">{p.tomadoPorNombre ?? (sinTomar(p) ? 'Nadie todavía' : '—')}</dd></div>
           {p.repartidorNombre && <div className="min-w-0"><dt className="text-xs text-tinta/60">Repartidor</dt><dd className="text-tinta">{p.repartidorNombre}</dd></div>}
           {textoVisible(p.notas) && <div className="col-span-2 min-w-0"><dt className="text-xs text-tinta/60">Notas</dt><dd className="whitespace-pre-wrap break-words text-tinta">{textoVisible(p.notas)}</dd></div>}
@@ -720,6 +722,7 @@ function DetallePedido({ p, trabajando, onCerrar, onTomar, onAvanzar, onCancelar
               };
             })}
             total={{ etiqueta: 'Total', valor: pesos(p.total) }}
+            recuadro={cobro.conDescuento ? <CobroConDescuento cobro={cobro} /> : undefined}
           />
         )}
         {/* el cliente cambió algo (3/12/2026): cantidades, productos, entrega, pago o la nota */}
@@ -783,7 +786,9 @@ function ModalEntregar({ p, onCerrar, onConfirmar }: { p: PedidoCola; onCerrar: 
       ancho="chico"
       onCerrar={onCerrar}
       titulo={`Entregar ${codigoDe(p)}`}
-      descripcion={`Total ${pesos(p.total)}. ¿Cómo pagó?${dicho ? '' : ' (no figura lo que dijo el cliente: elegilo)'}`}
+      descripcion={`${medioConDescuento(medio) && totalSegunMedio(p, medio) < Math.round(Number(p.total) || 0)
+        ? `Se cobran ${pesos(totalSegunMedio(p, medio))} ${medio === 'efectivo' ? 'en efectivo' : 'por transferencia'} (con el descuento; con tarjeta, ${pesos(p.total)})`
+        : `Total ${pesos(p.total)}`}. ¿Cómo pagó?${dicho ? '' : ' (no figura lo que dijo el cliente: elegilo)'}`}
       pie={<>
         <Boton variante="secundario" onClick={onCerrar}>Volver</Boton>
         <Boton variante="ok" disabled={!listo} onClick={() => listo && onConfirmar(medio, medio === 'cta_cte' ? cuenta?.id : undefined)}>{medio === 'cta_cte' ? 'Entregado a cuenta corriente' : 'Entregado y cobrado'}</Boton>
@@ -916,5 +921,31 @@ function ModalWhatsApp({ cerrar, post }: { cerrar: () => void; post: (b: any) =>
         {aviso && !analisis && <Aviso tono="error">{aviso}</Aviso>}
       </div>
     </Modal>
+  );
+}
+
+/**
+ * EN EFECTIVO O POR TRANSFERENCIA, CON EL DESCUENTO (Leandro, 5/12/2026: DOM-89B2B4B0C7C1 decía
+ * $176.100 y la clienta había transferido los $158.490 que le cotizó el bot). La tarjeta muestra lo
+ * que se cobra con lo que dijo el cliente, y abajo cómo.
+ */
+function ImporteDelPedido({ p }: { p: PedidoCola }) {
+  const cobro = cobroDelPedido(p);
+  if (!cobro.conDescuento) return <span className="importe shrink-0 text-sm font-semibold text-tinta">{pesos(p.total)}</span>;
+  return (
+    <span className="shrink-0 text-right leading-tight">
+      <span className="importe block text-sm font-semibold text-tinta">{pesos(cobro.importe)}</span>
+      <span className="block text-xs text-tinta/60">{cobro.como}</span>
+    </span>
+  );
+}
+
+/** Debajo del total de la placa: lo que se cobra con el descuento. */
+function CobroConDescuento({ cobro }: { cobro: ReturnType<typeof cobroDelPedido> }) {
+  return (
+    <p className="text-sm text-tinta">
+      <b className="font-semibold">Se cobran <span className="importe">{pesos(cobro.importe)}</span> {cobro.como}</b>
+      <span className="text-tinta/70"> (con el descuento; con tarjeta, {pesos(cobro.lista)}).</span>
+    </p>
   );
 }

@@ -10,8 +10,9 @@ import { hayWhatsapp, Lineas, sesionDeAvisos, wahaUrlDe } from '../comun/lineas'
 import {
   A_QUIEN_ARMA, CON_TEXTO_ARMADO, codigoDe, encabezado, esperaParaEscalar, esperaParaReintentar, esTelefonoDePrueba, idLargoDeMensaje, LLEGO,
   MINUTOS_SIN_LLEGAR, MINUTOS_SIN_SALIR, type PedidoParaAviso, type SinCargar, telefonoLegible, textoDeCancelado,
-  textoDeAsignado, textoDelAviso, textoDePagado, textoDeSacado, textoDeSinCargar, textoDeSinTomar, type TipoAviso,
+  lineaDelCobroContado, textoDeAsignado, textoDelAviso, textoDePagado, textoDeSacado, textoDeSinCargar, textoDeSinTomar, type TipoAviso,
 } from './aviso-pedido';
+import { totalContado } from '../pedidos/cobro-contado';
 import { aclaracionDe, aclaracionesDeNotas, sinAclaraciones } from '../comun/aclaraciones';
 import { enHorarioDeMensajes } from '../reemplazos/reemplazos';
 
@@ -150,11 +151,11 @@ export class AvisosPedidosService {
 
   async pedidoParaAviso(pedidoId: string): Promise<(PedidoParaAviso & { telefonoDelBot: string | null }) | null> {
     const { data: p, error } = await this.db.from('pedidos')
-      .select('id, qr_retiro, canal, estado, total, creado_en, notas, destino_direccion, entrega_fecha, entrega_franja, pagado_en, forma_pago, cliente_id, origen, contacto_nombre, contacto_telefono, tomado_por, pedidos_items(cantidad, precio_unitario, productos(nombre))')
+      .select('id, qr_retiro, canal, estado, total, creado_en, notas, destino_direccion, entrega_fecha, entrega_franja, pagado_en, forma_pago, cliente_id, origen, contacto_nombre, contacto_telefono, tomado_por, pedidos_items(cantidad, precio_unitario, productos(nombre, categoria:categorias(nombre)))')
       .eq('id', pedidoId).maybeSingle();
     if (error || !p) return null;
     const [cli, bot] = await Promise.all([
-      (p as any).cliente_id ? this.db.from('clientes').select('nombre, telefono').eq('id', (p as any).cliente_id).maybeSingle() : Promise.resolve({ data: null } as any),
+      (p as any).cliente_id ? this.db.from('clientes').select('nombre, telefono, mayorista').eq('id', (p as any).cliente_id).maybeSingle() : Promise.resolve({ data: null } as any),
       this.db.from('bot_cotizaciones').select('telefono, confirmacion, linea').eq('pedido_id', pedidoId).limit(1).maybeSingle(),
     ]);
     const cliente = (cli as any)?.data ?? null;
@@ -163,6 +164,10 @@ export class AvisosPedidosService {
     return {
       id: (p as any).id, qr_retiro: (p as any).qr_retiro, canal: String((p as any).canal), estado: String((p as any).estado),
       total: Number((p as any).total), creado_en: (p as any).creado_en,
+      // pagando en efectivo o transferencia, con el descuento (5/12/2026, cobro-contado.ts)
+      totalContado: totalContado((p as any).total, (((p as any).pedidos_items ?? []) as any[]).map((i) => ({
+        cantidad: i.cantidad, precio_unitario: i.precio_unitario, categoria: i.productos?.categoria?.nombre ?? null,
+      })), cliente?.mayorista === true),
       destino_direccion: (p as any).destino_direccion, entrega_fecha: (p as any).entrega_fecha, entrega_franja: (p as any).entrega_franja,
       pagado_en: (p as any).pagado_en, forma_pago: (p as any).forma_pago ?? null, cliente, telefonoReal: await this.telefonoReal(cliente?.telefono), esDelBot: !!(bot as any)?.data,
       contacto: (p as any).contacto_nombre || (p as any).contacto_telefono ? { nombre: (p as any).contacto_nombre ?? null, telefono: (p as any).contacto_telefono ?? null } : null,
@@ -460,7 +465,8 @@ export class AvisosPedidosService {
         ? { titulo: 'Envío', detalle: [p.destino_direccion, cuando].filter(Boolean).join(' · ') || 'Dirección sin cargar' }
         : { titulo: 'Retiro en la sucursal Saint Thomas', detalle: cuando || 'Sin día: lo antes posible' },
       confirmar: false,
-      pie: '',
+      // en efectivo o por transferencia, lo que se cobra con el descuento (5/12/2026)
+      pie: lineaDelCobroContado(p) ?? '',
       titulo,
       subtitulo: codigo,
       nota: [p.cliente?.nombre, telefonoLegible(p.telefonoReal) ?? telefonoLegible(p.cliente?.telefono)].filter(Boolean).join(' · ') || undefined,

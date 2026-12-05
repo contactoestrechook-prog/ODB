@@ -10,6 +10,7 @@
 import { cuandoLegible } from '../comun/cuando';
 import { sinRestosDeMarcado } from '../comun/texto-limpio';
 import { fichaParaQuienArma } from '../pedidos/ficha-armado';
+import { medioConDescuento, textoDelCobro, totalSegunMedio } from '../pedidos/cobro-contado';
 
 // pedido_asignado es el único que NO va a administración: va al celular de quien
 // lo arma (16/11/2026, ver textoDeAsignado)
@@ -38,6 +39,8 @@ export type PedidoParaAviso = {
   pagado_en: string | null;
   /** cómo dijo que paga (efectivo, tarjeta, transferencia, cuenta_corriente…), si lo dijo */
   forma_pago?: string | null;
+  /** el total pagando en efectivo o transferencia, con el descuento (null si no hay): 5/12/2026 */
+  totalContado?: number | null;
   cliente: { nombre: string | null; telefono: string | null } | null;
   /** lo que dejó quien compró sin cuenta en la web o la app (6/10/2026) */
   contacto?: { nombre: string | null; telefono: string | null } | null;
@@ -186,6 +189,20 @@ function cobroDe(p: PedidoParaAviso): string {
   return 'Todavía no figura pagado: puede estar pagándolo por Mercado Pago. Antes de cobrar, mirá el pedido en el panel.';
 }
 
+/**
+ * EL PEDIDO EN EFECTIVO O POR TRANSFERENCIA, CON EL DESCUENTO (Leandro, 5/12/2026: el aviso de
+ * DOM-89B2B4B0C7C1 decía «Total: $176.100» y la clienta había transferido $158.490, lo que le
+ * cotizó el bot). «Por transferencia se cobran $158.490 (con el 10% de descuento; con tarjeta,
+ * $176.100).» null si no dijo efectivo ni transferencia, ya pagó o no hay descuento.
+ */
+export function lineaDelCobroContado(p: Pick<PedidoParaAviso, 'total' | 'totalContado' | 'forma_pago' | 'pagado_en' | 'qr_retiro'>): string | null {
+  if (p.pagado_en || String(p.qr_retiro ?? '').startsWith('PY-') || !medioConDescuento(p.forma_pago)) return null;
+  const cobra = totalSegunMedio(p.total, p.totalContado, p.forma_pago);
+  if (cobra >= Math.round(Number(p.total) || 0)) return null;
+  const medio = String(p.forma_pago).trim().toLowerCase() === 'efectivo' ? 'En efectivo' : 'Por transferencia';
+  return `${medio} se cobran ${textoDelCobro(p.total, p.totalContado, p.forma_pago)}.`;
+}
+
 /** El aviso de un pedido nuevo. Con `conRenglones`, también los productos (cuando no va la tarjeta). */
 export function textoDelAviso(p: PedidoParaAviso, opciones: { conRenglones: boolean; ahora?: Date; antesSinCargar?: boolean }): string {
   const cliente = clienteDe(p);
@@ -199,6 +216,8 @@ export function textoDelAviso(p: PedidoParaAviso, opciones: { conRenglones: bool
     `Cliente: ${cliente || 'sin datos (compra sin cuenta)'}`,
     ...(opciones.conRenglones ? renglonesDe(p) : []),
     `Total: $${pesos(p.total)}. ${cobroDe(p)}`,
+    // en efectivo o por transferencia, lo que se cobra con el descuento (5/12/2026)
+    lineaDelCobroContado(p),
     // sin restos de marcado (21/10/2026): la sintaxis del bot no llega a administración
     sinRestosDeMarcado(p.notas) ? `Notas: ${sinRestosDeMarcado(p.notas).slice(0, 300)}` : null,
     // quién lo recibe queda anotado (6/10/2026): el link abre el pedido en el panel con "Lo tomo"

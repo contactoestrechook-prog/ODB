@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { pesos } from '../lib/formato';
-import { cantidadLegible } from '../lib/pedidos';
+import { cantidadLegible, medioConDescuento, totalSegunMedio } from '../lib/pedidos';
 import { conCodigo } from '../lib/codigo-producto';
 import { textoVisible } from '../lib/texto';
 import {
@@ -96,6 +96,10 @@ export function PlacaDelEnvio({ e, className }: { e: Envio; className?: string }
           : [{ clave: 'vacio', nombre: 'El pedido no tiene productos cargados' }]
       }
       total={{ etiqueta: 'Total', valor: pesos(e.total) }}
+      // en efectivo o por transferencia, con el descuento (5/12/2026)
+      recuadro={!e.cobro.pagado && e.cobro.medio && totalSegunMedio(e, e.cobro.medio) < Math.round(e.total)
+        ? <p className="text-sm text-tinta"><b className="font-semibold">Se cobran <span className="importe">{pesos(totalSegunMedio(e, e.cobro.medio))}</span> {e.cobro.medio === 'efectivo' ? 'en efectivo' : 'por transferencia'}</b><span className="text-tinta/70"> (con el descuento; con tarjeta, {pesos(e.total)}).</span></p>
+        : undefined}
     />
   );
 }
@@ -184,7 +188,9 @@ export function ModalEntregarEnvio({
       onCerrar={onCerrar}
       bloquearCierre={trabajando}
       titulo={titulo ?? `Entregar ${e.codigo}`}
-      descripcion={`${e.cliente.nombre ?? 'Cliente'} · total ${pesos(e.total)}`}
+      descripcion={`${e.cliente.nombre ?? 'Cliente'} · ${cobra && medioConDescuento(medio) && totalSegunMedio(e, medio) < Math.round(e.total)
+        ? `se cobran ${pesos(totalSegunMedio(e, medio))} ${medio === 'efectivo' ? 'en efectivo' : 'por transferencia'} (con tarjeta, ${pesos(e.total)})`
+        : `total ${pesos(e.total)}`}`}
       pie={
         <>
           <Boton variante="secundario" onClick={onCerrar} disabled={trabajando}>Volver</Boton>

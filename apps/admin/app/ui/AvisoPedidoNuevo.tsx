@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { pesos } from '../lib/formato';
-import { cantidadLegible, codigoDe, entregaDe, haceCuanto, origenDe, sinTomar, telefonoLegible, type PedidoCola } from '../lib/pedidos';
+import { cobroDelPedido, cantidadLegible, codigoDe, entregaDe, haceCuanto, origenDe, sinTomar, telefonoLegible, type PedidoCola } from '../lib/pedidos';
 import { esDeMiSucursal, lecturaDeLaCola } from '../lib/aviso-caja';
 import { esRutaDeAcceso, llevaFlotantes } from '../lib/rutas';
 import { Boton, Etiqueta, FOCO, unir } from './kit';
@@ -102,7 +102,7 @@ export function AvisoPedidoNuevo({ sucursalId, puedeTomar }: { sucursalId?: stri
         const p = recienLlegados[0];
         try {
           new Notification(`Pedido nuevo · ${codigoDe(p)}`, {
-            body: `${origenDe(p).label} · ${pesos(Number(p.total) || 0)}${p.clienteNombre ? ` · ${p.clienteNombre}` : ''}`,
+            body: `${origenDe(p).label} · ${pesos(cobroDelPedido(p).importe)}${cobroDelPedido(p).como ? ` ${cobroDelPedido(p).como}` : ''}${p.clienteNombre ? ` · ${p.clienteNombre}` : ''}`,
             tag: `pedido-${p.id}`,
             icon: '/icon-192.png',
           });
@@ -319,7 +319,9 @@ function TarjetaPedido({
           </>
         )}
         <p className="importe text-base font-semibold text-tinta">
-          {pesos(Number(p.total) || 0)}
+          {pesos(cobroDelPedido(p).importe)}
+          {/* en efectivo o por transferencia, con el descuento (5/12/2026) */}
+          {cobroDelPedido(p).como && <span className="ml-1.5 text-xs font-normal text-tinta/60">{cobroDelPedido(p).como} (con tarjeta, {pesos(cobroDelPedido(p).lista)})</span>}
           {items.length > 0 && <span className="ml-2 text-xs font-normal text-tinta/60 lg:hidden">{items.length === 1 ? '1 producto' : `${items.length} productos`}</span>}
         </p>
         {error && <p role="alert" className="text-sm text-marca-hondo">{error}</p>}

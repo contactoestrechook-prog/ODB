@@ -14,6 +14,12 @@ export type PedidoCola = {
   notas?: string | null;
   /** Cómo dijo que paga (la base lo saca de las notas): efectivo, transferencia, tarjeta, mercadopago… */
   forma_pago?: string | null;
+  /**
+   * El total pagando en efectivo o transferencia, con el descuento de contado (la API lo calcula
+   * con la misma cuenta que el bot, apps/api/src/pedidos/cobro-contado.ts). null si no hay
+   * descuento (5/12/2026).
+   */
+  totalContado?: number | null;
   entrega_fecha?: string | null;
   entrega_franja?: string | null;
   entregaEtiqueta?: string | null;
@@ -129,3 +135,30 @@ export function siguientePaso(p: PedidoCola): Paso | null {
 export const pideMedioAlEntregar = (p: PedidoCola) => !p.pagado_en && !String(p.qr_retiro ?? '').startsWith('PY-') && p.origen !== 'pedidosya';
 
 export const sinTomar = (p: PedidoCola) => !p.tomado_por && ['recibido', 'pagado'].includes(p.estado);
+
+// EN EFECTIVO O POR TRANSFERENCIA, CON EL DESCUENTO (Leandro, 5/12/2026: «lo cotiza y le ponen en
+// efectivo 176.100, en transferencia 158.490… me avisa arriba que es transferencia, pero no me
+// está tomando el descuento»). El pedido guarda el precio de lista (si paga con tarjeta es ése);
+// lo que se cobra depende del medio. Espejo de apps/api/src/pedidos/cobro-contado.ts.
+export const MEDIOS_CON_DESCUENTO = ['efectivo', 'transferencia'];
+export const medioConDescuento = (medio: unknown) => MEDIOS_CON_DESCUENTO.includes(String(medio ?? '').trim().toLowerCase());
+
+/** Lo que se cobra con ese medio: efectivo o transferencia, el total con el descuento; los demás, el de lista. */
+export function totalSegunMedio(p: { total: number | string | null | undefined; totalContado?: number | null }, medio: unknown): number {
+  const total = Math.round(Number(p.total) || 0);
+  const contado = Number(p.totalContado);
+  return medioConDescuento(medio) && Number.isFinite(contado) && contado > 0 && contado < total ? Math.round(contado) : total;
+}
+
+/**
+ * Lo que se le cobra al cliente con lo que dijo: el importe y, si tiene el descuento, cómo
+ * decirlo («por transferencia»). Pagado o de PedidosYa: el total, sin descuento que mostrar.
+ */
+export function cobroDelPedido(p: Pick<PedidoCola, 'total' | 'totalContado' | 'forma_pago' | 'pagado_en' | 'qr_retiro' | 'origen'>): { importe: number; lista: number; conDescuento: boolean; como: string | null } {
+  const lista = Math.round(Number(p.total) || 0);
+  const yaPago = !!p.pagado_en || String(p.qr_retiro ?? '').startsWith('PY-') || p.origen === 'pedidosya';
+  const importe = yaPago ? lista : totalSegunMedio(p, p.forma_pago);
+  const conDescuento = importe < lista;
+  const como = conDescuento ? (String(p.forma_pago).trim().toLowerCase() === 'efectivo' ? 'en efectivo' : 'por transferencia') : null;
+  return { importe, lista, conDescuento, como };
+}

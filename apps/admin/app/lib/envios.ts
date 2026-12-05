@@ -10,6 +10,8 @@ export type Envio = {
   codigo: string;
   estado: string;
   total: number;
+  /** El total pagando en efectivo o transferencia (null si no hay descuento): 5/12/2026. */
+  totalContado?: number | null;
   origen: string | null;
   creado_en: string;
   estadoDesde: string;
@@ -17,7 +19,8 @@ export type Envio = {
   cliente: { nombre: string | null; telefono: string | null; whatsapp: string | null };
   destino: { direccion: string | null; lat: number | null; lng: number | null };
   entrega: { fecha: string | null; franja: string | null; texto: string };
-  cobro: { pagado: boolean; medio: string | null; preguntar: boolean; texto: string };
+  /** importe: lo que se cobra en la puerta con el medio que dijo (con el descuento en efectivo o transferencia). */
+  cobro: { pagado: boolean; medio: string | null; preguntar: boolean; texto: string; importe?: number | null };
   indicaciones: string | null;
   items: { cantidad: number; nombre: string; sku: string | null; precio: number | null; subtotal: number | null }[];
   repartidor: { id: string; nombre: string } | null;
