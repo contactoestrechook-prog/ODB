@@ -62,6 +62,28 @@ export function lineaNoTengo(renglones: string[]): string {
   return `De esto no tengo: ${renglones.filter(Boolean).join(', ')}.`;
 }
 
+/**
+ * LO QUE NO HAY SE DICE UNA VEZ (Nacho, Barrio Santa Inés lote 76, 5/12/2026). Pidió 3 Chandon
+ * Delice y no había: el bot se lo dijo en el resumen, otra vez cuando sumó 2 Baron B y una tercera
+ * cuando Jaqui corrigió las Coronas. Y como ese último resumen traía «De esto no tengo», su
+ * «Transferencia. Confirmado» no confirmó: le volvió «¿Lo confirmo?».
+ * De lo que no hay, ¿qué no se le dijo todavía? Lo ya dicho es lo que estaba en un «De esto no
+ * tengo: …» que el bot le mandó (el pedido que vio o sus últimos mensajes). Se compara por las
+ * palabras del producto, no por la cantidad: no tener Chandon Delice es lo mismo con 3 que con 4.
+ */
+export function faltantesNuevos(renglones: string[], dichos: (string | null | undefined)[]): string[] {
+  const palabras = (t: string) => sinTildes(t).replace(/[^a-z0-9ñ]+/g, ' ').split(' ').filter((w) => w.length >= 3 && /[a-zñ]/.test(w));
+  const yaDicho = new Set(
+    dichos.flatMap((d) => String(d ?? '').split('\n'))
+      .filter((l) => /^de esto no tengo\s*:/.test(sinTildes(l.trim())))
+      .flatMap((l) => palabras(l.slice(l.indexOf(':') + 1))),
+  );
+  return renglones.filter((r) => {
+    const p = palabras(r);
+    return !p.length || p.some((w) => !yaDicho.has(w));
+  });
+}
+
 /** Lo que se le contesta al OK: una línea (más la del alias o la cuenta corriente, si corresponde). */
 export function respuestaPedidoConfirmado(codigo: string, extra?: string | null): string {
   const e = String(extra ?? '').trim();
@@ -117,10 +139,15 @@ export function noEsUnSi(texto: string): string {
  * («Dale, ¿y si mejor la XL?» todavía pregunta) y sin decir que no.
  */
 export function empiezaConSi(texto: string): boolean {
-  const t = sinSaludo(sinTildes(String(texto ?? '').trim()));
-  if (/[?¿]/.test(t)) return false;
-  return /^(?:s+i+p?|dale+|ok(?:ey|is)?|perfecto|listo+|joya|genial|barbaro|de una|confirmo|confirmalo|va|claro|de acuerdo|buenisimo|excelente|👍|👌)(?=$|[\s,.!:;])/u.test(t) && !noEsUnSi(texto);
+  const crudo = String(texto ?? '').trim();
+  if (/[?¿]/.test(crudo) || noEsUnSi(crudo)) return false;
+  const renglones = sinTildes(crudo).split(/\n+/).map((r) => sinSaludo(r.trim())).filter(Boolean);
+  if (!renglones.length) return false;
+  // arranca con un sí, o un renglón entero es el sí: «Transferencia\nConfirmado» (Nacho, 5/12/2026)
+  return new RegExp(`^${PALABRAS_DEL_SI}(?=$|[\\s,.!:;])`, 'u').test(renglones[0])
+    || renglones.some((r) => new RegExp(`^${PALABRAS_DEL_SI}[\\s,.!👍👌]*$`, 'u').test(r));
 }
+const PALABRAS_DEL_SI = '(?:s+i+p?|dale+|ok(?:ey|is)?|perfecto|listo+|joya|genial|barbaro|de una|confirm(?:o|alo|ado|ada|amos)|va|claro|de acuerdo|buenisimo|excelente|👍|👌)';
 
 /**
  * El mensaje sin el cuándo: el día y la hora («mañana», «el sábado», «a las 9», «18 hs») no son

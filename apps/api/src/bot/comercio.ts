@@ -37,7 +37,10 @@ export function cantidadesIndividuales(texto: string): number[] {
 
 export function presentacionProducto(p: { nombre?: string; unidades_pack?: number | null; vendido_por_peso?: boolean }) {
   const pack = Number(p.unidades_pack ?? 1);
-  const ambiguo = !(Number.isInteger(pack) && pack > 0) || (pack === 1 && /\b(?:pack|caja|bulto|kit)\b|\bx\s*(?:[2-9]|[1-9]\d+)(?![\d.,]|\s*(?:ml|cc|l|lt|lts|litros?|kg|gr|g)\b)/i.test(p.nombre ?? ''));
+  // «x 355c» es 355 cc, no un pack de 355 (5/12/2026: la Corona x 355c salía «contenido NO verificado» y
+  // el bot no convertía «3 pack corona» en porrones). Con 3 o 4 cifras: «x 12c» siguen siendo 12 cápsulas.
+  const nombre = String(p.nombre ?? '').replace(/(\d{3,4})\s*c\b/gi, '$1cc');
+  const ambiguo = !(Number.isInteger(pack) && pack > 0) || (pack === 1 && /\b(?:pack|caja|bulto|kit)\b|\bx\s*(?:[2-9]|[1-9]\d+)(?![\d.,]|\s*(?:ml|cc|l|lt|lts|litros?|kg|gr|g)\b)/i.test(nombre));
   return {
     presentacion: ambiguo ? 'requiere_verificacion' : 'catalogada',
     unidadesPorVenta: ambiguo || p.vendido_por_peso ? null : pack,

@@ -26,7 +26,7 @@ import { avisoDeLaBusqueda, avisoDeQuesoDeMaquina, comoEstaEnElCatalogo, noVaPor
 import { recortarBusqueda, topeDeBusqueda } from './tope-busqueda';
 import { audioDeclarado, estadoOgg } from './ogg';
 import { separarDelDia } from './dia';
-import { cambiosDeProductos, confirmadoConAgregado, empiezaConSi, entregaPorDefecto, lineaNoTengo, noEsUnSi, renglonNoTengo, repiteLaConfirmacion, respuestaPedidoConfirmado, resumenDelCambio, sinElCuando } from './proceso-pedido';
+import { cambiosDeProductos, confirmadoConAgregado, empiezaConSi, entregaPorDefecto, faltantesNuevos, lineaNoTengo, noEsUnSi, renglonNoTengo, repiteLaConfirmacion, respuestaPedidoConfirmado, resumenDelCambio, sinElCuando } from './proceso-pedido';
 import { atiendeUnaPersona, avisoEsperaPorWhatsapp, decisionSesion, esperasParaAvisar, motivoDeSilencio, pideRespuesta } from './pausa';
 import { type ArchivoDelTurno, comprobanteYaRegistrado, conDatosDePago, datosDePagoParaResumen, leerImporteDelComprobante, type MensajeDeCharla, notasSinPagado, pedidoPorComprobante, respuestaAlComprobanteRepetido, respuestaPedidoPorComprobante, RE_LO_CONFIRMO, totalEfectivoDe } from './pago-confirma';
 import { aliasAlListo, bloqueDeAlias, datosParaTransferir, ESTADOS_ANTES_DE_LISTO, ESTADOS_LISTO, formaDePagoDeNotas, totalPorTransferencia } from '../pedidos/alias-al-listo';
@@ -2541,7 +2541,8 @@ export class BotService {
             const ultimoPropio = String([...(ctx.historial ?? [])].reverse().find((m: any) => m?.role === 'assistant' && !m?.de)?.content ?? ctx.ultimoBot ?? '');
             const motivo = noEsUnSi(ctx.textoCliente ?? '')
               || (!RE_LO_CONFIRMO.test(ultimoPropio) || !contieneMonto(ultimoPropio, Number(prep.anterior.total)) ? 'el último mensaje del bot no es ese pedido' : '')
-              || (prep.hayNoTengo || prep.sinIncluir ? 'hay algo que no tenemos' : '')
+              // lo que no hay frena solo si todavía no se lo dijo (Nacho, 5/12/2026: el Chandon ya lo sabía)
+              || (prep.faltaAlgoNuevo ? 'hay algo que no tenemos y no se lo dijimos' : '')
               || (prep.avisoFecha ? 'la fecha no se pudo tomar' : '')
               || (prep.pasoARetiro ? 'no llega al mínimo del envío' : '')
               || (await this.frenoParaConfirmarSolo(linea, telefono));
@@ -3603,7 +3604,8 @@ export class BotService {
       const otraFecha = !igual(anterior.entrega_fecha, fecha) || !igual(anterior.entrega_franja, franja);
       const otrasIndicaciones = !!indicaciones && !igual(notasParaElCliente(sinAclaraciones(anterior.notas)), indicaciones);
       const frase = cambio?.frase ?? '';
-      const lineaProductos = frase ? `Con el cambio: ${frase.charAt(0).toLowerCase()}${frase.slice(1)}.` : null;
+      // «sumé…», «saqué…» van en minúscula; un producto, con su nombre tal cual («Corona x 355c», no «corona x 355c»)
+      const lineaProductos = frase ? `Con el cambio: ${/^(?:Sumé|Saqué)(?=\s)/.test(frase) ? frase.charAt(0).toLowerCase() + frase.slice(1) : frase}.` : null;
       const otroTotal = Math.round(Number(anterior.total)) !== Math.round(Number(cot.total));
       lineasDelCambio = [
         lineaProductos,
@@ -3619,8 +3621,12 @@ export class BotService {
         lineaProductos || otroTotal ? `${lineaTotal}.` : null,
       ].filter(Boolean).join(' ');
     }
+    // LO QUE NO HAY SE DICE UNA VEZ (Nacho, 5/12/2026): en el cambio va solo lo que no hay y todavía
+    // no se le dijo; lo ya dicho no se repite ni frena su sí (proceso-pedido.ts, faltantesNuevos)
+    const noTengoNuevo = lineasDelCambio ? faltantesNuevos(noTengo, [anterior?.resumen, ultimoBot, ...(ultimosDichos ?? [])]) : noTengo;
+    const faltaAlgoNuevo = noTengoNuevo.length > 0 || afuera.some((n: string) => !noTengo.some((x) => x.includes(n)));
     const resumen = lineasDelCambio
-      ? resumenDelCambio([noTengo.length ? lineaNoTengo(noTengo) : null, ...lineasDelCambio, lineaTotal, cambio?.frase ? lineaEfectivo : null])
+      ? resumenDelCambio([noTengoNuevo.length ? lineaNoTengo(noTengoNuevo) : null, ...lineasDelCambio, lineaTotal, cambio?.frase ? lineaEfectivo : null])
       : [
         // lo que falta, de entrada (3/12/2026)
         noTengo.length ? lineaNoTengo(noTengo) : null,
@@ -3648,6 +3654,7 @@ export class BotService {
     return {
       cotizacionId: data.id, resumen, total: cot.total, renglones: cot.renglones, ...((cot as any).totalEfectivo ? { totalEfectivo: (cot as any).totalEfectivo } : {}), ...(avisoFecha ? { avisoFecha } : {}), ...(afuera.length ? { sinIncluir: afuera, aviso: 'El resumen ya dice arriba lo que no hay («De esto no tengo»): devolvelo tal cual, sin nombrarlo de nuevo.' } : {}),
       ...(noTengo.length ? { hayNoTengo: true } : {}),
+      ...(faltaAlgoNuevo ? { faltaAlgoNuevo: true } : {}),
       // el pedido que el cliente ya había visto y lo que cambió (para confirmar el sí con un cambio, 5/12/2026)
       ...(anterior && lineasDelCambio ? { anterior: { id: anterior.id, total: Number(anterior.total) }, cambio: cambioConfirmado } : {}),
       ...(noLlegaAlEnvio ? { pasoARetiro: true } : {}),

@@ -11,7 +11,8 @@ import { SYSTEM_PEDIDOS } from './agente-bot';
 import { RE_PEDIDO_CONFIRMADO } from './bot.service';
 import { BotService } from './bot.service';
 import { aceptaElResumen, cambiaLaModalidad, siConAgregado } from './cierre-con-dato';
-import { cambiosDeProductos, confirmadoConAgregado, empiezaConSi, entregaPorDefecto, lineaNoTengo, noEsUnSi, renglonNoTengo, repiteLaConfirmacion, respuestaPedidoConfirmado, sinElCuando } from './proceso-pedido';
+import { presentacionProducto } from './comercio';
+import { cambiosDeProductos, confirmadoConAgregado, empiezaConSi, entregaPorDefecto, faltantesNuevos, lineaNoTengo, noEsUnSi, renglonNoTengo, repiteLaConfirmacion, respuestaPedidoConfirmado, sinElCuando } from './proceso-pedido';
 
 process.env.ANTHROPIC_API_KEY ??= 'test';
 
@@ -336,5 +337,100 @@ describe('CANDADO · el sí confirma aunque traiga algo más (5/12/2026)', () =>
       .toBe('Listo, pedido DOM-1 confirmado. Anotado: Paga con transferencia. El alias te llega cuando esté listo.');
     expect(cambiosDeProductos([{ sku: 'a', nombre: 'Coca', cantidad: 4 }], [{ sku: 'a', nombre: 'Coca', cantidad: 6 }, { sku: 'b', nombre: 'Hielo', cantidad: 2 }], (r) => String(r.nombre)).frase)
       .toBe('Sumé 2 × Hielo; Coca: 6 en vez de 4');
+  });
+});
+
+// ============================================================
+// CANDADO · LOS PACKS DE CERVEZA Y LO QUE NO HAY, UNA VEZ (Nacho, Barrio Santa Inés lote 76,
+// 5/12/2026). Pidió «3 pack corona · 1 pack coca zero 1.75 · 2 packs lata coca zero · 3 chandon
+// delice». El bot anotó 3 porrones sueltos (Jaqui: «Ahí te corrijo, que son 18 U de corona
+// porrón»), le dijo tres veces que no había Chandon Delice y a su «Transferencia / Confirmado» le
+// volvió a preguntar «¿Lo confirmo?».
+// ============================================================
+describe('CANDADO · packs de cerveza y lo que no hay, una vez (Nacho, 5/12/2026)', () => {
+  beforeEach(() => { process.env.ANTHROPIC_API_KEY = 'test'; });
+  const ren = (sku: string, nombre: string, cantidad: number, precio: number, extra: any = {}) => ({
+    sku, nombre, cantidad, precioUnitario: precio, subtotal: cantidad * precio,
+    renglon: `${cantidad} × $${precio.toLocaleString('es-AR')} c/u = $${(cantidad * precio).toLocaleString('es-AR')}`, alcanzaElStock: true, ...extra,
+  });
+  const CORONA = (n: number, extra: any = {}) => ren('L112', 'Corona x 355c', n, 3900, extra);
+  const COCA = ren('L10952', 'Coca Cola Zero x1.75L', 8, 4700);
+  const LATA = ren('L1979', 'Coca Cola Zero Lata 355', 16, 2400);
+  const BARON = ren('L124', 'Baron B Extra Brut', 2, 42700);
+  const PEDIDO = 'Hola buenas tardes\nTe puedo hacer pedido para delivery \n\nBarrio santa ines\nLote 76\n\n3 pack corona\n1 pack coca zero 1.75\n2 packs lata coca zero\n3 chandon delice';
+  const RESUMEN_1 = 'De esto no tengo: 3 × Chandon Delice.\n• Corona x 355c (3 packs de Corona) — 3 × $3.900 c/u = $11.700\n• Coca Cola Zero x1.75L — 8 × $4.700 c/u = $37.600\n• Coca Cola Zero Lata 355 — 16 × $2.400 c/u = $38.400\nTotal: $87.700\nEnvío sin cargo a Barrio Santa Inés, Lote 76. Recibe NACHO.\n¿Lo confirmo?';
+  const RESUMEN_2 = 'De esto no tengo: 3 × Chandon Delice.\nCon el cambio: sumé 2 × Baron B Extra Brut.\nTotal: $173.100\n¿Lo confirmo?';
+  const cot = (id: string, items: any[], resumen: string) => ({
+    id, items, total: items.reduce((t, x) => t + x.subtotal, 0), tipo: 'domicilio', direccion: 'Barrio Santa Inés, Lote 76', nombre: 'NACHO',
+    notas: null, entrega_fecha: null, entrega_franja: null, resumen, creada_en: hace(3), pedido_id: null, confirmada_en: null,
+  });
+  const preparar = (items: any[], yaConfirmo = false) => tu('p', 'preparar_pedido', {
+    tipo: 'domicilio', nombre: 'NACHO', direccion: 'Barrio Santa Inés, Lote 76', notas: 'Paga con transferencia',
+    items: items.map((x) => ({ sku: x.sku, cantidad: x.cantidad })), no_tengo: ['3 × Chandon Delice'], ya_confirmo: yaConfirmo,
+  });
+
+  it('un pack de cerveza son 6: el prompt lo dice con el caso, y vale aunque el SKU no esté verificado', () => {
+    expect(SYSTEM_PEDIDOS).toMatch(/Pack de cerveza = 6/);
+    expect(SYSTEM_PEDIDOS).toContain('«3 pack corona» se anota «• 18 × Corona x 355c»');
+    expect(SYSTEM_PEDIDOS).toMatch(/Nunca anotes la cantidad de packs como unidades/);
+    expect(SYSTEM_PEDIDOS).toMatch(/aunque el SKU diga presentacion=requiere_verificacion/);
+    // la regla de las gaseosas sigue: Coca 8, Pepsi 6
+    expect(SYSTEM_PEDIDOS).toMatch(/línea Coca-Cola[^.]*es de 8 botellas por pack y la línea Pepsi[^.]*es de 6/);
+  });
+
+  it('«x 355c» es el porrón de 355 cc, no un pack sin verificar; «x 12c» (cápsulas) sigue a verificar', () => {
+    expect(presentacionProducto({ nombre: 'Corona x 355c', unidades_pack: 1 })).toMatchObject({ presentacion: 'catalogada', unidadesPorVenta: 1 });
+    expect(presentacionProducto({ nombre: 'Licor Fino de Pistacho Pistachito x500c', unidades_pack: 1 }).presentacion).toBe('catalogada');
+    expect(presentacionProducto({ nombre: 'Capsulas de cafe Starbucks blonde espresso Descafeinado x 12c', unidades_pack: 1 }).presentacion).toBe('requiere_verificacion');
+    expect(presentacionProducto({ nombre: 'Cerveza Stella Artois pack x6', unidades_pack: 1 }).presentacion).toBe('requiere_verificacion');
+  });
+
+  it('lo que no hay ya dicho no es nuevo, aunque cambie la cantidad; lo que no se dijo, sí', () => {
+    expect(faltantesNuevos(['3 × Chandon Delice'], [RESUMEN_1])).toEqual([]);
+    expect(faltantesNuevos(['4 × Chandon Delice', '1 × Hielo 5 kg'], [RESUMEN_2])).toEqual(['1 × Hielo 5 kg']);
+    // que el producto figure en la lista no es haberle dicho que no hay
+    expect(faltantesNuevos(['1 × Baron B Extra Brut'], [RESUMEN_2])).toEqual(['1 × Baron B Extra Brut']);
+    expect(faltantesNuevos(['3 × Chandon Delice'], [])).toEqual(['3 × Chandon Delice']);
+  });
+
+  it('«Transferencia / Confirmado» es un sí: un renglón entero que es el sí cuenta', () => {
+    expect(empiezaConSi('Transferencia \nConfirmado')).toBe(true);
+    expect(empiezaConSi('Confirmado')).toBe(true);
+    expect(empiezaConSi('Transferencia')).toBe(false);
+    expect(empiezaConSi('Transferencia\n¿Confirmado?')).toBe(false);
+    expect(empiezaConSi('Mañana te confirmo\nOk')).toBe(false);
+    expect(empiezaConSi('Transferencia, confirmado el alias?')).toBe(false);
+  });
+
+  it('el cambio sin sí no repite «De esto no tengo» si ya se lo dijo', async () => {
+    const { s, db } = botConBase({ anterior: cot('cot-1', [CORONA(3), COCA, LATA], RESUMEN_1), renglones: [CORONA(3), COCA, LATA, BARON] });
+    const c = enLaCharla('2 barón b agregando\nExtra brut', [{ role: 'user', content: PEDIDO }, { role: 'assistant', content: RESUMEN_1 }]);
+    await s.ejecutarHerramienta(preparar([CORONA(3), COCA, LATA, BARON]), '266064768286850', 'pedidos', c);
+    expect(confirmaciones(db)).toHaveLength(0);
+    expect(c.fija.texto).toBe('Con el cambio: sumé 2 × Baron B Extra Brut.\nTotal: $173.100\n¿Lo confirmo?');
+  });
+
+  it('Nacho: con la corrección de Jaqui, su «Transferencia / Confirmado» confirma el pedido con las 18 Coronas, sin otra vuelta', async () => {
+    const { s, db } = botConBase({ anterior: cot('cot-2', [CORONA(3), COCA, LATA, BARON], RESUMEN_2), renglones: [CORONA(18, { aclaracion: 'porrón' }), COCA, LATA, BARON], codigo: 'DOM-9A765011D2E4' });
+    const c = enLaCharla('Transferencia \nConfirmado', [
+      { role: 'user', content: PEDIDO }, { role: 'assistant', content: RESUMEN_1 },
+      { role: 'user', content: '2 barón b agregando\nExtra brut' }, { role: 'assistant', content: RESUMEN_2 },
+      { role: 'assistant', content: 'Ahí te corrijo, que son 18 U de corona porrón', de: 'telefono' },
+    ]);
+    // aunque el modelo no marque ya_confirmo
+    await s.ejecutarHerramienta(preparar([CORONA(18), COCA, LATA, BARON]), '266064768286850', 'pedidos', c);
+    expect(confirmaciones(db)).toHaveLength(1);
+    expect(confirmaciones(db)[0][1]).toMatchObject({ p_id: 'cot-nueva', p_modo: 'cambio' });
+    expect(c.fija.texto).toMatch(/^Listo, pedido DOM-9A765011D2E4 confirmado\. Con el cambio: Corona x 355c \(porrón\): 18 en vez de 3\. Total: \$231\.600\./);
+    expect(c.fija.texto).not.toMatch(/De esto no tengo|¿Lo confirmo\?|•/);
+  });
+
+  it('si lo que no hay es nuevo (no se lo dijimos), el sí no lo confirma a ciegas', async () => {
+    const { s, db } = botConBase({ anterior: cot('cot-2', [CORONA(3), COCA, LATA, BARON], RESUMEN_2), renglones: [CORONA(18), COCA, LATA, BARON, ren('HIELO', 'Hielo 5 kg', 1, 8000, { alcanzaElStock: false })] });
+    const c = enLaCharla('Dale, y sumame un hielo', [{ role: 'assistant', content: RESUMEN_2 }]);
+    await s.ejecutarHerramienta(preparar([CORONA(18), COCA, LATA, BARON], true), '266064768286850', 'pedidos', c);
+    expect(confirmaciones(db)).toHaveLength(0);
+    expect(c.fija.texto).toMatch(/^De esto no tengo: 1 × Hielo 5 kg\.\n[\s\S]*¿Lo confirmo\?$/);
+    expect(c.fija.texto).not.toMatch(/Chandon/);
   });
 });
