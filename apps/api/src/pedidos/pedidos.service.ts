@@ -759,7 +759,7 @@ export class PedidosService {
       .select(
         `id, canal, estado, total, qr_retiro, creado_en, listo_en, pagado_en, en_camino_en, entregado_en, notas, forma_pago, entrega_fecha, entrega_franja, sucursal_id,
          destino_direccion, origen, contacto_nombre, contacto_telefono, tomado_por, tomado_en, repartidor_id, asignado_a, asignado_en, asignado_por, armado_terminado_en, reserva_stock,
-         devuelto_por, devuelto_en, devuelto_motivo,
+         devuelto_por, devuelto_en, devuelto_motivo, retirado_en, retirado_por,
          sucursal:sucursales(nombre),
          cliente:clientes(dni, tipo, nombre, telefono, mayorista),
          items:pedidos_items(producto_id, cantidad, precio_unitario, reservado, producto:productos(sku, nombre, categoria:categorias(nombre)))`,
@@ -809,6 +809,8 @@ export class PedidosService {
       clienteTelefono: p.cliente?.telefono || p.contacto_telefono || null,
       tomadoPorNombre: p.tomado_por ? nombres.get(String(p.tomado_por)) ?? 'alguien del equipo' : null,
       repartidorNombre: p.repartidor_id ? nombres.get(String(p.repartidor_id)) ?? null : null,
+      // fiambrería se lo dio al cliente (5/12/2026): si sigue en Listos, falta cobrarlo
+      retiradoPorNombre: p.retirado_en ? (p.retirado_por ? nombres.get(String(p.retirado_por)) ?? 'fiambrería' : 'fiambrería') : null,
       // quién lo arma (op salón, 5/11/2026): lo asigna la caja al imprimir la comanda
       asignadoNombre: p.asignado_a ? nombres.get(String(p.asignado_a)) ?? null : null,
       asignadoPorNombre: p.asignado_por ? nombres.get(String(p.asignado_por)) ?? null : null,
@@ -954,6 +956,9 @@ export class PedidosService {
         lineas.push({ cuando: h.creado_en, que: d.por_caja ? `Le sacó el armado a ${d.de ?? 'quien lo armaba'}: quedó sin armador` : `Devolvió el pedido sin armar: «${d.motivo ?? 'sin motivo'}»`, quien: quien(h.usuario_id), tono: 'atencion' });
       } else if (h.evento === 'soltado') {
         lineas.push({ cuando: h.creado_en, que: 'Lo soltó: el pedido volvió a quedar sin tomar', quien: quien(h.usuario_id), tono: 'atencion' });
+      } else if (h.evento === 'retirado') {
+        // fiambrería se lo dio al cliente (5/12/2026); ella nunca cobra
+        lineas.push({ cuando: h.creado_en, que: h.detalle?.falta_cobrar ? 'Se lo dio al cliente en fiambrería: falta cobrarlo en la caja' : 'Se lo dio al cliente en fiambrería', quien: quien(h.usuario_id), tono: 'ok' });
       } else if (h.evento === 'pago') {
         lineas.push({ cuando: h.creado_en, que: 'Pagado por Mercado Pago', quien: null, tono: 'ok' });
       } else if (h.evento === 'alias') {

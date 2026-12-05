@@ -302,8 +302,10 @@ export function PedidosWorkspace({ inicial, puedeSimular = false, puedeCargarRep
   // Arriba, los más nuevos (Leandro, 6/11/2026): lo que acaba de entrar se ve sin desplazar
   const visibles = (filtro === 'todos' ? pedidos : pedidos.filter((p) => origenClave(p) === filtro))
     .slice()
-    .sort((a, b) => String(b.creado_en).localeCompare(String(a.creado_en)));
-  const cols = ETAPAS.map((etapa) => ({ etapa, lista: visibles.filter((p) => etapa.estados.includes(p.estado)) }));
+    // primero, lo que el cliente ya se llevó y falta cobrar (lo entregó fiambrería, 5/12/2026)
+    .sort((a, b) => Number(!!b.retirado_en && b.estado === 'listo') - Number(!!a.retirado_en && a.estado === 'listo')
+      || String(b.creado_en).localeCompare(String(a.creado_en)));
+  const cols =ETAPAS.map((etapa) => ({ etapa, lista: visibles.filter((p) => etapa.estados.includes(p.estado)) }));
   const cuentaSinTomar = pedidos.filter(sinTomar).length;
   const porOrigen = useMemo(() => {
     const m: Record<string, number> = {};
@@ -579,11 +581,16 @@ function TarjetaPedido({ p, trabajando, onTomar, onAvanzar, onAbrir, onAsignar, 
           <b className="font-semibold">{nombrePropio(p.asignadoNombre).split(' ')[0] || 'Quien lo arma'} pregunta:</b> «{p.consultaSinVer.ultimo}» · Contestar
         </button>
       )}
-      {p.estado === 'listo' && !esDomicilio(p) && (
+      {p.estado === 'listo' && !esDomicilio(p) && (p.retirado_en ? (
+        // fiambrería se lo dio al cliente y ella no cobra: lo cobra la caja (5/12/2026)
+        <p className="mt-3 rounded-xl bg-marca px-3 py-2 text-sm font-semibold text-white">
+          Ya se lo llevó · lo entregó {nombrePropio(p.retiradoPorNombre) || 'fiambrería'} {haceCuanto(p.retirado_en)} · falta cobrar
+        </p>
+      ) : (
         <p className="mt-3 rounded-xl bg-ok px-3 py-2 text-sm font-semibold text-white">
           En la mesa de retiro{p.asignadoNombre ? ` · lo armó ${p.asignadoNombre}` : ''}{p.minutosArmado != null ? ` en ${p.minutosArmado} min` : ''}
         </p>
-      )}
+      ))}
       <div className="mt-3 flex min-w-0 items-center justify-between gap-2">
         <Responsable p={p} />
         <ImporteDelPedido p={p} />

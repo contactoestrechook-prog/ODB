@@ -461,6 +461,7 @@ const ESCRITAS: Seccion[] = [
           'Si el cliente pregunta algo en vez de contestar sí o no, lo ves en la pantalla («Escribió: …») y el bot le contesta. Si te contesta por teléfono o no tiene WhatsApp, anotá su respuesta con «Me dijo que sí» o «Me dijo que no». De 22 a 8 no sale ningún mensaje: la consulta queda en cola y sale a las 8.',
           'Un pedido incompleto marcado como listo llega mal al cliente y vuelve como reclamo: lo que no hay se corrige antes de finalizar.',
           'En fiambrería, la ventana del pedido tiene «No hay» en cada renglón (mismo funcionamiento: cuánto hay, en kilos, y si tenés algo parecido; el parecido se lo consulta al cliente quien arma el pedido). El pedido que tomaste con «Lo preparo» queda en la ventana en verde, «Lo estás preparando», sin sonar, hasta que tocás «Listo, ya está».',
+          'Fiambrería entrega lo que armó y nunca cobra (5/12/2026). En Salón › «Para entregar» están los retiros que armó fiambrería y el cliente todavía no se llevó: quién retira, cuándo y si ya está pago. Cuando se la dan, tocan «Entregado». Si falta cobrar, en Pedidos la tarjeta queda primera en Listos, en rojo, «Ya se lo llevó · falta cobrar», con el botón «Cobrar»: lo cobra la caja. Si ya estaba pago (Mercado Pago o PedidosYa), se cierra solo.',
         ],
       },
     ],

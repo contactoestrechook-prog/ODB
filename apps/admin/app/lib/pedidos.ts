@@ -32,6 +32,12 @@ export type PedidoCola = {
   tomado_por?: string | null;
   tomado_en?: string | null;
   tomadoPorNombre?: string | null;
+  /**
+   * Fiambrería se lo dio al cliente (5/12/2026: «nunca cobran ellas, pero sí la picada la tienen
+   * ellas y entregan»). En Listos: ya se lo llevó y falta cobrarlo en la caja.
+   */
+  retirado_en?: string | null;
+  retiradoPorNombre?: string | null;
   /** Quién lleva el envío (viene en la cola; lo usa «Despachar» para proponerlo). */
   repartidor_id?: string | null;
   repartidorNombre?: string | null;
@@ -126,6 +132,8 @@ export type Paso = { estado: string; label: string };
 export function siguientePaso(p: PedidoCola): Paso | null {
   if (['recibido', 'pagado'].includes(p.estado)) return { estado: 'en_preparacion', label: 'Preparar' };
   if (p.estado === 'en_preparacion') return { estado: 'listo', label: 'Marcar listo' };
+  // ya se lo llevó (lo entregó fiambrería): a la caja le queda cobrarlo (5/12/2026)
+  if (p.estado === 'listo' && !esDomicilio(p) && p.retirado_en) return { estado: 'entregado', label: 'Cobrar' };
   if (p.estado === 'listo') return esDomicilio(p) ? { estado: 'en_camino', label: 'Despachar' } : { estado: 'entregado', label: 'Entregado' };
   if (p.estado === 'en_camino') return { estado: 'entregado', label: 'Entregado' };
   return null;

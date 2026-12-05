@@ -16,6 +16,7 @@ import { argumentosDeEdicion, avisoParaQuienArma, type EdicionPedido, type Resul
 import { pasarAliasPendiente } from '../pedidos/alias-pendiente';
 import { ordenQuienLoArma, sistemaDe } from './quien-lo-arma';
 import { fichaParaQuienArma } from '../pedidos/ficha-armado';
+import { cobroAlEntregar, COBRADO_PARA_ENTREGAR_MS, leTocaAFiambreria, paraEntregar, yaPagado } from './fiambreria-entrega';
 import type { FilaConexion } from '../conexiones/conexiones';
 
 // OP SALÓN (Leandro, 5/11/2026). Tres trabajos del que está en el salón:
@@ -424,6 +425,80 @@ export class SalonService {
     return ((data ?? []) as any[])
       .map((p) => { const parte = parteDeFiambreria(p); return parte && { ...parte, mio: !!quien.sub && p.fiambreria_por === quien.sub }; })
       .filter(Boolean);
+  }
+
+  /** Los de fiambrería (por cualquiera de sus roles): lo que se les asigna a ellos es de fiambrería. */
+  private async losDeFiambreria(): Promise<Set<string>> {
+    const { data, error } = await this.db.from('usuarios').select('id').overlaps('roles', ['fiambreria']);
+    if (error) throw new BadRequestException(this.faltaMigracion(error.message));
+    return new Set(((data ?? []) as any[]).map((u) => String(u.id)));
+  }
+
+  private static readonly COLUMNAS_PARA_ENTREGAR = `id, estado, canal, origen, qr_retiro, total, forma_pago, pagado_en, notas, creado_en, listo_en, entregado_en, retirado_en,
+    asignado_a, fiambreria_por, sucursal_id, entrega_fecha, entrega_franja, destino_direccion, contacto_nombre, contacto_telefono, tiendanube_order_id,
+    cliente:clientes(nombre, telefono, mayorista), sucursal:sucursales(nombre),
+    items:pedidos_items(producto_id, cantidad, precio_unitario, producto:productos(sku, nombre, categoria:categorias(nombre)))`;
+
+  /**
+   * «Para entregar» (Leandro, 5/12/2026: «que sean ellas las que toquen entregado… nunca cobran
+   * ellas»): los retiros que armó fiambrería y el cliente todavía no se llevó (fiambreria-entrega.ts).
+   */
+  async fiambreriaParaEntregar(quien: Usuario) {
+    const propia = deSuSucursal(quien.rol) ? await this.sucursalDe(quien.sub) : null;
+    const ahora = Date.now();
+    let q = this.db.from('pedidos').select(SalonService.COLUMNAS_PARA_ENTREGAR)
+      .is('retirado_en', null)
+      .neq('canal', 'domicilio')
+      .or(`estado.eq.listo,and(estado.eq.entregado,entregado_en.gte."${new Date(ahora - COBRADO_PARA_ENTREGAR_MS).toISOString()}")`)
+      .order('listo_en', { ascending: true });
+    if (propia) q = q.or(`sucursal_id.eq.${propia},sucursal_id.is.null`);
+    const [{ data, error }, deFiambreria] = await Promise.all([q, this.losDeFiambreria()]);
+    if (error) throw new BadRequestException(this.faltaMigracion(error.message));
+    return ((data ?? []) as any[])
+      .filter((p) => leTocaAFiambreria(p, { esDeFiambreria, deFiambreria, ahora }))
+      .map((p) => paraEntregar(p, { esDeFiambreria }));
+  }
+
+  /**
+   * Fiambrería se lo dio al cliente. No cobra nunca: si falta cobrar, el pedido queda en Listos
+   * con «Ya se lo llevó · falta cobrar» para la caja; si ya estaba pago (Mercado Pago,
+   * PedidosYa), se cierra.
+   */
+  async fiambreriaEntregue(pedidoId: string, quien: Usuario) {
+    if (!pedidoId) throw new BadRequestException('Falta el pedido');
+    const { data, error } = await this.db.from('pedidos').select(SalonService.COLUMNAS_PARA_ENTREGAR).eq('id', pedidoId).maybeSingle();
+    if (error) throw new BadRequestException(this.faltaMigracion(error.message));
+    const p = data as any;
+    if (!p) throw new BadRequestException('No existe el pedido');
+    if (p.retirado_en) return { yaEstaba: true, cerrado: p.estado === 'entregado', faltaCobrar: p.estado !== 'entregado' };
+    if (!veTodoElArmado(quien)) {
+      const propia = deSuSucursal(quien.rol) ? await this.sucursalDe(quien.sub) : null;
+      if (propia && p.sucursal_id && p.sucursal_id !== propia) throw new ForbiddenException('Ese pedido es de otra sucursal');
+    }
+    const deFiambreria = await this.losDeFiambreria();
+    if (!leTocaAFiambreria(p, { esDeFiambreria, deFiambreria, ahora: Date.now() })) {
+      throw new BadRequestException(p.estado === 'listo' || p.estado === 'entregado'
+        ? 'Ese pedido no lo armó fiambrería: lo entrega la caja'
+        : 'Ese pedido todavía no está listo');
+    }
+    // ya pago por otro lado: se cierra sin tocar plata (el medio lo pone la base)
+    let cerrado = p.estado === 'entregado';
+    if (p.estado === 'listo' && yaPagado(p)) {
+      await this.pedidos.avanzar(pedidoId, 'entregado', quien.sub);
+      cerrado = true;
+    }
+    const ahora = new Date().toISOString();
+    const { data: filas, error: e } = await this.db.from('pedidos').update({ retirado_en: ahora, retirado_por: quien.sub ?? null })
+      .eq('id', pedidoId).is('retirado_en', null).select('id');
+    if (e) throw new BadRequestException(this.faltaMigracion(e.message));
+    if (filas?.length) {
+      const { error: eH } = await this.db.from('pedidos_historial').insert({
+        pedido_id: pedidoId, evento: 'retirado', estado_despues: cerrado ? 'entregado' : p.estado, usuario_id: quien.sub ?? null,
+        detalle: { por: 'fiambreria', falta_cobrar: !cerrado && !cobroAlEntregar(p).pagado },
+      });
+      if (eH) this.log.warn(`pedido ${p.qr_retiro ?? pedidoId}: no pude anotar en el historial que lo entregó fiambrería: ${eH.message}`);
+    }
+    return { yaEstaba: !filas?.length, cerrado, faltaCobrar: !cerrado && !cobroAlEntregar(p).pagado };
   }
 
   /** «Lo preparo»: el primero de fiambrería que lo toca queda a cargo y la ventana se va para todos. */
