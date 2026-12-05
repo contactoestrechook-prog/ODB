@@ -514,7 +514,7 @@ export class SalonService {
     let medido = true;
     if (gente.length) {
       const { data: conexiones, error: e } = await this.db.from('conexiones_equipo')
-        .select('usuario_id, aparato, ultima_senal, ultimo_uso, pantalla').in('usuario_id', gente.map((u) => String(u.id)));
+        .select('usuario_id, aparato, ultima_senal, ultimo_uso, pantalla, cerrada_en').in('usuario_id', gente.map((u) => String(u.id)));
       if (e) { medido = false; this.log.warn(`«quién lo arma» sale sin el sistema abierto: ${e.message}`); }
       for (const f of (conexiones ?? []) as (FilaConexion & { usuario_id: string })[]) {
         filas.set(f.usuario_id, [...(filas.get(f.usuario_id) ?? []), f]);

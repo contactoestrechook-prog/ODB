@@ -30,8 +30,20 @@ describe('sistemaDe', () => {
     expect(s.aparatos).toEqual(['celular']);
   });
 
-  it('señal de hace 4 minutos: ya no cuenta como abierto (la señal sale cada minuto, tope 3)', () => {
-    expect(sistemaDe([fila('celular', 4, 4)], AHORA).abierto).toBe(false);
+  // Leandro, 5/12/2026: «Tiene que quedar siempre abierto, ya lo hablamos». Juan Pablo no podía
+  // asignarles a los chicos: salían del programa sin cerrarlo y a los 3 minutos figuraban cerrados
+  it('salió del programa sin cerrarlo (el celular guardado hace 40 min): sigue abierto, en el celular', () => {
+    const s = sistemaDe([fila('celular', 40, 44)], AHORA);
+    expect(s).toMatchObject({ abierto: true, aparatos: ['celular'], salioEn: null });
+  });
+
+  it('tocó «Salir»: cerrado, con la hora en que salió', () => {
+    const s = sistemaDe([{ ...fila('celular', 40, 44), cerrada_en: hace(39) }], AHORA);
+    expect(s).toMatchObject({ abierto: false, salioEn: hace(39) });
+  });
+
+  it('entró ayer y hoy no: cerrado', () => {
+    expect(sistemaDe([fila('celular', 600, 600)], AHORA).abierto).toBe(false);
   });
 
   it('nunca entró desde que se mide: cerrado y sin última vez', () => {

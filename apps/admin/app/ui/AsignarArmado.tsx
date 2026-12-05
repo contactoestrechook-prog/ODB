@@ -4,8 +4,7 @@ import { useEffect, useState } from 'react';
 import { Aviso, Boton, Selector } from './kit';
 import { imprimirComanda } from '../lib/comanda';
 import { haceCuanto, type PedidoCola } from '../lib/pedidos';
-import { dondeLoTiene, sistemaEnPalabras, ultimaVezEnPalabras, type SistemaDe } from '../lib/conexiones';
-import { fechaISO } from '../lib/formato';
+import { dondeLoTiene, salioHoy, sistemaEnPalabras, ultimaVezEnPalabras, type SistemaDe } from '../lib/conexiones';
 import { nombrePropio } from './salon/comun';
 
 // «¿A quién se le asigna?» (op salón, 5/11/2026). En la caja, con la comanda
@@ -79,9 +78,9 @@ export function AsignarArmado({ p, onAsignado }: { p: PedidoCola; onAsignado: ()
   // el elegido (o el que ya lo tiene) sin ninguna pantalla abierta: no lo va a ver
   const quien = (gente ?? []).find((g) => g.id === elegido) ?? null;
   const sinPantalla = quien?.sistema && !quien.sistema.abierto && !recien ? quien : null;
-  // lo cerró hoy (el celular bloqueado, por ejemplo): al abrirlo le aparece solo.
-  // Se avisa igual, pero suave; lo fuerte es para quien no lo abrió en todo el día
-  const cerroHoy = !!sinPantalla?.sistema?.ultimaVez && fechaISO(sinPantalla.sistema.ultimaVez) === fechaISO(sinPantalla.sistema.ahora);
+  // salió hoy con «Salir» (5/12/2026: con el celular guardado sigue abierto): al volver a
+  // entrar le aparece solo. Se avisa igual, pero suave; lo fuerte es para quien no lo abrió en todo el día
+  const cerroHoy = salioHoy(sinPantalla?.sistema);
   // los de su misma área que sí lo tienen abierto (la compu de fiambrería, por ejemplo)
   const conPantalla = sinPantalla
     ? (gente ?? []).filter((g) => g.id !== sinPantalla.id && g.sistema?.abierto && areaDe(g) === areaDe(sinPantalla)).slice(0, 2)

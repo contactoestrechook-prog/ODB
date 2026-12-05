@@ -55,13 +55,31 @@ export class ConexionesService {
     }
   }
 
+  /**
+   * Tocó «Salir» en ese aparato (5/12/2026): desde ahora figura cerrado ahí, hasta que vuelva a
+   * entrar. Nunca falla: salir no puede quedar trabado por esto.
+   */
+  async salir(usuarioId: string, crudo: unknown): Promise<void> {
+    const aparato = aparatoValido(crudo);
+    if (!usuarioId || !aparato) return;
+    // la próxima señal (cuando vuelva a entrar) se anota enseguida, sin esperar el minuto
+    this.anotado.delete(`${usuarioId}|${aparato}`);
+    try {
+      const { error } = await this.db.from('conexiones_equipo').update({ cerrada_en: new Date().toISOString() })
+        .eq('usuario_id', usuarioId).eq('aparato', aparato);
+      if (error) throw new Error(error.message);
+    } catch (e) {
+      this.log.warn(`no se pudo anotar que salió del sistema: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
   /** Todo el equipo activo: cómo está cada uno, la última vez y lo de hoy. */
   async listar() {
     const ahora = Date.now();
     const hoy = diaDe(ahora);
     const [usuarios, conexiones, tramos, primero] = await Promise.all([
       this.db.from('usuarios').select('id, nombre, rol, roles, sucursal:sucursales(nombre)').eq('activo', true),
-      this.db.from('conexiones_equipo').select('usuario_id, aparato, ultima_senal, ultimo_uso, pantalla'),
+      this.db.from('conexiones_equipo').select('usuario_id, aparato, ultima_senal, ultimo_uso, pantalla, cerrada_en'),
       this.db.from('conexiones_tramos').select('usuario_id, aparato, desde, hasta').gte('hasta', new Date(inicioDelDia(hoy)).toISOString()),
       this.db.from('conexiones_tramos').select('desde').order('desde').limit(1).maybeSingle(),
     ]);

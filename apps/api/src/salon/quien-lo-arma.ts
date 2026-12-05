@@ -20,6 +20,8 @@ export type SistemaDe = {
   aparatos: string[];
   /** la última vez que el sistema estuvo abierto (null: nunca, desde que se mide) */
   ultimaVez: string | null;
+  /** cerrado porque tocó «Salir»: cuándo (5/12/2026) */
+  salioEn: string | null;
   /** la hora del servidor, para decir «hoy», «ayer» o «el 3/12» sin depender del reloj de la compu */
   ahora: string;
 };
@@ -28,7 +30,7 @@ export type SistemaDe = {
 export function sistemaDe(filas: FilaConexion[], ahora: number): SistemaDe {
   const p = estadoDePersona(filas, ahora);
   const abierto = p.estado === 'en_linea' || p.estado === 'sin_usar';
-  return { abierto, aparatos: p.aparatos, ultimaVez: p.ultimaSenal, ahora: new Date(ahora).toISOString() };
+  return { abierto, aparatos: p.aparatos, ultimaVez: p.ultimaSenal, salioEn: p.salioEn, ahora: new Date(ahora).toISOString() };
 }
 
 /**

@@ -202,7 +202,7 @@ export function QuienEstaConectado({ inicial }: { inicial: Conexiones | null }) 
       <Tarjeta relleno={false} className="overflow-hidden">
         <TarjetaCabecera
           titulo="Quién está conectado"
-          sub="En línea: lo usó en los últimos 5 minutos. Abierto, sin usar: lo tiene abierto, pero hace más de 5 minutos que nadie lo toca."
+          sub="En línea: lo usó en los últimos 5 minutos. Abierto, sin usar: entró hoy y no tocó «Salir» (aunque tenga el celular guardado), pero hace más de 5 minutos que no lo toca."
         />
         {falla && (
           <Aviso tono="error" className="m-4" titulo={datos ? `No se pudo actualizar: esto es de las ${hora(datos.ahora)}` : 'No pude traer quién está conectado'} accion={<Boton tamano="chico" variante="secundario" onClick={cargar}>Reintentar</Boton>}>
