@@ -26,11 +26,12 @@ import { avisoDeLaBusqueda, avisoDeQuesoDeMaquina, comoEstaEnElCatalogo, noVaPor
 import { recortarBusqueda, topeDeBusqueda } from './tope-busqueda';
 import { audioDeclarado, estadoOgg } from './ogg';
 import { separarDelDia } from './dia';
-import { cambiosDeProductos, confirmadoConAgregado, empiezaConSi, entregaPorDefecto, faltantesNuevos, formaDePagoSola, lineaNoTengo, mismoPedido, noEsUnSi, notaFormaDePago, renglonNoTengo, repiteLaConfirmacion, respuestaFormaDePago, respuestaFormaDePagoConfirmado, respuestaPedidoConfirmado, resumenDelCambio, sinElCuando } from './proceso-pedido';
+import { cambiosDeProductos, confirmadoConAgregado, empiezaConSi, entregaPorDefecto, faltantesNuevos, formaDePagoSola, lineaNoTengo, mismoPedido, noContestaAlResumen, noEsUnSi, notaFormaDePago, renglonNoTengo, repiteLaConfirmacion, respuestaFormaDePago, respuestaFormaDePagoConfirmado, respuestaCambioEnElConfirmado, respuestaPedidoConfirmado, resumenDelCambio, sinElCuando } from './proceso-pedido';
 import { atiendeUnaPersona, avisoEsperaPorWhatsapp, decisionSesion, esperasParaAvisar, motivoDeSilencio, pideRespuesta } from './pausa';
 import { type ArchivoDelTurno, comprobanteYaRegistrado, conDatosDePago, datosDePagoParaResumen, leerImporteDelComprobante, type MensajeDeCharla, notasSinPagado, pedidoPorComprobante, respuestaAlComprobanteRepetido, respuestaPedidoPorComprobante, RE_LO_CONFIRMO, totalEfectivoDe } from './pago-confirma';
 import { aliasAlListo, bloqueDeAlias, datosParaTransferir, ESTADOS_ANTES_DE_LISTO, ESTADOS_LISTO, formaDePagoDeNotas, totalPorTransferencia } from '../pedidos/alias-al-listo';
 import { pedidoCompleto } from '../pedidos/alias-pendiente';
+import { diaLegible } from '../pedidos/editar-pedido';
 import { SupabaseClient } from '@supabase/supabase-js';
 import Anthropic from '@anthropic-ai/sdk';
 import { Cron } from '@nestjs/schedule';
@@ -2545,6 +2546,18 @@ export class BotService {
           if (ctx.fallos?.get('__pedido_creado__') === 1) { out = { error: 'El pedido ya quedó confirmado en este turno: no prepares otro. La respuesta al cliente la arma el sistema.' }; break; }
           // las notas salen en el resumen que lee el cliente: nunca «pagado» (5/10/2026)
           if (input && typeof input.notas === 'string') input.notas = notasSinPagado(input.notas);
+          // CONFIRMADO ES CONFIRMADO (Leandro, 7/12/2026: «si una vez dijo confirmado, ya está confirmado y
+          // no hace más preguntas»): lo que manda del mismo pedido ya confirmado va a ese pedido, sin otro
+          // resumen ni «¿Lo confirmo?» (con otro resumen, su «sí» armaba un segundo pedido)
+          if (!ctx.deLaCaja && !ctx.archivo && !ctx.archivoUrl && !ctx.fija?.datosPago) {
+            const enElConfirmado = await this.anotarEnElConfirmado(telefono, linea, input);
+            if (enElConfirmado) {
+              ctx.fallos?.set('__pedido_creado__', 1);
+              out = enElConfirmado.out;
+              if (ctx.fija && enElConfirmado.respuesta) { ctx.fija.texto = enElConfirmado.respuesta; ctx.fija.operacion = true; }
+              break;
+            }
+          }
           out = await this.prepararPedido(telefono, linea, input, ctx.textoCliente, ctx.ultimoBot, ctx.ultimosCliente, ctx.ultimosBot, { casaEscribio: ctx.casaEscribio === true });
           ctx.fallos?.set('__preparado__', 1);
           // «RECIBIDO.» NO SE PISA (5/10/2026, mensaje 22 de Pablo): con un
@@ -2563,11 +2576,13 @@ export class BotService {
           // se pudo tomar o un envío que pasa a retiro no se confirman sin que lo vea.
           const yaConfirmo = input?.ya_confirmo === true || empiezaConSi(ctx.textoCliente ?? '');
           if (prep?.cotizacionId && prep.anterior && yaConfirmo && !ctx.deLaCaja && !ctx.archivo && !ctx.archivoUrl && !ctx.fija?.datosPago) {
-            // contesta al pedido que le pasó el bot: su último mensaje propio (no el de una persona de la
-            // casa) es ese «¿Lo confirmo?» con ese total
-            const ultimoPropio = String([...(ctx.historial ?? [])].reverse().find((m: any) => m?.role === 'assistant' && !m?.de)?.content ?? ctx.ultimoBot ?? '');
+            // contesta al pedido que le pasó el bot (no una persona de la casa): su último «¿Lo confirmo?»
+            // con ese total, aunque después le haya contestado algo o pedido la dirección (Caro, 7/12/2026:
+            // «si una vez dijo confirmado, ya está confirmado y no hace más preguntas»; noContestaAlResumen)
+            const delBot = (ctx.historial ?? []).filter((m: any) => m?.role === 'assistant' && !m?.de)
+              .map((m: any) => typeof m?.content === 'string' ? m.content : Array.isArray(m?.content) ? m.content.map((b: any) => b?.type === 'text' ? String(b.text ?? '') : '').join('\n') : '');
             const motivo = noEsUnSi(ctx.textoCliente ?? '')
-              || (!RE_LO_CONFIRMO.test(ultimoPropio) || !contieneMonto(ultimoPropio, Number(prep.anterior.total)) ? 'el último mensaje del bot no es ese pedido' : '')
+              || noContestaAlResumen(delBot.length ? delBot : [String(ctx.ultimoBot ?? '')], Number(prep.anterior.total))
               // lo que no hay frena solo si todavía no se lo dijo (Nacho, 5/12/2026: el Chandon ya lo sabía)
               || (prep.faltaAlgoNuevo ? 'hay algo que no tenemos y no se lo dijimos' : '')
               || (prep.avisoFecha ? 'la fecha no se pudo tomar' : '')
@@ -3655,7 +3670,8 @@ export class BotService {
     const lineaEfectivo = (cot as any).totalEfectivo ? `En efectivo o transferencia: $${pesos((cot as any).totalEfectivo)}.` : null;
     const lineaEntrega = tipo === 'domicilio' ? `Envío sin cargo a ${direccion}.${nombre ? ` Recibe ${nombre}.` : ''}` : `Retiro en la sucursal Saint Thomas.${nombre ? ` Retira ${nombre}.` : ''}`;
     const lineaMinimo = noLlegaAlEnvio ? `El envío es para pedidos desde $${pesos(envioMinimo())}: queda para retirar.` : null;
-    const lineaFecha = fecha ? `Entrega: ${fecha}${franja ? ' por la ' + franja : ''}.` : null;
+    // el día como se dice («lunes 7/12»), nunca «2026-12-07» (Caro, 6/12/2026)
+    const lineaFecha = fecha ? `Entrega: ${diaLegible(fecha)}${franja ? ' por la ' + franja : ''}.` : null;
     // la forma de pago queda en las notas para el local, pero no se le repite al cliente (10/10/2026)
     const indicaciones = notasParaElCliente(sinAclaraciones(input.notas));
     // EL CAMBIO, SIN LA LISTA DE NUEVO (Leandro, 5/12/2026: «no tiene que dar vueltas, no tiene que
@@ -3749,6 +3765,102 @@ export class BotService {
     return pagos?.error || recientes?.error ? 'la base no contestó'
       : (Array.isArray(pagos?.data) ? pagos.data.length : pagos?.data ? 1 : 0) > 0 ? 'hay un pago abierto'
         : recientes?.data ? 'hay un pedido confirmado hace menos de 15 min' : '';
+  }
+
+  /**
+   * CONFIRMADO ES CONFIRMADO (Leandro, 7/12/2026: «si una vez dijo confirmado, ya está confirmado y no
+   * hace más preguntas»). Si el último pedido de esta charla (de hoy, últimas 6 h) ya está confirmado y
+   * lo que manda el cliente es del MISMO pedido (comparte productos), el cambio va directo a ese pedido
+   * con editar_pedido (la misma función de la pantalla: stock, precio, total e historial, todo junto) y
+   * se le contesta qué quedó. Antes le iba otro resumen con «¿Lo confirmo?» y su «sí» armaba un segundo
+   * pedido. Retiro ↔ envío no se cambia desde acá: queda en las notas del pedido y avisado al equipo.
+   * null = no hay pedido confirmado a la vista o es otro pedido: sigue el camino de siempre.
+   */
+  private async anotarEnElConfirmado(telefono: string, linea: string, input: any): Promise<{ out: any; respuesta?: string } | null> {
+    try {
+      const hoyBA = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
+      const desde = new Date(Math.max(Date.now() - 6 * 3600_000, Date.parse(`${hoyBA}T00:00:00-03:00`))).toISOString();
+      const { data: cot } = await this.db.from('bot_cotizaciones').select('id, pedido_id, confirmada_en, creada_en')
+        .eq('telefono', telefono).eq('linea', linea).gte('creada_en', desde)
+        .order('creada_en', { ascending: false }).limit(1).maybeSingle();
+      if (!cot?.pedido_id) return null;
+      const { data: ped } = await this.db.from('pedidos').select('id, qr_retiro, estado, canal, destino_direccion, entrega_fecha, entrega_franja, notas, total')
+        .eq('id', cot.pedido_id).maybeSingle();
+      if (!ped?.id || ['cancelado', 'entregado'].includes(String(ped.estado))) return null;
+      const { data: filas } = await this.db.from('pedidos_items').select('producto_id, cantidad, productos(sku, nombre)').eq('pedido_id', ped.id);
+      const actuales = (Array.isArray(filas) ? filas : []).map((f: any) => ({ productoId: String(f.producto_id), sku: String(f.productos?.sku ?? ''), cantidad: Number(f.cantidad) }));
+      const nuevos = agruparItems((Array.isArray(input?.items) ? input.items : [])
+        .map((i: any) => ({ sku: String(i?.sku ?? '').trim(), cantidad: Number(i?.cantidad) }))
+        .filter((i: any) => i.sku && Number.isFinite(i.cantidad) && i.cantidad > 0));
+      // otro pedido, el camino de siempre: lo dice el modelo («otra picada para el sábado») o no comparte
+      // ni la mitad de lo confirmado (no se saca medio pedido por un pedido nuevo que repite un producto)
+      if (input?.otro_pedido === true || !actuales.length) return null;
+      const enComun = actuales.filter((a) => nuevos.some((n) => n.sku === a.sku)).length;
+      if (!enComun || enComun * 2 < actuales.length) return null;
+      const codigo = String(ped.qr_retiro ?? '');
+
+      // los productos: lo que cambia de cantidad, lo que ya no va y lo que se suma
+      const renglones: { producto_id: string; antes: number; cantidad: number }[] = [];
+      for (const a of actuales) {
+        const n = nuevos.find((x) => x.sku === a.sku);
+        if ((n?.cantidad ?? 0) !== a.cantidad) renglones.push({ producto_id: a.productoId, antes: a.cantidad, cantidad: n?.cantidad ?? 0 });
+      }
+      const sumados = nuevos.filter((n) => !actuales.some((a) => a.sku === n.sku));
+      if (sumados.length) {
+        const { data: prods } = await this.db.from('productos').select('id, sku').in('sku', sumados.map((x) => x.sku));
+        for (const x of sumados) {
+          const prod = (Array.isArray(prods) ? prods : []).find((p: any) => p?.sku === x.sku);
+          if (!prod?.id) return null; // no se encuentra: el resumen de siempre lo dice
+          renglones.push({ producto_id: String(prod.id), antes: 0, cantidad: x.cantidad });
+        }
+      }
+
+      // la entrega y las indicaciones
+      const campos: Record<string, string> = {};
+      const tipo = String(input?.tipo ?? '').trim();
+      const direccion = campoLimpio(input?.direccion);
+      const fecha = campoLimpio(input?.entrega_fecha);
+      const franja = ['mañana', 'tarde'].includes(input?.entrega_franja) ? String(input.entrega_franja) : '';
+      if (/^\d{4}-\d{2}-\d{2}$/.test(fecha) && fecha >= hoyBA && fecha !== String(ped.entrega_fecha ?? '').slice(0, 10)) campos.entrega_fecha = fecha;
+      if (franja && franja !== String(ped.entrega_franja ?? '')) campos.entrega_franja = franja;
+      const esEnvio = String(ped.canal) === 'domicilio';
+      const igual = (a: unknown, b: unknown) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
+      if (tipo === 'domicilio' && direccion && esEnvio && !igual(direccion, ped.destino_direccion)) campos.destino_direccion = direccion;
+      const pasaA: 'envio' | 'retiro' | null = tipo === 'domicilio' && !esEnvio && direccion ? 'envio' : tipo === 'pickup' && esEnvio ? 'retiro' : null;
+      const otraEntrega = pasaA === 'envio' ? `Pidió envío a ${direccion} (era para retirar)` : pasaA === 'retiro' ? 'Pidió retirarlo en la sucursal (era con envío)' : '';
+      const nota = notasSinPagado(campoLimpio(input?.notas));
+      const notaNueva = nota && !String(ped.notas ?? '').toLowerCase().includes(nota.toLowerCase()) ? nota : '';
+      const agregar = [otraEntrega, notaNueva].filter(Boolean);
+      if (agregar.length) campos.notas = [String(ped.notas ?? '').trim(), ...agregar].filter(Boolean).join(' · ').slice(0, 2000);
+
+      if (!renglones.length && !Object.keys(campos).length) {
+        return { out: { ok: true, codigo, aviso: `El pedido ${codigo} ya está confirmado y no cambia nada: no armes otro resumen ni repitas la confirmación. Si preguntó algo, contestalo en una línea; si no, no_contestar.` } };
+      }
+      const { data, error } = await this.db.rpc('editar_pedido', { p_pedido: ped.id, p_renglones: renglones, p_campos: campos, p_usuario: null });
+      if (error || !data) {
+        const msg = String(error?.message ?? 'sin respuesta');
+        this.log.warn(`el cambio de ${telefono} en el pedido ${codigo} (ya confirmado) no entró: ${msg}`);
+        const falta = /No alcanza (.+?) en la sucursal: para este pedido hay ([\d,.]+)/.exec(msg);
+        if (falta) return { out: { error: `No alcanza ${falta[1]}: para este pedido hay ${falta[2]}. Decíselo en una línea, sin otro resumen.` }, respuesta: `De ${falta[1]} no me alcanza: para tu pedido hay ${falta[2]}.` };
+        // ya pagado o ya salió: lo nuevo va en otro pedido (el camino de siempre)
+        if (/pagado|sali[oó]|entreg/i.test(msg)) return null;
+        await this.db.from('bot_notas_equipo').insert({ linea, telefono, nota: `Pedido ${codigo}: el cliente pidió cambiarlo por WhatsApp después de confirmarlo y no se pudo solo (${msg.slice(0, 120)}). Miralo en la charla.` }).then(() => null, () => null);
+        return { out: { ok: true, codigo, aviso: 'El cambio quedó avisado al local. La respuesta la arma el sistema.' }, respuesta: `Listo, lo anoté para el pedido ${codigo}: lo ve el local.` };
+      }
+      const r: any = data;
+      const respuesta = respuestaCambioEnElConfirmado({
+        codigo, productos: (Array.isArray(r.productos) ? r.productos : []).map((x: any) => ({ nombre: String(x?.nombre ?? ''), antes: Number(x?.antes), despues: Number(x?.despues) })),
+        direccion: campos.destino_direccion ?? null, pasaA, direccionPedida: direccion,
+        dia: campos.entrega_fecha ? diaLegible(campos.entrega_fecha) : null, franja: campos.entrega_franja ?? null,
+        nota: notaNueva || null, total: Number(r.total), totalAntes: Number(r.totalAntes), pesos,
+      });
+      this.log.log(`pedido ${codigo} (ya confirmado) cambiado por lo que mandó ${telefono}: ${respuesta}`);
+      await this.db.from('bot_notas_equipo').insert({ linea, telefono, nota: `Pedido ${codigo}: el cliente lo cambió por WhatsApp después de confirmarlo. ${respuesta.replace(/^Listo, anotado en el pedido \S+\.\s*/, '')}${pasaA ? ' OJO: cambiá a mano retiro/envío.' : ''}`.slice(0, 500) }).then(() => null, () => null);
+      return { out: { ok: true, codigo, total: Number(r.total), aviso: `El pedido ${codigo} ya estaba confirmado: el cambio quedó en ese pedido. No prepares otro ni pidas confirmación. La respuesta la arma el sistema.` }, respuesta };
+    } catch (e: any) {
+      this.log.warn(`anotarEnElConfirmado ${telefono}: ${e?.message ?? e}`);
+      return null;
+    }
   }
 
   /**

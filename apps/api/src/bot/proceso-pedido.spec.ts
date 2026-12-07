@@ -12,7 +12,7 @@ import { RE_PEDIDO_CONFIRMADO } from './bot.service';
 import { BotService } from './bot.service';
 import { aceptaElResumen, cambiaLaModalidad, siConAgregado } from './cierre-con-dato';
 import { packDelProveedor, presentacionProducto } from './comercio';
-import { cambiosDeProductos, confirmadoConAgregado, empiezaConSi, entregaPorDefecto, faltantesNuevos, lineaNoTengo, noEsUnSi, renglonNoTengo, repiteLaConfirmacion, respuestaPedidoConfirmado, sinElCuando } from './proceso-pedido';
+import { cambiosDeProductos, confirmadoConAgregado, empiezaConSi, entregaPorDefecto, faltantesNuevos, lineaNoTengo, noContestaAlResumen, noEsUnSi, renglonNoTengo, repiteLaConfirmacion, respuestaPedidoConfirmado, sinElCuando } from './proceso-pedido';
 
 process.env.ANTHROPIC_API_KEY ??= 'test';
 
@@ -546,5 +546,183 @@ describe('CANDADO · un pack es como viene del proveedor (5/12/2026)', () => {
     // en almacén no: el bulto de 12 tripacks no es «un pack de Oreo»
     expect(de('L555').packProveedor).toBeUndefined();
     expect(de('L555').cajaProveedor).toBeUndefined();
+  });
+});
+
+// ============================================================
+// «SI UNA VEZ DIJO CONFIRMADO, YA ESTÁ CONFIRMADO Y NO HACE MÁS PREGUNTAS» (Leandro, 7/12/2026).
+// La charla real de Caro, 6/12 20:16: al «¿Lo confirmo?» preguntó si había delivery, el bot le pidió
+// la dirección y ella mandó «Si» + la dirección + «Gracias!!!». El bot le volvió a preguntar «¿Lo
+// confirmo?» y el pedido lo cargó la caja (DOM-3F592439AB12).
+// ============================================================
+const EMPANADAS = [
+  { sku: 'EMP-CARNE', nombre: 'Empanadas El Zamorano Carne x6un', cantidad: 1, precioUnitario: 21000, subtotal: 21000, renglon: '1 × $21.000 c/u = $21.000', alcanzaElStock: true },
+  { sku: 'EMP-CORDERO', nombre: 'Empanadas El Zamorano Cordero x6un', cantidad: 1, precioUnitario: 21000, subtotal: 21000, renglon: '1 × $21.000 c/u = $21.000', alcanzaElStock: true },
+  { sku: 'EMP-JYQ', nombre: 'Empanadas El Zamorano Jamon y Queso x6un', cantidad: 2, precioUnitario: 21000, subtotal: 42000, renglon: '2 × $21.000 c/u = $42.000', alcanzaElStock: true },
+  { sku: 'EMP-POLLO', nombre: 'Empanadas El Zamorano Pollo x6un', cantidad: 2, precioUnitario: 21000, subtotal: 42000, renglon: '2 × $21.000 c/u = $42.000', alcanzaElStock: true },
+];
+const RESUMEN_CARO = '• Empanadas El Zamorano Carne x6un — 1 × $21.000 c/u = $21.000\n• Empanadas El Zamorano Cordero x6un — 1 × $21.000 c/u = $21.000\n• Empanadas El Zamorano Jamon y Queso x6un — 2 × $21.000 c/u = $42.000\n• Empanadas El Zamorano Pollo x6un — 2 × $21.000 c/u = $42.000\nTotal: $126.000\nRetiro en la sucursal Saint Thomas. Retira Caro St Ese 189 Justo.\n¿Lo confirmo?';
+const DELIVERY_CARO = 'Sí, hay delivery y es sin cargo porque tu pedido supera los $70.000. Sale mañana lunes desde las 11:00. ¿Me pasás la dirección de entrega?';
+const HILO_CARO = [
+  { role: 'user', content: 'Hola. Quería saber si tienen empanadas del Zamorano y precio' },
+  { role: 'assistant', content: 'Buenas noches. Sí, tenemos empanadas El Zamorano x6 unidades, a $21.000 cada una:\n• Carne — $21.000\n• Cordero — $21.000\n• Jamón y Queso — $21.000\n• Pollo — $21.000\n• Verdura — $21.000' },
+  { role: 'user', content: 'Te pido \n1 carne\n1 cordero \n2 jyq\n2 pollo' },
+  { role: 'assistant', content: RESUMEN_CARO },
+  { role: 'user', content: 'Son para mañana. Tienen delivery o hay q buscarlas?' },
+  { role: 'assistant', content: DELIVERY_CARO },
+];
+const ANTERIOR_CARO = { id: 'cot-caro', items: EMPANADAS, total: 126000, tipo: 'pickup', direccion: null, nombre: 'Caro St Ese 189 Justo', notas: null, entrega_fecha: null, entrega_franja: null, resumen: RESUMEN_CARO, creada_en: hace(2), pedido_id: null, confirmada_en: null };
+const conEnvioCaro = (yaConfirmo: boolean) => tu('p', 'preparar_pedido', { tipo: 'domicilio', nombre: 'Caro', direccion: 'St Thomas este 189', items: EMPANADAS.map((r) => ({ sku: r.sku, cantidad: r.cantidad })), notas: '', entrega_fecha: '2026-12-07', entrega_franja: '', ya_confirmo: yaConfirmo });
+
+describe('CANDADO · confirmado es confirmado aunque el bot haya hablado en el medio (Caro, 7/12/2026)', () => {
+  beforeEach(() => { process.env.ANTHROPIC_API_KEY = 'test'; });
+  // la charla es del domingo 6/12/2026 a las 20:18 y pide para el lunes 7/12
+  beforeEach(() => { jest.useFakeTimers({ now: new Date('2026-12-06T20:18:28-03:00'), doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'hrtime', 'performance'] }); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  it('el sí contesta al resumen aunque después el bot haya contestado algo o pedido la dirección', () => {
+    const delBot = HILO_CARO.filter((m) => m.role === 'assistant').map((m) => m.content);
+    expect(noContestaAlResumen(delBot, 126000)).toBe('');
+    // preguntas de la entrega en el medio: el sí sigue siendo al pedido
+    for (const medio of ['¿A nombre de quién lo dejo?', 'Perfecto. ¿Para qué día lo querés?', '¿Lo retirás o te lo enviamos?', 'Estamos en Castex 3601, Canning.', '¿A qué hora te queda bien?']) {
+      expect([medio, noContestaAlResumen([RESUMEN_CARO, medio], 126000)]).toEqual([medio, '']);
+    }
+    // si después le ofreció otra cosa, el sí es a eso
+    expect(noContestaAlResumen([RESUMEN_CARO, 'De la de carne no tengo, ¿te sirve la de pollo?'], 126000)).not.toBe('');
+    expect(noContestaAlResumen([RESUMEN_CARO, '¿Querés sumar una gaseosa?'], 126000)).not.toBe('');
+    // otro pedido u otro total: no
+    expect(noContestaAlResumen([RESUMEN_CARO], 79500)).not.toBe('');
+    expect(noContestaAlResumen([DELIVERY_CARO], 126000)).not.toBe('');
+  });
+
+  it('Caro: «Si / St Thomas este 189 / Gracias!!!» confirma con el envío, sin otro «¿Lo confirmo?»', async () => {
+    const { s, db } = botConBase({ anterior: ANTERIOR_CARO, renglones: EMPANADAS, codigo: 'DOM-3F592439AB12' });
+    const c = enLaCharla('Si\nSt Thomas este 189\nGracias!!!', HILO_CARO);
+    await s.ejecutarHerramienta(conEnvioCaro(false), '242532525072503', 'pedidos', c);
+    expect(confirmaciones(db)).toHaveLength(1);
+    expect(confirmaciones(db)[0][1]).toMatchObject({ p_id: 'cot-nueva', p_modo: 'cambio' });
+    expect(c.fija.texto).toBe('Listo, pedido DOM-3F592439AB12 confirmado. Envío sin cargo a St Thomas este 189. Entrega: lunes 7/12.');
+    expect(c.fija.texto).not.toMatch(/¿Lo confirmo\?|•|2026-12-07/);
+  });
+
+  it('si en el medio el bot le ofreció otra cosa, el sí es a eso: va el cambio con «¿Lo confirmo?»', async () => {
+    const { s, db } = botConBase({ anterior: ANTERIOR_CARO, renglones: EMPANADAS, codigo: 'DOM-3F592439AB12' });
+    const hilo = [...HILO_CARO.slice(0, 5), { role: 'assistant', content: 'Sí, hay delivery. ¿Querés sumar una gaseosa?' }];
+    const c = enLaCharla('Si\nSt Thomas este 189', hilo);
+    const out: any = await s.ejecutarHerramienta(conEnvioCaro(true), '242532525072503', 'pedidos', c);
+    expect(confirmaciones(db)).toHaveLength(0);
+    expect(String(out?.content ?? '')).toMatch(/¿Lo confirmo\?/);
+  });
+
+  it('la fecha del resumen se lee como se dice: «lunes 7/12», nunca «2026-12-07»', async () => {
+    const { s } = botConBase({ renglones: EMPANADAS });
+    const out: any = await s.ejecutarHerramienta(conEnvioCaro(false), '242532525072503', 'pedidos', enLaCharla('Te pido para mañana', []));
+    expect(String(out?.content)).toContain('Entrega: lunes 7/12.');
+    expect(String(out?.content)).not.toContain('2026-12-07');
+  });
+
+  it('el prompt lo manda: el sí vale aunque en el medio le hayas pedido un dato', () => {
+    expect(SYSTEM_PEDIDOS).toContain('el sí vale aunque en el medio le hayas contestado algo o pedido un dato');
+    expect(SYSTEM_PEDIDOS).not.toContain('va a las notas y una línea: «Perfecto. ¿Lo confirmo?»');
+  });
+});
+
+describe('CANDADO · con el pedido confirmado, lo que manda va a ese pedido sin preguntar (7/12/2026)', () => {
+  beforeEach(() => { process.env.ANTHROPIC_API_KEY = 'test'; });
+  beforeEach(() => { jest.useFakeTimers({ now: new Date('2026-12-06T20:30:00-03:00'), doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'hrtime', 'performance'] }); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  const PEDIDO_CARO = { id: 'ped-caro', qr_retiro: 'DOM-3F592439AB12', estado: 'recibido', canal: 'domicilio', destino_direccion: 'St Thomas este 189', entrega_fecha: '2026-12-07', entrega_franja: null, notas: null, total: 126000 };
+  const ITEMS_CARO = EMPANADAS.map((r, i) => ({ producto_id: `p-${i}`, cantidad: r.cantidad, productos: { sku: r.sku, nombre: r.nombre } }));
+  function confirmado(o: { pedido?: any; edicion?: any; errorEdicion?: string } = {}) {
+    const db = dbPorOperacion({
+      bot_cotizaciones: { select: { data: { id: 'cot-dom', pedido_id: 'ped-caro', confirmada_en: new Date().toISOString(), creada_en: new Date().toISOString() } }, insert: { data: { id: 'cot-otra' }, error: null } },
+      pedidos: { select: { data: o.pedido ?? PEDIDO_CARO } },
+      pedidos_items: { select: { data: ITEMS_CARO } },
+      productos: { select: { data: [{ id: 'p-hielo', sku: 'HIELO-5' }] } },
+      bot_pagos_en_confirmacion: { select: { data: [] } },
+    });
+    db.rpc.mockImplementation(async (nombre: string) => nombre === 'editar_pedido'
+      ? (o.errorEdicion ? { data: null, error: { message: o.errorEdicion } } : { data: o.edicion ?? { cambios: 1, productos: [], totalAntes: 126000, total: 126000, estado: 'recibido', asignadoA: null }, error: null })
+      : { data: null, error: null });
+    const s: any = new BotService(db, { obtener: jest.fn() } as any, {} as any, {} as any, {} as any);
+    s.identificarCliente = jest.fn(async () => ({ existe: true, nombre: 'Caro' }));
+    s.nombreDeContacto = jest.fn(async () => 'Caro');
+    s.cotizarPedido = jest.fn(async () => ({ renglones: EMPANADAS, total: 126000, hayFaltantes: false, sucursalId: 'suc-1' }));
+    return { s, db };
+  }
+  const ediciones = (db: any) => db.rpc.mock.calls.filter((c: any[]) => c[0] === 'editar_pedido');
+  const pedir = (extra: any = {}, items: any[] = EMPANADAS.map((r) => ({ sku: r.sku, cantidad: r.cantidad }))) =>
+    tu('p', 'preparar_pedido', { tipo: 'domicilio', nombre: 'Caro', direccion: 'St Thomas este 189', items, notas: '', entrega_fecha: '2026-12-07', entrega_franja: '', ya_confirmo: false, ...extra });
+
+  it('«Que llegue a la tarde, tocá timbre en la casa 2»: va al pedido, sin otro resumen ni «¿Lo confirmo?»', async () => {
+    const { s, db } = confirmado();
+    const c = enLaCharla('Que llegue a la tarde, tocá timbre en la casa 2', [...HILO_CARO, { role: 'assistant', content: 'Listo, pedido DOM-3F592439AB12 confirmado. Envío sin cargo a St Thomas este 189. Entrega: lunes 7/12.' }]);
+    await s.ejecutarHerramienta(pedir({ entrega_franja: 'tarde', notas: 'Tocar timbre en la casa 2' }), '242532525072503', 'pedidos', c);
+    expect(ediciones(db)).toHaveLength(1);
+    expect(ediciones(db)[0][1]).toMatchObject({ p_pedido: 'ped-caro', p_renglones: [], p_campos: { entrega_franja: 'tarde', notas: 'Tocar timbre en la casa 2' }, p_usuario: null });
+    expect(c.fija.texto).toBe('Listo, anotado en el pedido DOM-3F592439AB12. Entrega: por la tarde. Tocar timbre en la casa 2.');
+    expect(c.fija.texto).not.toMatch(/¿Lo confirmo\?|•/);
+    // no se armó otro resumen
+    expect(db.escrituras.filter((e: any) => e.tabla === 'bot_cotizaciones' && e.op === 'insert')).toHaveLength(0);
+  });
+
+  it('«Sumame una bolsa de hielo»: se suma al pedido confirmado y dice el total nuevo', async () => {
+    const { s, db } = confirmado({ edicion: { cambios: 1, productos: [{ nombre: 'Hielo Bolsa 5 kg', antes: 0, despues: 1 }], totalAntes: 126000, total: 134000, estado: 'recibido', asignadoA: null } });
+    const c = enLaCharla('Sumame una bolsa de hielo', HILO_CARO);
+    await s.ejecutarHerramienta(pedir({}, [...EMPANADAS.map((r) => ({ sku: r.sku, cantidad: r.cantidad })), { sku: 'HIELO-5', cantidad: 1 }]), '242532525072503', 'pedidos', c);
+    expect(ediciones(db)[0][1].p_renglones).toEqual([{ producto_id: 'p-hielo', antes: 0, cantidad: 1 }]);
+    expect(c.fija.texto).toBe('Listo, anotado en el pedido DOM-3F592439AB12. Sumé 1 × Hielo Bolsa 5 kg. Total: $134.000.');
+  });
+
+  it('retiro → envío no se cambia solo: queda anotado en el pedido y avisado al equipo', async () => {
+    const { s, db } = confirmado({ pedido: { ...PEDIDO_CARO, canal: 'pickup', destino_direccion: null, qr_retiro: 'PICKUP-3F592439AB12' } });
+    const c = enLaCharla('Mandámelo a St Thomas este 189', HILO_CARO);
+    await s.ejecutarHerramienta(pedir(), '242532525072503', 'pedidos', c);
+    expect(ediciones(db)[0][1].p_campos).toMatchObject({ notas: 'Pidió envío a St Thomas este 189 (era para retirar)' });
+    expect(c.fija.texto).toBe('Listo, anotado en el pedido PICKUP-3F592439AB12. Va con envío a St Thomas este 189.');
+    expect(db.escrituras.find((e: any) => e.tabla === 'bot_notas_equipo')?.fila.nota).toMatch(/cambiá a mano retiro\/envío/);
+  });
+
+  it('si no alcanza el stock, se lo dice en una línea, sin otro resumen', async () => {
+    const { s, db } = confirmado({ errorEdicion: 'No alcanza Hielo Bolsa 5 kg en la sucursal: para este pedido hay 0' });
+    const c = enLaCharla('Sumame una bolsa de hielo', HILO_CARO);
+    await s.ejecutarHerramienta(pedir({}, [...EMPANADAS.map((r) => ({ sku: r.sku, cantidad: r.cantidad })), { sku: 'HIELO-5', cantidad: 1 }]), '242532525072503', 'pedidos', c);
+    expect(c.fija.texto).toBe('De Hielo Bolsa 5 kg no me alcanza: para tu pedido hay 0.');
+    expect(db.escrituras.filter((e: any) => e.tabla === 'bot_cotizaciones' && e.op === 'insert')).toHaveLength(0);
+  });
+
+  it('otro pedido (nada en común con el confirmado): el camino de siempre, con su resumen', async () => {
+    const { s, db } = confirmado();
+    const c = enLaCharla('Ahora quiero 2 fernet', HILO_CARO);
+    s.cotizarPedido = jest.fn(async () => ({ renglones: [{ sku: 'FERNET', nombre: 'Fernet Branca 750', cantidad: 2, precioUnitario: 15000, subtotal: 30000, renglon: '2 × $15.000 c/u = $30.000', alcanzaElStock: true }], total: 30000, hayFaltantes: false, sucursalId: 'suc-1' }));
+    const out: any = await s.ejecutarHerramienta(pedir({ tipo: 'pickup', direccion: '' }, [{ sku: 'FERNET', cantidad: 2 }]), '242532525072503', 'pedidos', c);
+    expect(ediciones(db)).toHaveLength(0);
+    expect(String(out?.content)).toMatch(/¿Lo confirmo\?/);
+  });
+
+  it('un pedido nuevo que repite un producto no toca el confirmado (otro_pedido, o menos de la mitad en común)', async () => {
+    const nuevo = (extra: any, items: any[]) => async () => {
+      const { s, db } = confirmado();
+      s.cotizarPedido = jest.fn(async () => ({ renglones: [EMPANADAS[0]], total: 21000, hayFaltantes: false, sucursalId: 'suc-1' }));
+      await s.ejecutarHerramienta(pedir(extra, items), '242532525072503', 'pedidos', enLaCharla('Quiero otra de carne para el miércoles', HILO_CARO));
+      return ediciones(db).length;
+    };
+    // 1 de 4 en común: es otro pedido, no se saca lo demás
+    expect(await nuevo({}, [{ sku: 'EMP-CARNE', cantidad: 2 }])()).toBe(0);
+    // lo dice el modelo
+    expect(await nuevo({ otro_pedido: true }, EMPANADAS.map((r) => ({ sku: r.sku, cantidad: r.cantidad })))()).toBe(0);
+  });
+
+  it('«sacá el cordero»: 3 de 4 siguen, se saca del confirmado y se lo dice', async () => {
+    const { s, db } = confirmado({ edicion: { cambios: 1, productos: [{ nombre: 'Empanadas El Zamorano Cordero x6un', antes: 1, despues: 0 }], totalAntes: 126000, total: 105000, estado: 'recibido', asignadoA: null } });
+    const c = enLaCharla('Sacá la de cordero', HILO_CARO);
+    await s.ejecutarHerramienta(pedir({}, EMPANADAS.filter((r) => r.sku !== 'EMP-CORDERO').map((r) => ({ sku: r.sku, cantidad: r.cantidad }))), '242532525072503', 'pedidos', c);
+    expect(ediciones(db)[0][1].p_renglones).toEqual([{ producto_id: 'p-1', antes: 1, cantidad: 0 }]);
+    expect(c.fija.texto).toBe('Listo, anotado en el pedido DOM-3F592439AB12. Saqué Empanadas El Zamorano Cordero x6un. Total: $105.000.');
+  });
+
+  it('el prompt lo manda', () => {
+    expect(SYSTEM_PEDIDOS).toContain('el sistema lo cambia en el pedido confirmado y le contesta. Nunca otro «¿Lo confirmo?»');
   });
 });

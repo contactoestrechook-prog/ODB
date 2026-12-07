@@ -1,3 +1,4 @@
+import { contieneMonto } from './cierre-con-dato';
 // ============================================================
 // EL PEDIDO POR WHATSAPP EN CUATRO PASOS (Leandro, 3/12/2026, con CANDADO: proceso-pedido.spec.ts
 // frena la publicación si se rompe).
@@ -212,6 +213,42 @@ export function empiezaConSi(texto: string): boolean {
 }
 const PALABRAS_DEL_SI = '(?:s+i+p?|dale+|ok(?:ey|is)?|perfecto|listo+|joya|genial|barbaro|de una|confirm(?:o|alo|ado|ada|amos)|va|claro|de acuerdo|buenisimo|excelente|👍|👌)';
 
+// ============================================================
+// EL SÍ AL RESUMEN VALE AUNQUE EL BOT HAYA HABLADO EN EL MEDIO (Leandro, 7/12/2026, con CANDADO:
+// «si una vez dijo confirmado, ya está confirmado y no hace más preguntas»). Caro, 6/12 20:16: al
+// «¿Lo confirmo?» preguntó si había delivery; el bot le contestó y le pidió la dirección; ella mandó
+// «Si» (citando la tarjeta del pedido), la dirección y «Gracias!!!». El sí con el cambio pedía que el
+// ÚLTIMO mensaje del bot fuera ese «¿Lo confirmo?»: le volvió a preguntar y el pedido lo tuvo que
+// cargar la caja. Ahora vale el último «¿Lo confirmo?» con ese total, si después el bot solo contestó
+// algo o preguntó por la entrega (dirección, nombre, día, hora, retiro o envío). Si después le ofreció
+// otra cosa («de esa no tengo, ¿te sirve la de 1 L?»), el sí es a eso y el pedido se muestra.
+// ============================================================
+
+// lo que el bot puede preguntar entre el resumen y el sí sin que el sí deje de ser al pedido: la entrega
+const RE_PREGUNTA_DE_LA_ENTREGA = /direcci[oó]n|\bcalle\b|domicilio|ubicaci[oó]n|\bzona\b|\bbarrio\b|\blote\b|\bpiso\b|\bdepto\b|entre calles|a nombre de qui[eé]n|qui[eé]n (?:lo |la |los |las )?(?:retira|recibe|pasa a buscar)|tu nombre|c[oó]mo te llam|qu[eé] d[ií]a|para cu[aá]ndo|a qu[eé] hora|qu[eé] horario|en qu[eé] franja|ma[nñ]ana o (?:a la )?tarde|\bretir\w*\b[^?]*\bo\b|\benv[ií]\w*\b[^?]*\bo\b/i;
+// lo que delata que el bot le ofreció otra cosa: el sí es a eso, no al pedido
+const RE_OFRECE_OTRA_COSA = /\bno (?:tengo|hay|nos queda)\b|sin stock|en lugar de|en vez de|te sirve|prefer[ií]s|\btengo (?:la|el|las|los)\b|quer[eé]s (?:que te (?:pase|anote|sume|cambie)|sumar|agregar|la\b|el\b|las\b|los\b|otr)/i;
+const RE_LO_CONFIRMO_DEL_BOT = /¿\s*lo confirmo\s*\?/i;
+
+/**
+ * ¿El sí de ahora NO contesta al resumen que está a la vista? `delBot`: lo que dijo el bot (no una
+ * persona de la casa), del más viejo al más nuevo; `total`: el del pedido a la vista. Devuelve por qué
+ * no (va al log), o '' si el sí es a ese pedido.
+ */
+export function noContestaAlResumen(delBot: string[], total: number): string {
+  const msgs = (delBot ?? []).map((m) => String(m ?? ''));
+  let i = -1;
+  for (let k = msgs.length - 1; k >= 0; k--) if (RE_LO_CONFIRMO_DEL_BOT.test(msgs[k])) { i = k; break; }
+  if (i < 0) return 'el bot no le pasó ese pedido';
+  if (!contieneMonto(msgs[i], total)) return 'el último «¿Lo confirmo?» no es ese pedido';
+  for (const m of msgs.slice(i + 1)) {
+    if (RE_OFRECE_OTRA_COSA.test(m)) return 'después del resumen el bot le ofreció otra cosa';
+    const otra = (m.match(/[^.!?\n]*\?/g) ?? []).find((p) => !RE_PREGUNTA_DE_LA_ENTREGA.test(p));
+    if (otra) return `después del resumen el bot le preguntó otra cosa («${otra.trim().slice(0, 60)}»)`;
+  }
+  return '';
+}
+
 /**
  * El mensaje sin el cuándo: el día y la hora («mañana», «el sábado», «a las 9», «18 hs») no son
  * cantidades ni otra entrega; los compara el modelo con la entrega del resumen. Para mirar si el
@@ -301,4 +338,45 @@ export function confirmadoConAgregado(base: string, o: { cambio?: string | null;
   const resto = m ? m[2].trim() : '';
   const primera = [cabeza, cambio ? punto(cambio) : '', nota ? `Anotado: ${punto(nota)}` : '', resto].filter(Boolean).join(' ');
   return respuesta ? `${primera}\n${punto(respuesta)}` : primera;
+}
+
+// ============================================================
+// CONFIRMADO ES CONFIRMADO (Leandro, 7/12/2026: «si una vez dijo confirmado, ya está confirmado y no
+// hace más preguntas»). Con el pedido ya confirmado, lo que el cliente manda del MISMO pedido (otro
+// día u hora, la dirección, una indicación, sumar o sacar algo) va directo a ese pedido
+// (anotarEnElConfirmado en bot.service.ts, con editar_pedido, la misma de la pantalla) y se le dice
+// qué quedó, sin otro resumen ni «¿Lo confirmo?».
+// ============================================================
+const conPunto = (t: string) => { const x = t.trim(); return /[.!?…]$/.test(x) ? x : `${x}.`; };
+
+/** Lo que se le contesta: «Listo, anotado en el pedido X: Sumé 2 × Hielo. Entrega: lunes 7/12. Total: $…». */
+export function respuestaCambioEnElConfirmado(p: {
+  codigo: string;
+  productos?: { nombre: string; antes: number; despues: number }[];
+  direccion?: string | null; // el envío a otra dirección
+  pasaA?: 'envio' | 'retiro' | null; // retiro ↔ envío: queda anotado (el canal lo cambia el local)
+  direccionPedida?: string | null;
+  dia?: string | null; // ya legible: «lunes 7/12»
+  franja?: string | null;
+  nota?: string | null;
+  total?: number | null;
+  totalAntes?: number | null;
+  pesos: (n: number) => string;
+}): string {
+  const cant = (n: number) => String(Number(n)).replace('.', ',');
+  const partes: string[] = [];
+  for (const r of p.productos ?? []) {
+    const antes = Number(r.antes) || 0;
+    const despues = Number(r.despues) || 0;
+    if (antes === 0) partes.push(`Sumé ${cant(despues)} × ${r.nombre}.`);
+    else if (despues === 0) partes.push(`Saqué ${r.nombre}.`);
+    else partes.push(`${r.nombre}: ${cant(despues)} en vez de ${cant(antes)}.`);
+  }
+  if (p.pasaA === 'envio') partes.push(`Va con envío a ${p.direccionPedida}.`);
+  else if (p.pasaA === 'retiro') partes.push('Lo retirás en la sucursal Saint Thomas.');
+  else if (p.direccion) partes.push(`Envío a ${p.direccion}.`);
+  if (p.dia || p.franja) partes.push(`Entrega: ${[p.dia, p.franja ? `por la ${p.franja}` : ''].filter(Boolean).join(' ')}.`);
+  if (p.nota) partes.push(conPunto(p.nota));
+  if (p.total != null && p.totalAntes != null && Math.round(Number(p.total)) !== Math.round(Number(p.totalAntes))) partes.push(`Total: $${p.pesos(Number(p.total))}.`);
+  return `Listo, anotado en el pedido ${p.codigo}.${partes.length ? ` ${partes.join(' ')}` : ''}`;
 }
