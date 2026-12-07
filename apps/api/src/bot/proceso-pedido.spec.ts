@@ -216,6 +216,10 @@ const pedirXL = (yaConfirmo: boolean) => tu('p', 'preparar_pedido', { tipo: 'pic
 
 describe('CANDADO · el sí confirma aunque traiga algo más (5/12/2026)', () => {
   beforeEach(() => { process.env.ANTHROPIC_API_KEY = 'test'; });
+  // las charlas son del 5/12/2026 y piden «para hoy»: el reloj se queda en ese día (sin esto, desde el
+  // 6/12 la fecha quedaba «pasada», el sí no confirmaba y el candado frenaba cualquier publicación)
+  beforeEach(() => { jest.useFakeTimers({ now: new Date('2026-12-05T11:00:00-03:00'), doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'hrtime', 'performance'] }); });
+  afterEach(() => { jest.useRealTimers(); });
 
   it('las respuestas de ese día son un sí; lo que dice que no, no', () => {
     for (const t of ['Perfecto\nMañaba a las 9 retiro', 'Sí, XL, a la tarde voy a buscarla, gracias.', 'Si\nUsted dónde están ubicados', 'Perfecto, con envío a Griller Canning. Av Mariano Castex 1148', 'Dale, lo paso a buscar después de las 18', 'No, nada más']) {
