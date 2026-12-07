@@ -62,6 +62,28 @@ export function lineaNoTengo(renglones: string[]): string {
   return `De esto no tengo: ${renglones.filter(Boolean).join(', ')}.`;
 }
 
+/**
+ * LO QUE NO HAY SE DICE UNA VEZ (Nacho, Barrio Santa Inés lote 76, 5/12/2026). Pidió 3 Chandon
+ * Delice y no había: el bot se lo dijo en el resumen, otra vez cuando sumó 2 Baron B y una tercera
+ * cuando Jaqui corrigió las Coronas. Y como ese último resumen traía «De esto no tengo», su
+ * «Transferencia. Confirmado» no confirmó: le volvió «¿Lo confirmo?».
+ * De lo que no hay, ¿qué no se le dijo todavía? Lo ya dicho es lo que estaba en un «De esto no
+ * tengo: …» que el bot le mandó (el pedido que vio o sus últimos mensajes). Se compara por las
+ * palabras del producto, no por la cantidad: no tener Chandon Delice es lo mismo con 3 que con 4.
+ */
+export function faltantesNuevos(renglones: string[], dichos: (string | null | undefined)[]): string[] {
+  const palabras = (t: string) => sinTildes(t).replace(/[^a-z0-9ñ]+/g, ' ').split(' ').filter((w) => w.length >= 3 && /[a-zñ]/.test(w));
+  const yaDicho = new Set(
+    dichos.flatMap((d) => String(d ?? '').split('\n'))
+      .filter((l) => /^de esto no tengo\s*:/.test(sinTildes(l.trim())))
+      .flatMap((l) => palabras(l.slice(l.indexOf(':') + 1))),
+  );
+  return renglones.filter((r) => {
+    const p = palabras(r);
+    return !p.length || p.some((w) => !yaDicho.has(w));
+  });
+}
+
 /** Lo que se le contesta al OK: una línea (más la del alias o la cuenta corriente, si corresponde). */
 export function respuestaPedidoConfirmado(codigo: string, extra?: string | null): string {
   const e = String(extra ?? '').trim();
@@ -76,7 +98,6 @@ export function respuestaPedidoConfirmado(codigo: string, extra?: string | null)
 // ============================================================
 export type FormaDePago = 'efectivo' | 'tarjeta' | 'transferencia' | 'link';
 
-const sinTildes = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 /** El mensaje es SOLO la forma de pago («efectivo», «pago con transferencia», «con mp», «tarjeta de débito, gracias»). */
 export function formaDePagoSola(texto: string | null | undefined): FormaDePago | null {
@@ -130,4 +151,154 @@ export function mismoPedido(a: { items?: any; tipo?: string | null } | null | un
   const firma = (x: any) => (Array.isArray(x?.items) ? x.items : []).map((r: any) => `${r?.sku ?? r?.producto_id}×${Number(r?.cantidad)}`).sort().join('|');
   const fa = firma(a);
   return !!fa && fa === firma(b);
+}
+
+// ============================================================
+// EL SÍ CONFIRMA, AUNQUE TRAIGA ALGO MÁS (Leandro, 5/12/2026, con CANDADO: proceso-pedido.spec.ts).
+// «El bot de ODB, cuando hacen un pedido, repite muchas veces antes de confirmarlo… No tiene que dar
+// vueltas, no tiene que volver a repetirle si lo confirma.» Ese día «Perfecto. Mañana a las 9
+// retiro» y «Sí, XL, a la tarde voy a buscarla» recibieron la lista entera otra vez con «¿Lo
+// confirmo?». Qué es un sí lo decide el modelo, que lee el mensaje entero. El código solo frena lo
+// que claramente NO es un sí (noEsUnSi; la base lo vuelve a controlar en confirmar_cotizacion_bot,
+// modos 'acepta' y 'cambio') y arma siempre igual el mensaje:
+//   - sí con un dato (hora, indicaciones, quién retira, cómo paga) → «Listo, pedido X confirmado.
+//     Anotado: …», y el dato va al pedido;
+//   - sí con una pregunta → la confirmación y la respuesta, en el mismo mensaje;
+//   - sí con un cambio (otro producto, cantidad, entrega) → se cambia y se confirma: «Listo, pedido
+//     X confirmado. Con el cambio: … Total: $…»;
+//   - un cambio sin sí → solo lo que cambió, el total y «¿Lo confirmo?» (resumenDelCambio). La
+//     lista entera va una sola vez.
+// ============================================================
+
+const sinTildes = (t: string) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const sinSaludo = (t: string) => t.replace(/^[¡!\s]+/, '').replace(/^(?:hola+|buenas|buen dia)[\s,.!]+/, '');
+
+// el «si» condicional: «si querés…», «si podés…», «si tenés…», «si me pasás…» (espejo de comercio.ts)
+const RE_SI_CONDICIONAL = /^si\s+(?:qui?er\w*|quisier\w*|p(?:o|ue)d\w*|t(?:e|ie)n(?:es|e|en|emos)\b|hay|sale\w*|necesit\w*|prefer\w*|fuera|era|vos|usted|me\s+(?:pas\w*|mand\w*|dec\w*|das|dej\w*)|te\s+(?:parece|sirve|queda|va|viene|conviene))\b/;
+// lo que dice que todavía no, o que no: esperas, dudas, negativas y cancelaciones
+const RE_TODAVIA_NO = /\b(?:cancel\w*|anul\w*|esper\w*|aguard\w*|olvid\w*|arrepent\w*|te (?:aviso|confirmo|digo|escribo|hablo|llamo)|lo (?:pienso|veo|consulto|charlo|hablo)|voy a (?:ver|pensar|consultar|chequear|hablar)|(?:ahora|todavia|aun) no|ya no|no (?:lo |la |los |las )?(?:quiero|necesito)|dejame (?:ver|pensar|consultar|chequear)|no se|no estoy segur\w*)\b/;
+// «no» al principio es no, salvo el cierre: «No, nada más», «No, así está bien», «No, es todo»
+const RE_EMPIEZA_CON_NO = /^(?:no|nop|nah)\b(?![\s,.!]*(?:nada mas|asi esta bien|esta bien|es todo|eso es todo|eso nomas)\b)/;
+
+/**
+ * ¿El mensaje NO acepta el pedido? Devuelve por qué (va al log), o '' si puede ser un sí. Lo que
+ * es un sí lo decide el modelo; esto solo frena lo que claramente no lo es.
+ */
+export function noEsUnSi(texto: string): string {
+  const crudo = String(texto ?? '').trim();
+  if (!crudo) return 'el mensaje está vacío';
+  // cada renglón es una frase: «Si\nUsted dónde están ubicados» no es un «si usted…» condicional
+  const t = sinSaludo(sinTildes(crudo).replace(/\s*\n+\s*/g, '. '));
+  if (RE_EMPIEZA_CON_NO.test(t)) return 'empieza con «no»';
+  if (RE_SI_CONDICIONAL.test(t)) return 'es un «si» condicional';
+  if (/(?:^|[^\p{L}])pará(?:$|[^\p{L}])/iu.test(crudo)) return 'dice «pará»';
+  const m = RE_TODAVIA_NO.exec(t);
+  if (m) return `dice «${m[0]}»`;
+  return '';
+}
+
+/**
+ * ¿Arranca con un sí? («Sí, XL…», «Perfecto. Mañana a las 9…», «Dale, …»), sin preguntar nada
+ * («Dale, ¿y si mejor la XL?» todavía pregunta) y sin decir que no.
+ */
+export function empiezaConSi(texto: string): boolean {
+  const crudo = String(texto ?? '').trim();
+  if (/[?¿]/.test(crudo) || noEsUnSi(crudo)) return false;
+  const renglones = sinTildes(crudo).split(/\n+/).map((r) => sinSaludo(r.trim())).filter(Boolean);
+  if (!renglones.length) return false;
+  // arranca con un sí, o un renglón entero es el sí: «Transferencia\nConfirmado» (Nacho, 5/12/2026)
+  return new RegExp(`^${PALABRAS_DEL_SI}(?=$|[\\s,.!:;])`, 'u').test(renglones[0])
+    || renglones.some((r) => new RegExp(`^${PALABRAS_DEL_SI}[\\s,.!👍👌]*$`, 'u').test(r));
+}
+const PALABRAS_DEL_SI = '(?:s+i+p?|dale+|ok(?:ey|is)?|perfecto|listo+|joya|genial|barbaro|de una|confirm(?:o|alo|ado|ada|amos)|va|claro|de acuerdo|buenisimo|excelente|👍|👌)';
+
+/**
+ * El mensaje sin el cuándo: el día y la hora («mañana», «el sábado», «a las 9», «18 hs») no son
+ * cantidades ni otra entrega; los compara el modelo con la entrega del resumen. Para mirar si el
+ * sí trae otro producto o pide envío en vez de retiro («a las 9 retiro» no son 9 de nada).
+ */
+export function sinElCuando(texto: string): string {
+  return String(texto ?? '')
+    // el día
+    .replace(/(?:\bpasado\s+)?\bma[nñ]ana\b|\b(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|hoy)\b/gi, ' ')
+    // «a las 9», «desde las 18», «tipo 10», «a la 1»
+    .replace(/\b(?:a|desde|antes\s+de|despu[eé]s\s+de|tipo|entre|para)\s+(?:las?\s+)?\d{1,2}(?:[:.]\d{2})?(?:\s*(?:hs?|horas?))?\b/gi, ' ')
+    .replace(/\blas?\s+\d{1,2}(?:[:.]\d{2})?\b/gi, ' ')
+    // «18 hs», «9:30», «10.30»
+    .replace(/\b\d{1,2}(?:[:.]\d{2})?\s*(?:hs?|horas?)\b|\b\d{1,2}[:.]\d{2}\b/gi, ' ');
+}
+
+export type RenglonDelPedido ={ sku?: unknown; nombre?: unknown; cantidad?: unknown; picanPersonas?: unknown; aclaracion?: unknown };
+
+const cantidadLegible = (n: unknown) => String(Number(n)).replace('.', ',');
+
+/**
+ * Lo que cambió en los productos entre el pedido que vio y el nuevo, en una frase:
+ * «1 × Picada ODB XL en lugar de Picada ODB XXL», «Sumé 2 × Hielo 5 kg», «Saqué Coca Cola Zero»,
+ * «Coca Cola 1,75 L: 6 en vez de 4». Vacía si los productos son los mismos.
+ * `mismoPedido`: comparten algún producto (si no comparten ninguno, es otro pedido: va la lista).
+ */
+export function cambiosDeProductos(antes: RenglonDelPedido[], despues: RenglonDelPedido[], nombrar: (r: RenglonDelPedido) => string): { frase: string; mismoPedido: boolean } {
+  const clave = (r: RenglonDelPedido) => String(r.sku ?? r.nombre ?? '');
+  const A = new Map<string, RenglonDelPedido>();
+  for (const r of antes ?? []) A.set(clave(r), r);
+  const D = new Map<string, RenglonDelPedido>();
+  for (const r of despues ?? []) D.set(clave(r), r);
+  const sacados = [...A.keys()].filter((k) => !D.has(k)).map((k) => A.get(k)!);
+  const sumados = [...D.keys()].filter((k) => !A.has(k)).map((k) => D.get(k)!);
+  const otraCantidad = [...D.keys()].filter((k) => A.has(k) && Number(A.get(k)!.cantidad) !== Number(D.get(k)!.cantidad));
+  const comparten = [...D.keys()].some((k) => A.has(k));
+  const conCantidad = (r: RenglonDelPedido) => `${cantidadLegible(r.cantidad)} × ${nombrar(r)}`;
+  let frase = '';
+  if (sacados.length === 1 && sumados.length === 1 && !otraCantidad.length) {
+    frase = `${conCantidad(sumados[0])} en lugar de ${nombrar(sacados[0])}`;
+  } else {
+    const partes = [
+      sumados.length ? `sumé ${sumados.map(conCantidad).join(', ')}` : '',
+      sacados.length ? `saqué ${sacados.map(nombrar).join(', ')}` : '',
+      ...otraCantidad.map((k) => `${nombrar(D.get(k)!)}: ${cantidadLegible(D.get(k)!.cantidad)} en vez de ${cantidadLegible(A.get(k)!.cantidad)}`),
+    ].filter(Boolean);
+    frase = partes.join('; ');
+    frase = frase ? frase.charAt(0).toUpperCase() + frase.slice(1) : '';
+  }
+  // un pedido de antes sin productos en común es otro pedido; con los mismos productos, el mismo
+  return { frase, mismoPedido: comparten || (!sacados.length && !sumados.length) };
+}
+
+/** El mensaje de un cambio sin el sí: lo que cambió, el total y «¿Lo confirmo?». La lista no se repite. */
+export function resumenDelCambio(lineas: (string | null | undefined | false)[]): string {
+  return [...lineas.filter(Boolean), '¿Lo confirmo?'].join('\n');
+}
+
+/**
+ * CONFIRMADO ES CONFIRMADO (5/12/2026): Fabiana mandó dos fotos después de «Listo, pedido
+ * PICKUP-53C0921BE319 confirmado.» y a cada una el bot le contestó otra vez «Tu pedido … quedó
+ * confirmado. Lo retirás a la tarde…». ¿La respuesta solo repite la confirmación de un pedido que
+ * el bot ya confirmó en esta charla? (sin pregunta y sin nada nuevo: cada oración es la
+ * confirmación, la entrega o un saludo). Entonces no sale.
+ */
+export function repiteLaConfirmacion(respuesta: string, historial: { role?: string; content?: unknown }[]): boolean {
+  const r = String(respuesta ?? '').trim();
+  if (!r || /[?¿•$]/.test(r)) return false;
+  const codigo = /\b((?:DOM|PICKUP|RET)-[0-9A-Z]{6,})\b/.exec(r)?.[1];
+  if (!codigo || !/confirmad/i.test(r)) return false;
+  const yaConfirmado = (historial ?? []).some((m) => m?.role === 'assistant' && String(m.content ?? '').includes(codigo) && /confirmad/i.test(String(m.content ?? '')));
+  if (!yaConfirmado) return false;
+  const oraciones = r.split(/(?<=[.!…])\s+|\n+/).map((o) => o.trim()).filter(Boolean);
+  const deLaConfirmacion = /confirmad|\b(?:lo|la|los|las) (?:retir|pas[aá]s a buscar|busc|recib)|\bretir[aá]s\b|\bte (?:lo|la|los|las) (?:llevamos|enviamos|mandamos)|\bte llega\b|\bgracias\b|\bquedo atent|\bcualquier cosa\b|\bnos vemos\b|\bque lo disfrut/i;
+  return oraciones.every((o) => deLaConfirmacion.test(o));
+}
+
+/** La confirmación con lo que el cliente sumó a su sí: el cambio, el dato anotado y la respuesta a su pregunta. */
+export function confirmadoConAgregado(base: string, o: { cambio?: string | null; nota?: string | null; respuesta?: string | null }): string {
+  const punto = (t: string) => (/[.!?…]$/.test(t) ? t : `${t}.`);
+  const cambio = String(o.cambio ?? '').trim();
+  const nota = String(o.nota ?? '').trim().replace(/^anotado:?\s*/i, '');
+  const respuesta = String(o.respuesta ?? '').trim();
+  // lo suyo va pegado a «Listo, pedido X confirmado.», antes del alias o la cuenta corriente
+  const m = /^([^\n]*?confirmado\.)\s*([\s\S]*)$/.exec(base.trim());
+  const cabeza = m ? m[1] : base.trim();
+  const resto = m ? m[2].trim() : '';
+  const primera = [cabeza, cambio ? punto(cambio) : '', nota ? `Anotado: ${punto(nota)}` : '', resto].filter(Boolean).join(' ');
+  return respuesta ? `${primera}\n${punto(respuesta)}` : primera;
 }

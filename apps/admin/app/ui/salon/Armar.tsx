@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { numero } from '../../lib/formato';
+import { sistemaEnPalabras, type SistemaDe } from '../../lib/conexiones';
 import { codigoDe, entregaDe, haceCuanto, type PedidoCola as PedidoDeLaCola } from '../../lib/pedidos';
 import { ArmadoPantalla } from '../ArmadoPantalla';
 import { AsignarArmado } from '../AsignarArmado';
@@ -25,7 +26,7 @@ type PedidoCola = PedidoDeLaCola & NovedadesDeArmado;
 // Colores de etapa, los mismos que en Pedidos: rojo = espera armador,
 // ciruela = se está armando, verde = en la mesa de retiro.
 
-type Preparador = { id: string; nombre: string; rol: string; area?: 'salon' | 'fiambreria' | 'deposito'; sucursal_id?: string | null };
+type Preparador = { id: string; nombre: string; rol: string; area?: 'salon' | 'fiambreria' | 'deposito'; sucursal_id?: string | null; sistema?: SistemaDe | null };
 // el área con que arma (19/11/2026: fiambrería y quien es de caja y también arma)
 const AREA = { salon: 'Salón', fiambreria: 'Fiambrería', deposito: 'Depósito' } as const;
 const areaDe = (g: Preparador) => AREA[g.area ?? (g.rol === 'op_salon' ? 'salon' : g.rol === 'fiambreria' ? 'fiambreria' : 'deposito')];
@@ -506,6 +507,8 @@ function Gente({ gente, armando, tiempos, ahora, nombreSuc, onVer }: {
             <p className="truncate text-xs text-tinta/60">
               {areaDe(g)}{variasSucursales && g.sucursal_id ? ` · ${sucursalCorta(nombreSuc.get(g.sucursal_id))}` : ''}
               {t ? ` · ${numero(t.pedidos)} ${t.pedidos === 1 ? 'pedido' : 'pedidos'}` : ''}
+              {/* 5/12/2026: si no tiene el sistema abierto, lo asignado no le aparece en ninguna pantalla */}
+              {sistemaEnPalabras(g.sistema) ? ` · ${sistemaEnPalabras(g.sistema)}` : ''}
             </p>
           </div>
           {pedido ? (

@@ -8,12 +8,16 @@ import { PedidosService } from '../pedidos/pedidos.service';
 import { ReemplazosService } from '../reemplazos/reemplazos.service';
 import { tiemposPorPreparador } from './tiempos';
 import { reservadoDelRenglon } from '../pedidos/sin-stock';
-import { aclaracionDe, aclaracionesDeNotas, sinAclaraciones } from '../comun/aclaraciones';
+import { aclaracionDe, aclaracionesDeNotas } from '../comun/aclaraciones';
 import { resumirLugares, tieneLugar, type FilaStockLugar } from './lugares';
 import { codigoDe, textoDeConsulta, textoDeDevuelto, textoDeRespuesta, type TipoAviso } from '../avisos/aviso-pedido';
 import { ladoDe, limpiarMensaje, MOTIVO_MINIMO, type Lado } from './consultas';
 import { argumentosDeEdicion, avisoParaQuienArma, type EdicionPedido, type ResultadoEdicion } from '../pedidos/editar-pedido';
 import { pasarAliasPendiente } from '../pedidos/alias-pendiente';
+import { ordenQuienLoArma, sistemaDe } from './quien-lo-arma';
+import { fichaParaQuienArma } from '../pedidos/ficha-armado';
+import { cobroAlEntregar, COBRADO_PARA_ENTREGAR_MS, diaBA, entregada, esDeFiambreriaParaRetirar, leTocaAFiambreria, limitesDelDia, paraEntregar, yaPagado } from './fiambreria-entrega';
+import type { FilaConexion } from '../conexiones/conexiones';
 
 // OP SALÓN (Leandro, 5/11/2026). Tres trabajos del que está en el salón:
 //  1. el stock y DÓNDE está cada cosa (stock.ubicacion, por sucursal);
@@ -52,6 +56,8 @@ export function parteDeFiambreria(p: any) {
   const items = ((p?.items ?? []) as any[]);
   const suyos = items.filter((it) => esDeFiambreria(it?.producto?.categoria?.nombre));
   if (!suyos.length) return null;
+  // quién retira, cuándo, el domicilio y el pago (Leandro, 5/12/2026, pedidos/ficha-armado.ts)
+  const ficha = fichaParaQuienArma(p);
   return {
     id: String(p.id),
     codigo: p.qr_retiro || String(p.id).slice(0, 8).toUpperCase(),
@@ -61,7 +67,9 @@ export function parteDeFiambreria(p: any) {
     origen: p.origen ?? null,
     cliente: p.cliente?.nombre || p.contacto_nombre || null,
     envio: p.canal === 'domicilio' ? (p.destino_direccion || 'dirección sin cargar') : null,
-    notas: p.notas ?? null,
+    // la nota sin lo que ya dice la ficha («Retira: …», la transferencia)
+    notas: ficha.notas,
+    ficha,
     sucursalId: p.sucursal_id ?? null,
     items: suyos.map((it) => ({
       productoId: it.producto_id ? String(it.producto_id) : null,
@@ -400,8 +408,9 @@ export class SalonService {
     const propia = deSuSucursal(quien.rol) ? await this.sucursalDe(quien.sub) : null;
     let q = this.db
       .from('pedidos')
-      .select(`id, estado, canal, origen, qr_retiro, notas, creado_en, sucursal_id, contacto_nombre, destino_direccion, fiambreria_por,
-        cliente:clientes(nombre),
+      .select(`id, estado, canal, origen, qr_retiro, notas, creado_en, sucursal_id, contacto_nombre, contacto_telefono, destino_direccion, fiambreria_por,
+        entrega_fecha, entrega_franja, forma_pago, pagado_en, tiendanube_order_id,
+        cliente:clientes(nombre, telefono), sucursal:sucursales(nombre),
         items:pedidos_items(producto_id, cantidad, producto:productos(sku, nombre, vendido_por_peso, categoria:categorias(nombre)))`)
       .in('estado', ESTADOS_ABIERTOS)
       .gte('creado_en', new Date(Date.now() - FIAMBRERIA_HASTA_MS).toISOString())
@@ -416,6 +425,115 @@ export class SalonService {
     return ((data ?? []) as any[])
       .map((p) => { const parte = parteDeFiambreria(p); return parte && { ...parte, mio: !!quien.sub && p.fiambreria_por === quien.sub }; })
       .filter(Boolean);
+  }
+
+  /** Los de fiambrería (por cualquiera de sus roles): lo que se les asigna a ellos es de fiambrería. */
+  private async losDeFiambreria(): Promise<Set<string>> {
+    const { data, error } = await this.db.from('usuarios').select('id').overlaps('roles', ['fiambreria']);
+    if (error) throw new BadRequestException(this.faltaMigracion(error.message));
+    return new Set(((data ?? []) as any[]).map((u) => String(u.id)));
+  }
+
+  private static readonly COLUMNAS_PARA_ENTREGAR = `id, estado, canal, origen, qr_retiro, total, forma_pago, pagado_en, notas, creado_en, listo_en, entregado_en, retirado_en,
+    asignado_a, fiambreria_por, sucursal_id, entrega_fecha, entrega_franja, destino_direccion, contacto_nombre, contacto_telefono, tiendanube_order_id,
+    cliente:clientes(nombre, telefono, mayorista), sucursal:sucursales(nombre),
+    items:pedidos_items(producto_id, cantidad, precio_unitario, producto:productos(sku, nombre, categoria:categorias(nombre)))`;
+
+  /**
+   * «Para entregar» (Leandro, 5/12/2026: «que sean ellas las que toquen entregado… nunca cobran
+   * ellas»): los retiros que armó fiambrería y el cliente todavía no se llevó (fiambreria-entrega.ts).
+   */
+  async fiambreriaParaEntregar(quien: Usuario) {
+    const propia = deSuSucursal(quien.rol) ? await this.sucursalDe(quien.sub) : null;
+    const ahora = Date.now();
+    let q = this.db.from('pedidos').select(SalonService.COLUMNAS_PARA_ENTREGAR)
+      .is('retirado_en', null)
+      .neq('canal', 'domicilio')
+      .or(`estado.eq.listo,and(estado.eq.entregado,entregado_en.gte."${new Date(ahora - COBRADO_PARA_ENTREGAR_MS).toISOString()}")`)
+      .order('listo_en', { ascending: true });
+    if (propia) q = q.or(`sucursal_id.eq.${propia},sucursal_id.is.null`);
+    const [{ data, error }, deFiambreria] = await Promise.all([q, this.losDeFiambreria()]);
+    if (error) throw new BadRequestException(this.faltaMigracion(error.message));
+    return ((data ?? []) as any[])
+      .filter((p) => leTocaAFiambreria(p, { esDeFiambreria, deFiambreria, ahora }))
+      .map((p) => paraEntregar(p, { esDeFiambreria }));
+  }
+
+  /**
+   * «Entregadas» de un día (Leandro, 5/12/2026: «que figuren las entregadas también del día… o que
+   * puedan filtrar por día y que busquen las que entregaron los días pasados… con los datos del
+   * cliente, todo»): lo que armó fiambrería y el cliente se llevó ese día, con quién se lo dio y
+   * cómo se cobró. Sin día, hoy.
+   */
+  async fiambreriaEntregadas(quien: Usuario, dia?: string) {
+    const elegido = String(dia ?? '').trim() || diaBA(Date.now());
+    const limites = limitesDelDia(elegido);
+    if (!limites) throw new BadRequestException('El día tiene que ser una fecha (AAAA-MM-DD)');
+    const propia = deSuSucursal(quien.rol) ? await this.sucursalDe(quien.sub) : null;
+    let q = this.db.from('pedidos').select(`${SalonService.COLUMNAS_PARA_ENTREGAR}, retirado_por, entregado_por, venta_id`)
+      .gte('retirado_en', limites.desde).lt('retirado_en', limites.hasta)
+      .neq('canal', 'domicilio')
+      .order('retirado_en', { ascending: false });
+    if (propia) q = q.or(`sucursal_id.eq.${propia},sucursal_id.is.null`);
+    const [{ data, error }, deFiambreria] = await Promise.all([q, this.losDeFiambreria()]);
+    if (error) throw new BadRequestException(this.faltaMigracion(error.message));
+    const suyos = ((data ?? []) as any[]).filter((p) => esDeFiambreriaParaRetirar(p, { esDeFiambreria, deFiambreria }));
+    const ventas = suyos.map((p) => p.venta_id).filter(Boolean);
+    const personas = [...new Set(suyos.flatMap((p) => [p.retirado_por, p.entregado_por]).filter(Boolean).map(String))];
+    const [{ data: pagos }, { data: usuarios }] = await Promise.all([
+      ventas.length ? this.db.from('pagos').select('venta_id, medio, monto').in('venta_id', ventas) : Promise.resolve({ data: [] as any[] }),
+      personas.length ? this.db.from('usuarios').select('id, nombre').in('id', personas) : Promise.resolve({ data: [] as any[] }),
+    ]);
+    const nombres = new Map(((usuarios ?? []) as any[]).map((u) => [String(u.id), String(u.nombre ?? '')]));
+    return {
+      dia: elegido,
+      entregadas: suyos.map((p) => entregada(p, {
+        esDeFiambreria, nombres,
+        pagos: ((pagos ?? []) as any[]).filter((x) => x.venta_id === p.venta_id).map((x) => ({ medio: String(x.medio), monto: x.monto })),
+      })),
+    };
+  }
+
+  /**
+   * Fiambrería se lo dio al cliente. No cobra nunca: si falta cobrar, el pedido queda en Listos
+   * con «Ya se lo llevó · falta cobrar» para la caja; si ya estaba pago (Mercado Pago,
+   * PedidosYa), se cierra.
+   */
+  async fiambreriaEntregue(pedidoId: string, quien: Usuario) {
+    if (!pedidoId) throw new BadRequestException('Falta el pedido');
+    const { data, error } = await this.db.from('pedidos').select(SalonService.COLUMNAS_PARA_ENTREGAR).eq('id', pedidoId).maybeSingle();
+    if (error) throw new BadRequestException(this.faltaMigracion(error.message));
+    const p = data as any;
+    if (!p) throw new BadRequestException('No existe el pedido');
+    if (p.retirado_en) return { yaEstaba: true, cerrado: p.estado === 'entregado', faltaCobrar: p.estado !== 'entregado' };
+    if (!veTodoElArmado(quien)) {
+      const propia = deSuSucursal(quien.rol) ? await this.sucursalDe(quien.sub) : null;
+      if (propia && p.sucursal_id && p.sucursal_id !== propia) throw new ForbiddenException('Ese pedido es de otra sucursal');
+    }
+    const deFiambreria = await this.losDeFiambreria();
+    if (!leTocaAFiambreria(p, { esDeFiambreria, deFiambreria, ahora: Date.now() })) {
+      throw new BadRequestException(p.estado === 'listo' || p.estado === 'entregado'
+        ? 'Ese pedido no lo armó fiambrería: lo entrega la caja'
+        : 'Ese pedido todavía no está listo');
+    }
+    // ya pago por otro lado: se cierra sin tocar plata (el medio lo pone la base)
+    let cerrado = p.estado === 'entregado';
+    if (p.estado === 'listo' && yaPagado(p)) {
+      await this.pedidos.avanzar(pedidoId, 'entregado', quien.sub);
+      cerrado = true;
+    }
+    const ahora = new Date().toISOString();
+    const { data: filas, error: e } = await this.db.from('pedidos').update({ retirado_en: ahora, retirado_por: quien.sub ?? null })
+      .eq('id', pedidoId).is('retirado_en', null).select('id');
+    if (e) throw new BadRequestException(this.faltaMigracion(e.message));
+    if (filas?.length) {
+      const { error: eH } = await this.db.from('pedidos_historial').insert({
+        pedido_id: pedidoId, evento: 'retirado', estado_despues: cerrado ? 'entregado' : p.estado, usuario_id: quien.sub ?? null,
+        detalle: { por: 'fiambreria', falta_cobrar: !cerrado && !cobroAlEntregar(p).pagado },
+      });
+      if (eH) this.log.warn(`pedido ${p.qr_retiro ?? pedidoId}: no pude anotar en el historial que lo entregó fiambrería: ${eH.message}`);
+    }
+    return { yaEstaba: !filas?.length, cerrado, faltaCobrar: !cerrado && !cobroAlEntregar(p).pagado };
   }
 
   /** «Lo preparo»: el primero de fiambrería que lo toca queda a cargo y la ventana se va para todos. */
@@ -499,8 +617,22 @@ export class SalonService {
       const suc = (ped as any)?.sucursal_id;
       if (suc) gente = gente.filter((u) => sirveEnSucursal(u, suc));
     }
-    // salón y fiambrería primero: son los que arman
-    return gente.sort((a, b) => Number(a.area === 'deposito') - Number(b.area === 'deposito'));
+    // quién tiene el sistema abierto (5/12/2026: la picada asignada a Romina, que
+    // no lo abría desde el 3/12, no le apareció a nadie). Si la medición falla,
+    // la lista sale igual, sin el dato: asignar no se frena por esto.
+    const filas = new Map<string, FilaConexion[]>();
+    let medido = true;
+    if (gente.length) {
+      const { data: conexiones, error: e } = await this.db.from('conexiones_equipo')
+        .select('usuario_id, aparato, ultima_senal, ultimo_uso, pantalla, cerrada_en').in('usuario_id', gente.map((u) => String(u.id)));
+      if (e) { medido = false; this.log.warn(`«quién lo arma» sale sin el sistema abierto: ${e.message}`); }
+      for (const f of (conexiones ?? []) as (FilaConexion & { usuario_id: string })[]) {
+        filas.set(f.usuario_id, [...(filas.get(f.usuario_id) ?? []), f]);
+      }
+    }
+    const ahora = Date.now();
+    // salón y fiambrería primero (son los que arman); en cada grupo, quien lo tiene abierto
+    return ordenQuienLoArma(gente.map((u) => ({ ...u, sistema: medido ? sistemaDe(filas.get(String(u.id)) ?? [], ahora) : null })));
   }
 
   /** La caja (o quien tenga el pedido) le asigna el armado a alguien. */
@@ -560,7 +692,8 @@ export class SalonService {
     let q = this.db
       .from('pedidos')
       .select(`id, estado, canal, origen, qr_retiro, notas, creado_en, asignado_a, asignado_en, asignado_por, sucursal_id, contacto_nombre, reserva_stock,
-        cliente:clientes(nombre), sucursal:sucursales(nombre),
+        contacto_telefono, destino_direccion, entrega_fecha, entrega_franja, forma_pago, pagado_en, tiendanube_order_id,
+        cliente:clientes(nombre, telefono), sucursal:sucursales(nombre),
         items:pedidos_items(producto_id, cantidad, reservado, producto:productos(sku, nombre))`)
       .in('estado', ESTADOS_ABIERTOS)
       .not('asignado_a', 'is', null)
@@ -590,6 +723,7 @@ export class SalonService {
       const cargas = ((carro ?? []) as any[]).filter((c) => c.pedido_id === p.id);
       // lo que aclaró el cliente de cada renglón («limón» del Saphirus VARIOS, 20/11/2026)
       const aclaraciones = aclaracionesDeNotas(p.notas);
+      const ficha = fichaParaQuienArma(p, { sinAclaraciones: true });
       const items = ((p.items ?? []) as any[]).map((i) => {
         const enCarro = cargas.filter((c) => c.producto_id === i.producto_id).reduce((a, c) => a + Number(c.cantidad), 0);
         return {
@@ -614,8 +748,10 @@ export class SalonService {
         origen: p.origen,
         codigo: p.qr_retiro ?? p.id.slice(0, 6).toUpperCase(),
         cliente: p.cliente?.nombre?.trim() || p.contacto_nombre?.trim() || null,
-        // las aclaraciones ya van en su renglón: en la nota no se repiten
-        notas: sinAclaraciones(p.notas) || null,
+        // las aclaraciones ya van en su renglón y quién retira y la transferencia, en la ficha: en la nota no se repiten
+        notas: ficha.notas,
+        // quién retira, cuándo, el domicilio y el pago (Leandro, 5/12/2026, pedidos/ficha-armado.ts)
+        ficha,
         sucursal: p.sucursal?.nombre ?? null,
         sucursalId: p.sucursal_id ?? null,
         asignadoA: p.asignado_a,

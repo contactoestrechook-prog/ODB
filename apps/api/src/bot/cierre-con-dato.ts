@@ -235,7 +235,7 @@ export function siConAgregado(texto: string): boolean {
 const RE_POSTERGA = /\b(?:te (?:aviso|confirmo|digo)|manana|lo pienso|lo veo|lo consulto|despues|mas tarde|ahora no|todavia)\b/;
 // un sí que cambia la modalidad: en un retiro, que se lo manden; en un envío, que lo pasa a buscar
 const RE_PIDE_RETIRO = /\b(?:retir\w*|pas\w*\s+a\s+buscar\w*|(?:lo|la|los|las)\s+busc\w*|busc\w*(?:lo|la|los|las)|local|sucursal)\b/;
-const cambiaLaModalidad = (texto: string, tipo?: string) => (tipo === 'domicilio' ? RE_PIDE_RETIRO.test(norm(texto)) : cambiaLaEntrega(texto));
+export const cambiaLaModalidad = (texto: string, tipo?: string) => (tipo === 'domicilio' ? RE_PIDE_RETIRO.test(norm(texto)) : cambiaLaEntrega(texto));
 
 // al «¿Lo confirmo?», saludar o presentarse no es aceptar («Hola, soy Leandro», «Es Leandro»)
 const RE_SE_PRESENTA = /^(?:(?:dale|ok|listo|si)[\s,.!]+)?(?:hola+|buenas+|buen dia|soy|es|me llamo|mi nombre es|habla|te habla)\b/;

@@ -107,6 +107,50 @@ export function desdeCuando(midiendoDesde: string | null, ahora: string): string
   return fechaISO(midiendoDesde) === fechaISO(ahora) ? `Se mide desde hoy a las ${hora(midiendoDesde)}` : `Se mide desde el ${fecha(midiendoDesde, 'completa')}`;
 }
 
+/* ----------------------------- «¿Quién lo arma?» con el sistema abierto */
+
+// Leandro, 5/12/2026: Jaqui le asignó una picada a Romina (fiambrería) y en
+// fiambrería no les apareció. La compu estaba entrada como «Fiambre ODB» y
+// Romina no abría el sistema desde el 3/12. Cada uno ve solo lo asignado a SU
+// usuario: la lista dice quién lo tiene abierto y el panel avisa antes.
+
+/** Cómo tiene el sistema cada uno de la lista (lo arma la API: salon/quien-lo-arma.ts). */
+// Abierto = entró hoy y no tocó «Salir», aunque tenga el celular guardado (Leandro, 5/12/2026:
+// «Tiene que quedar siempre abierto»). salioEn: cuándo tocó «Salir», si por eso está cerrado.
+export type SistemaDe = { abierto: boolean; aparatos: string[]; ultimaVez: string | null; salioEn?: string | null; ahora: string };
+
+const EN_EL: Record<string, string> = { computadora: 'la compu', celular: 'el celular', tablet: 'la tablet' };
+
+/** «en la compu», «en el celular y en la compu». */
+export function dondeLoTiene(s: SistemaDe): string {
+  const donde = s.aparatos.map((a) => EN_EL[a]).filter(Boolean);
+  return donde.length ? `en ${donde.join(' y en ')}` : '';
+}
+
+/** Salió con «Salir» hoy. */
+export const salioHoy = (s: SistemaDe | null | undefined): boolean => !!s?.salioEn && fechaISO(s.salioEn) === fechaISO(s.ahora);
+
+/** Para la lista: «abierto en el celular», «salió del sistema a las 14:05», «no lo abrió hoy», «no lo abre desde el 03/12». */
+export function sistemaEnPalabras(s: SistemaDe | null | undefined): string | null {
+  if (!s) return null;
+  if (s.abierto) return `abierto ${dondeLoTiene(s)}`.trim();
+  if (salioHoy(s)) return `salió del sistema a las ${hora(s.salioEn!)}`;
+  if (!s.ultimaVez) return 'sin el sistema abierto';
+  const dia = fechaISO(s.ultimaVez);
+  if (dia === fechaISO(s.ahora) || dia === fechaISO(Date.parse(s.ahora) - 86_400_000)) return 'no lo abrió hoy';
+  return `no lo abre desde el ${fecha(s.ultimaVez, 'corta')}`;
+}
+
+/** Para el aviso: «Salió del sistema hoy a las 14:05», «No lo abrió hoy (ayer sí, hasta las 19:40)», «No lo abre desde el 03/12». */
+export function ultimaVezEnPalabras(s: SistemaDe): string {
+  if (salioHoy(s)) return `Salió del sistema hoy a las ${hora(s.salioEn!)}`;
+  if (!s.ultimaVez) return 'No lo abrió en estos días';
+  const dia = fechaISO(s.ultimaVez);
+  if (dia === fechaISO(Date.parse(s.ahora) - 86_400_000)) return `No lo abrió hoy (ayer sí, hasta las ${hora(s.ultimaVez)})`;
+  if (dia === fechaISO(s.ahora)) return 'No lo tiene abierto';
+  return `No lo abre desde el ${fecha(s.ultimaVez, 'corta')}`;
+}
+
 /** El nombre de la pantalla («/proveedores/123» → «Proveedores»); null si no se conoce: nunca la ruta. */
 export function nombreDePantalla(ruta: string | null | undefined, titulos: Record<string, { titulo: string }>): string | null {
   let r = String(ruta ?? '').replace(/\/+$/, '');

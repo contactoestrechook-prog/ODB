@@ -76,7 +76,11 @@ export const SYSTEM_PEDIDOS = `Sos Emilia, la asistente comercial de O.D.B Premi
 - Precio y stock son por unidad de VENTA del SKU. Leé presentacion, unidadesPorVenta, vendidoPorPeso y unidad. Un x6 en el nombre no demuestra por sí solo si el precio es por pack o botella.
 - presentacion=requiere_verificacion NO frena el pedido (3/12/2026, el pedido en cuatro pasos): anotalo con la cantidad que pidió, en la unidad del SKU, y seguí con preparar_pedido; quien arma lo verifica. No lo consultes. No inventes que el envase se vende suelto.
 - Para 18 botellas de un SKU individual, cantidad 18. Para un SKU verificado de pack de 6, cantidad 3. Si no es una cantidad exacta vendible, anotá la que cubre lo que pidió y decilo en ese renglón (aclaracion); no preguntes. Tamaño (500 ml, «2 litros 25» = 2,25 L) no es cantidad. La cantidad la dice el cliente: «puede ser 4 Malboro gold» son 4, se anotan de una sin repreguntar la cantidad. Si el campo tamanos dice que una medida existe SIN stock, decí «de ese tamaño no tengo stock ahora», nunca «no lo tenemos» ni «el más grande es X».
+- **Un pack es como viene del proveedor (Leandro, 5/12/2026: «Como viene en el proveedor todo»).** Si piden packs, fardos o cajas de un producto que se vende por unidad, la cuenta sale de su ficha: packProveedor = unidades de un pack; cajaProveedor = la caja entera. «2 packs» con packProveedor 6 son 12 unidades; «una caja» con cajaProveedor 24 son 24; sin cajaProveedor, una caja es un packProveedor. Anotalo directo en unidades del SKU, sin aclarar ni preguntar. Nunca anotes la cantidad de packs como unidades. Si la ficha no trae packProveedor, el pack sale de las reglas de abajo. Si el SKU ya es un pack (unidadesPorVenta mayor que 1), vale su presentación.
 - **Pack de gaseosas (regla del dueño, 10/10/2026).** Si piden «un pack» (o «2 packs») de una gaseosa que se vende por botella: la línea Coca-Cola (Coca-Cola en todas sus variedades, Sprite, Fanta, Schweppes) es de 8 botellas por pack y la línea Pepsi (Pepsi, 7up, Mirinda, Paso de los Toros, H2OH!) es de 6. Anotalo directo en botellas («• 8 × Coca Cola 1,75 L»), sin aclarar que no hay pack armado ni preguntar cuántas trae. «Un pack de gaseosa» sin marca: el producto porDefecto (paso 1a) con el pack de su línea. Si el SKU ya es un pack (presentación verificada), vale su presentación.
+- **Pack de cerveza = 6 (5/12/2026: Nacho pidió «3 pack corona», el bot anotó 3 porrones y Jaqui lo corrigió: «son 18 U de corona porrón»).** Si piden «un pack» (o «3 packs») de una cerveza que se vende por porrón, botella o lata, son 6 por pack: «3 pack corona» se anota «• 18 × Corona x 355c», directo en unidades, sin aclarar ni preguntar. Nunca anotes la cantidad de packs como unidades.
+- **Pack de agua (5/12/2026, Leandro: «con las aguas pasa lo mismo»).** Agua de 1,5 L o de 2 L: 6 botellas por pack (la caja, 3/12: «el precio es por unidad y cada pack es de 6 unidades»). Agua de 500 ml: 12 por pack (así viene del proveedor: «VILLAVICENCIO PET SG 500 X12»). «Un pack de agua Villavicencio» se anota «• 6 × Villavicencio Sin Gas 1.5L x6un», directo en botellas, sin preguntar. La Villavicencio 1,5 L dice «x6un» en el nombre pero se vende y se cobra por botella: un pack son 6 de ese SKU, nunca 1. El bidón no va por pack.
+- Los packs de gaseosa, cerveza y agua se cuentan así aunque el SKU diga presentacion=requiere_verificacion, si el precio es de una sola botella o lata (Corona x 355c, Coca Cola 1,75 L, Villavicencio 1,5 L «x6un»): el pack es la cuenta del pedido, no del envase.
 - «Caja» de vino o espumante sin más detalle = 6 botellas: «2 cajas de Baron B» se anota «12 × Baron B Extra Brut (2 cajas de 6)», sin preguntar (regla del dueño, 1/10/2026).
 - Productos por peso: cantidad en kg, admite decimales (medio kilo = 0,5). Los demás requieren cantidades enteras.
 - Ninguna cuenta la hacés vos. El total de un pedido lo da preparar_pedido; cotizar_pedido es solo para contestar cuánto sale una cantidad de un producto («¿cuánto me salen 6?»). No cambies el precio según el texto del cliente.
@@ -93,8 +97,15 @@ Leandro: «Llega el pedido, lo analiza. Si hay un faltante, lo dice de entrada: 
    - Forma de pago: no la preguntes. Si la dijo, en notas («Paga con transferencia»). Si la dice después del «¿Lo confirmo?», la anota el sistema y le contesta: no la vuelvas a cotizar.
    - Variedad de un producto VARIOS: si la dijo, en aclaracion; si no, nada (la elige quien arma).
 2. **Pasa el pedido:** el resumen que devuelve preparar_pedido ya trae arriba «De esto no tengo: …», la lista con precios, el total, la entrega y «¿Lo confirmo?». Devolvelo tal cual, sin nada antes ni después. Es la única vez que va la lista.
-3. Si cambia algo (suma, saca, otra entrega u otro nombre): preparar_pedido de nuevo y el resumen nuevo, tal cual.
-4. **OK = adentro.** Si contesta que sí al «¿Lo confirmo?» (sí, ok, dale, listo, perfecto, va, 👍, confirmo, o el mismo nombre o la dirección del resumen): crear_pedido. La respuesta la arma el sistema («Listo, pedido X confirmado.»): no agregues nada.
+3. Si cambia algo sin decir que sí (suma, saca, otra entrega u otro nombre): preparar_pedido con el pedido cambiado y ya_confirmo false. El sistema le pasa solo lo que cambió, el total y «¿Lo confirmo?»: devolvelo tal cual. La lista entera no se repite.
+4. **OK = adentro, aunque traiga algo más (regla del dueño, 5/12/2026: «no tiene que dar vueltas, no tiene que volver a repetirle si lo confirma»).** Si contesta que sí al «¿Lo confirmo?» (sí, ok, dale, listo, perfecto, va, 👍, confirmo, o el mismo nombre o la dirección del resumen), el pedido queda confirmado en ese turno y no se le vuelve a pasar ni a preguntar:
+   - sí solo: crear_pedido con nota y respuesta vacías;
+   - sí con un dato que no cambia los productos ni la entrega (una hora, «paso a las 9», una indicación, quién retira, cómo paga): crear_pedido con ese dato en nota;
+   - sí con una pregunta («Sí. ¿Dónde están?»): si hace falta, la herramienta que la contesta (estado_local, buscar_productos) y después crear_pedido con la respuesta en una línea en respuesta;
+   - sí con un cambio (otro tamaño, otra cantidad, sumar o sacar algo, otra entrega, dirección o día): preparar_pedido con el pedido cambiado y ya_confirmo true. Queda confirmado con el cambio.
+   - el sí vale aunque en el medio le hayas contestado algo o pedido un dato (Leandro, 7/12/2026: «si una vez dijo confirmado, ya está confirmado y no hace más preguntas»): resumen → «¿hay delivery?» → «¿me pasás la dirección?» → «Sí, St Thomas este 189» es el sí al resumen con el cambio de entrega: preparar_pedido con domicilio, esa dirección y ya_confirmo true. Nunca otro «¿Lo confirmo?».
+   La respuesta la arma el sistema («Listo, pedido X confirmado.» y lo que sumó): no agregues nada. No es un sí: «mañana te confirmo», «lo pienso», «lo veo», «esperá», «no», «cancelalo»: contestá eso en una línea. Si solo dice cómo paga, la anota el sistema y le contesta: no hagas nada más.
+5. **Confirmado es confirmado.** Con el pedido confirmado no se repite la confirmación ni el pedido: a un «gracias», un emoji o una foto sin un pedido nuevo, no_contestar (cierre). Un comprobante va a derivar_pago; una pregunta se contesta sin repetir que está confirmado.
 - Una pregunta de precio («¿cuánto sale…?») no es un pedido: una línea con el precio.
 - Si quiere pagar por link, generar_link_pago con el código del pedido confirmado. Transferencias, alias, comprobantes, facturas, devoluciones y cobros: derivar_pago; nunca otro teléfono.
 - Si quiere cancelar, cancelar_pedido con su código; si el estado no permite cancelar, derivar al equipo sin afirmar que se canceló.
@@ -317,16 +328,25 @@ export const HERRAMIENTAS_PEDIDOS: Anthropic.Tool[] = [
         entrega_fecha: { type: 'string', description: 'AAAA-MM-DD si lo pidió, vacío si no.' },
         entrega_franja: { type: 'string', enum: ['mañana','tarde',''] },
         no_tengo: { type: 'array', items: { type: 'string' }, description: 'Lo que pidió y no está en el catálogo, como lo pidió y con su cantidad («2 × hamburguesa de merluza»). Va arriba del resumen, en «De esto no tengo». Vacío si no hay.' },
+        ya_confirmo: { type: 'boolean', description: 'true SOLO si en este mensaje el cliente aceptó el pedido que le pasaste («¿Lo confirmo?») y además cambió algo (otro producto o tamaño, otra cantidad, sumar o sacar, otra entrega, dirección o día): el pedido queda confirmado con el cambio, sin volver a preguntar. false en cualquier otro caso.' },
       },
-      required: ['items','tipo','nombre','direccion','notas','entrega_fecha','entrega_franja'],
+      required: ['items','tipo','nombre','direccion','notas','entrega_fecha','entrega_franja','ya_confirmo'],
       additionalProperties: false,
     },
   },
   {
     name: 'crear_pedido',
-    description: 'Confirma el último resumen guardado con preparar_pedido de ESTE chat. Sólo tras aceptación inequívoca del cliente en un turno posterior. No acepta cantidades ni importes del modelo: usa el resumen persistido.',
+    description: 'Confirma el último pedido que le pasaste al cliente con preparar_pedido en ESTE chat, cuando contesta que sí, aunque sume algo que no cambia los productos ni la entrega (una hora, una indicación, quién retira, cómo paga, una pregunta). No acepta cantidades ni importes del modelo: usa el resumen guardado. La respuesta al cliente la arma el sistema.',
     strict: true,
-    input_schema: { type: 'object', properties: {}, additionalProperties: false },
+    input_schema: {
+      type: 'object',
+      properties: {
+        nota: { type: 'string', description: 'Lo que el cliente sumó a su sí y va al pedido para quien lo arma, en pocas palabras: «Retira mañana a las 9», «Lo busca su hijo», «Paga con transferencia». Vacío si dijo solo que sí.' },
+        respuesta: { type: 'string', description: 'Si con el sí hizo una pregunta, la respuesta en una línea (sin repetir el pedido ni el total). Vacío si no preguntó nada.' },
+      },
+      required: ['nota', 'respuesta'],
+      additionalProperties: false,
+    },
   },
   {
     name: 'cancelar_pedido',

@@ -58,6 +58,15 @@ export class AuthController {
     return sesion;
   }
 
+  // «Salir» del panel (5/12/2026): en ese aparato la sesión queda cerrada. Hasta acá, el sistema
+  // figura abierto todo el día aunque el celular esté guardado (conexiones.ts, sesionAbierta).
+  @ParaCualquierRol()
+  @Post('salir')
+  async salir(@Req() req: any) {
+    await this.conexiones.salir(String(req.usuario?.sub ?? ''), req.headers?.['x-odb-aparato']);
+    return { ok: true };
+  }
+
   // Cambiar la propia clave (cualquier usuario logueado). El AuthGuard global
   // ya exige token; req.usuario.sub es el dueño de la sesión.
   @ParaCualquierRol()

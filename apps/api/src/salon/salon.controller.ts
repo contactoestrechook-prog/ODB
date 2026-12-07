@@ -207,6 +207,27 @@ export class SalonController {
     return this.salon.fiambreriaPendientes(req.usuario ?? {});
   }
 
+  // «Para entregar» (5/12/2026): lo que armó fiambrería y el cliente todavía no se llevó.
+  // Fiambrería entrega y nunca cobra: si falta cobrar, lo cobra la caja.
+  @Roles('fiambreria', 'gerente', 'dueno')
+  @Get('fiambreria/para-entregar')
+  fiambreriaParaEntregar(@Req() req: any) {
+    return this.salon.fiambreriaParaEntregar(req.usuario ?? {});
+  }
+
+  // «Entregadas» de un día (5/12/2026): ?dia=AAAA-MM-DD; sin día, hoy
+  @Roles('fiambreria', 'gerente', 'dueno')
+  @Get('fiambreria/entregadas')
+  fiambreriaEntregadas(@Query('dia') dia: string, @Req() req: any) {
+    return this.salon.fiambreriaEntregadas(req.usuario ?? {}, dia);
+  }
+
+  @Roles('fiambreria', 'gerente', 'dueno')
+  @Post('fiambreria/:id/entregue')
+  fiambreriaEntregue(@Param('id') id: string, @Req() req: any) {
+    return this.salon.fiambreriaEntregue(id, req.usuario ?? {});
+  }
+
   @Roles('fiambreria', 'gerente', 'dueno')
   @Post('fiambreria/:id/preparo')
   fiambreriaPreparo(@Param('id') id: string, @Req() req: any) {

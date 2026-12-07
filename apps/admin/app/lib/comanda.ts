@@ -11,7 +11,7 @@
 
 import { pesos, ZONA_HORARIA } from './formato';
 import { conCodigo } from './codigo-producto';
-import { cantidadLegible, codigoDe, entregaDe, origenDe, telefonoLegible, type PedidoCola } from './pedidos';
+import { cantidadLegible, cobroDelPedido, codigoDe, entregaDe, esDomicilio, origenDe, telefonoLegible, type PedidoCola } from './pedidos';
 import { textoVisible } from './texto';
 
 const CLAVE_PC = 'odb_pc_imprime_comandas';
@@ -49,11 +49,24 @@ const esc = (s: unknown) =>
 const cuando = (iso: string) =>
   new Date(iso).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: ZONA_HORARIA });
 
+// Si ya está pago o cómo paga (Leandro, 5/12/2026: «si ya está pago o la forma de pago»), con las
+// mismas palabras que la ficha de quien arma (espejo de apps/api/src/pedidos/ficha-armado.ts)
 function comoPaga(p: PedidoCola): string {
-  if (p.pagado_en) return 'PAGADO por Mercado Pago';
+  const momento = esDomicilio(p) ? 'recibir' : 'retirar';
   if (String(p.qr_retiro ?? '').startsWith('PY-') || p.origen === 'pedidosya') return 'Lo cobra PedidosYa';
-  const f = String(p.forma_pago ?? '').trim();
-  return f ? `A cobrar · ${f}` : 'A cobrar al entregar';
+  if (p.pagado_en) return 'YA ESTÁ PAGADO (Mercado Pago): no se cobra';
+  const transferencia = /YA TRANSFIRI[ÓO]\s+(\$\s?[\d.,]+)/i.exec(String(p.notas ?? ''))?.[1];
+  if (transferencia) return `YA TRANSFIRIÓ ${transferencia.replace(/\s/g, '')}: lo confirma administración`;
+  switch (String(p.forma_pago ?? '').trim().toLowerCase()) {
+    case 'cuenta_corriente': return `Va a su cuenta corriente: no se cobra al ${momento}`;
+    // con el descuento de contado (5/12/2026): lo que se cobra va en el total
+    case 'efectivo': return `Paga en efectivo al ${momento}${cobroDelPedido(p).conDescuento ? ` (con descuento; con tarjeta, ${pesos(cobroDelPedido(p).lista)})` : ''}`;
+    case 'tarjeta': return `Paga con tarjeta al ${momento}`;
+    case 'transferencia': return `Paga por transferencia: todavía no transfirió${cobroDelPedido(p).conDescuento ? ` (con descuento; con tarjeta, ${pesos(cobroDelPedido(p).lista)})` : ''}`;
+    case 'mercadopago': return 'Paga por Mercado Pago: todavía no figura pagado';
+    case 'pedidosya': return 'Lo cobra PedidosYa';
+    default: return `No dijo cómo paga: se cobra al ${momento}`;
+  }
 }
 
 /**
@@ -101,7 +114,7 @@ ${renglones || '<div>Sin productos cargados</div>'}
 <div class="sep"></div>
 ${nota ? `<div style="white-space:pre-wrap"><b>Nota:</b> ${esc(nota)}</div>` : ''}
 <div class="paga">${esc(comoPaga(p))}</div>
-<div class="total"><span>TOTAL</span><span>${esc(pesos(Number(p.total) || 0))}</span></div>
+<div class="total"><span>${cobroDelPedido(p).conDescuento ? esc(`TOTAL ${String(cobroDelPedido(p).como).toUpperCase()}`) : 'TOTAL'}</span><span>${esc(pesos(cobroDelPedido(p).importe))}</span></div>
 <div class="fin"></div>
 <div class="c chica">Impresa ${esc(ahora)}</div>
 </body></html>`;

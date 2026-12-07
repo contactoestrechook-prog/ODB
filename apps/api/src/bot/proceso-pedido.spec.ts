@@ -10,8 +10,9 @@ import { join } from 'path';
 import { SYSTEM_PEDIDOS } from './agente-bot';
 import { RE_PEDIDO_CONFIRMADO } from './bot.service';
 import { BotService } from './bot.service';
-import { aceptaElResumen } from './cierre-con-dato';
-import { entregaPorDefecto, lineaNoTengo, renglonNoTengo, respuestaPedidoConfirmado } from './proceso-pedido';
+import { aceptaElResumen, cambiaLaModalidad, siConAgregado } from './cierre-con-dato';
+import { packDelProveedor, presentacionProducto } from './comercio';
+import { cambiosDeProductos, confirmadoConAgregado, empiezaConSi, entregaPorDefecto, faltantesNuevos, lineaNoTengo, noEsUnSi, renglonNoTengo, repiteLaConfirmacion, respuestaPedidoConfirmado, sinElCuando } from './proceso-pedido';
 
 process.env.ANTHROPIC_API_KEY ??= 'test';
 
@@ -118,5 +119,428 @@ describe('CANDADO · el pedido por WhatsApp en cuatro pasos (3/12/2026)', () => 
       expect(fuente).toContain('respuestaPedidoConfirmado(ped.qr_retiro,');
       expect(fuente).not.toMatch(/`Pedido \$\{ped\.qr_retiro\} confirmado/);
     });
+  });
+});
+
+// ============================================================
+// CANDADO · EL SÍ CONFIRMA, AUNQUE TRAIGA ALGO MÁS (Leandro, 5/12/2026: «El bot de ODB, cuando hacen
+// un pedido, repite muchas veces antes de confirmarlo… No tiene que dar vueltas, no tiene que volver
+// a repetirle si lo confirma»). Las charlas de ese día:
+//  - 11 5384-6427 (picada para 8): «Perfecto\nMañaba a las 9 retiro» → le volvió la lista entera con
+//    «¿Lo confirmo?» y tuvo que decir «Si!» otra vez;
+//  - Fabiana (picada): vio la XXL, Jaqui le preguntó «¿XL o XXL?», contestó «Sí, XL, a la tarde voy a
+//    buscarla, gracias.» → otra vez la lista y «¿Lo confirmo?»; después de confirmado mandó dos fotos
+//    y a cada una le repitió «Tu pedido … quedó confirmado».
+// ============================================================
+type Consulta = { op: string; terminal: string; filtros: any[][] };
+function dbPorOperacion(config: Record<string, any> = {}) {
+  const escrituras: { tabla: string; op: string; fila: any }[] = [];
+  const db: any = {
+    escrituras,
+    rpc: jest.fn(async () => ({ data: null, error: null })),
+    from(tabla: string) {
+      let op = 'select';
+      const filtros: any[][] = [];
+      const res = (terminal: string) => {
+        const c = config[tabla];
+        const q: Consulta = { op, terminal, filtros };
+        const out = typeof c === 'function' ? c(q) : typeof c?.[op] === 'function' ? c[op](q) : c?.[op];
+        return out ?? { data: null, error: null };
+      };
+      const b: any = new Proxy({}, {
+        get(_t, k) {
+          if (k === 'then') return (ok: any, err: any) => Promise.resolve(res('then')).then(ok, err);
+          if (k === 'maybeSingle' || k === 'single') return async () => res(String(k));
+          if (['insert', 'update', 'upsert', 'delete'].includes(String(k))) return (fila: any) => { op = String(k); escrituras.push({ tabla, op: String(k), fila }); return b; };
+          return (...args: any[]) => { filtros.push([String(k), ...args]); return b; };
+        },
+      });
+      return b;
+    },
+  };
+  return db;
+}
+
+const XXL = { sku: 'PIC-XXL', nombre: 'Picada ODB XXL', picanPersonas: 8, cantidad: 1, precioUnitario: 115000, subtotal: 115000, renglon: '1 × $115.000 c/u = $115.000', alcanzaElStock: true };
+const XL = { sku: 'PIC-XL', nombre: 'Picada ODB XL', picanPersonas: 6, cantidad: 1, precioUnitario: 79500, subtotal: 79500, renglon: '1 × $79.500 c/u = $79.500', alcanzaElStock: true };
+const RESUMEN_XXL = '• Picada ODB XXL (pican 8 personas) — 1 × $115.000 c/u = $115.000\nTotal: $115.000\nRetiro en la sucursal Saint Thomas. Retira Fabiana.\nEntrega: 2026-12-05 por la tarde.\n¿Lo confirmo?';
+const hace = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+const ANTERIOR = { id: 'cot-xxl', items: [XXL], total: 115000, tipo: 'pickup', direccion: null, nombre: 'Fabiana', notas: null, entrega_fecha: '2026-12-05', entrega_franja: 'tarde', resumen: RESUMEN_XXL, creada_en: hace(3), pedido_id: null, confirmada_en: null };
+const tu = (id: string, name: string, input: any) => ({ type: 'tool_use', id, name, input });
+
+/** El bot con la base falsa: `anterior` es el pedido a la vista; `vigente`, la última cotización (la que confirma crearPedido). */
+function botConBase(o: { anterior?: any; vigente?: any; renglones?: any[]; codigo?: string } = {}) {
+  let creada: any = null;
+  const db = dbPorOperacion({
+    bot_cotizaciones: {
+      select: (q: Consulta) => {
+        const gte = q.filtros.find((f) => f[0] === 'gte');
+        if (gte?.[1] === 'confirmada_en') return { data: null };
+        if (gte?.[1] === 'creada_en') return { data: o.anterior ?? null };
+        return { data: creada ?? o.vigente ?? null };
+      },
+      insert: (q: Consulta) => (q.terminal === 'single' ? { data: { id: 'cot-nueva' }, error: null } : { data: null, error: null }),
+    },
+    bot_pagos_en_confirmacion: { select: { data: [] } },
+    bot_envios: { select: { data: [] } },
+  });
+  // lo que se inserta en bot_cotizaciones es lo que después lee crearPedido
+  const insertar = db.from.bind(db);
+  db.from = (tabla: string) => {
+    const b = insertar(tabla);
+    if (tabla !== 'bot_cotizaciones') return b;
+    return new Proxy(b, { get(t, k) { if (k === 'insert') return (fila: any) => { creada = { ...fila, id: 'cot-nueva', creada_en: new Date().toISOString(), pedido_id: null, confirmada_en: null, vence_en: null }; return t.insert(fila); }; return t[k]; } });
+  };
+  db.rpc.mockImplementation(async (nombre: string) => (nombre === 'confirmar_cotizacion_bot' ? { data: 'pedido-1', error: null } : { data: null, error: null }));
+  const pedidos = { obtener: jest.fn(async () => ({ qr_retiro: o.codigo ?? 'PICKUP-53C0921BE319', total: 79500, estado: 'recibido' })) };
+  const s: any = new BotService(db, pedidos as any, {} as any, {} as any, {} as any);
+  s.identificarCliente = jest.fn(async () => ({ existe: true, nombre: 'Fabiana' }));
+  s.nombreDeContacto = jest.fn(async () => 'Fabiana');
+  const renglones = o.renglones ?? [XL];
+  s.cotizarPedido = jest.fn(async () => ({ renglones, total: renglones.reduce((t: number, x: any) => t + x.subtotal, 0), hayFaltantes: false, sucursalId: 'suc-1' }));
+  return { s, db };
+}
+const confirmaciones = (db: any) => db.rpc.mock.calls.filter((c: any[]) => c[0] === 'confirmar_cotizacion_bot');
+const enLaCharla = (textoCliente: string, historial: any[], extra: any = {}) => ({
+  textoCliente, historial, ultimoBot: String([...historial].reverse().find((m) => m.role === 'assistant')?.content ?? ''),
+  ultimosBot: [...historial].reverse().filter((m) => m.role === 'assistant').map((m) => String(m.content)).slice(0, 3),
+  ultimosCliente: historial.filter((m) => m.role === 'user').map((m) => String(m.content)).slice(-3),
+  fallos: new Map<string, number>(), fija: {} as any, salidas: [] as string[], ...extra,
+});
+const HILO_FABIANA = [
+  { role: 'user', content: 'Si , la grande\nUna sola por qué llevan otra' },
+  { role: 'assistant', content: RESUMEN_XXL },
+  { role: 'assistant', content: 'Xl o xxl ? \nLa que vos viste era xl', de: 'telefono' },
+];
+const pedirXL = (yaConfirmo: boolean) => tu('p', 'preparar_pedido', { tipo: 'pickup', nombre: 'Fabiana', direccion: '', items: [{ sku: 'PIC-XL', cantidad: 1 }], notas: '', entrega_fecha: '2026-12-05', entrega_franja: 'tarde', ya_confirmo: yaConfirmo });
+
+describe('CANDADO · el sí confirma aunque traiga algo más (5/12/2026)', () => {
+  beforeEach(() => { process.env.ANTHROPIC_API_KEY = 'test'; });
+
+  it('las respuestas de ese día son un sí; lo que dice que no, no', () => {
+    for (const t of ['Perfecto\nMañaba a las 9 retiro', 'Sí, XL, a la tarde voy a buscarla, gracias.', 'Si\nUsted dónde están ubicados', 'Perfecto, con envío a Griller Canning. Av Mariano Castex 1148', 'Dale, lo paso a buscar después de las 18', 'No, nada más']) {
+      expect([t, noEsUnSi(t)]).toEqual([t, '']);
+    }
+    for (const t of ['Sí, mañana te confirmo', 'No, esperá', 'Lo veo con mi señora y te aviso', 'Si querés pasame el total', 'Pará', 'Cancelalo', 'Todavía no', 'No gracias', 'Dejame ver y te digo', 'Bueno, voy a ver', 'Ok, más tarde te escribo']) {
+      expect([t, noEsUnSi(t)]).not.toEqual([t, '']);
+    }
+    expect(empiezaConSi('Sí, XL, a la tarde voy a buscarla, gracias.')).toBe(true);
+    expect(empiezaConSi('Perfecto\nMañaba a las 9 retiro')).toBe(true);
+    expect(empiezaConSi('Mejor la XL')).toBe(false);
+    expect(empiezaConSi('Sí, mañana te confirmo')).toBe(false);
+    expect(empiezaConSi('Dale, ¿y si mejor la XL?')).toBe(false);
+    expect(empiezaConSi('Bueno, la XL')).toBe(false);
+    // el día y la hora no son cantidades ni otra entrega: «a las 9 retiro» no son 9 de nada
+    expect(siConAgregado(sinElCuando('Perfecto\nMañaba a las 9 retiro'))).toBe(false);
+    expect(siConAgregado(sinElCuando('Dale, paso tipo 18 hs'))).toBe(false);
+    expect(siConAgregado(sinElCuando('Sí, y sumame 2 hielos a las 9'))).toBe(true);
+    expect(cambiaLaModalidad(sinElCuando('Perfecto, mañana a la tarde lo retiro'), 'pickup')).toBe(false);
+    expect(cambiaLaModalidad(sinElCuando('Perfecto, con envío a Griller Canning. Av Mariano Castex 1148'), 'pickup')).toBe(true);
+  });
+
+  it('el prompt lo manda: el OK es adentro aunque traiga algo más, y confirmado es confirmado', () => {
+    expect(SYSTEM_PEDIDOS).toContain('OK = adentro, aunque traiga algo más');
+    expect(SYSTEM_PEDIDOS).toContain('preparar_pedido con el pedido cambiado y ya_confirmo true');
+    expect(SYSTEM_PEDIDOS).toContain('Confirmado es confirmado');
+    expect(SYSTEM_PEDIDOS).not.toMatch(/Si cambia algo \(suma, saca, otra entrega u otro nombre\): preparar_pedido de nuevo y el resumen nuevo, tal cual/);
+  });
+
+  it('11 5384-6427: «Perfecto. Mañana a las 9 retiro» confirma en una línea y la hora va al pedido', async () => {
+    const resumen = '• Picada ODB XL (pican 6 personas) — 2 × $79.500 c/u = $159.000\nTotal: $159.000\nRetiro en la sucursal Saint Thomas. Retira 11 5384-6427.\nEntrega: 2026-12-06.\nIndicaciones: Retira mañana domingo\n¿Lo confirmo?';
+    const vigente = { ...ANTERIOR, id: 'cot-picada', items: [{ ...XL, cantidad: 2, subtotal: 159000 }], total: 159000, notas: 'Retira mañana domingo', resumen };
+    const { s, db } = botConBase({ vigente, codigo: 'PICKUP-91C016AEDF4A' });
+    const c = enLaCharla('Perfecto\nMañaba a las 9 retiro', [{ role: 'user', content: 'Perfecto. Dale te encargo 2' }, { role: 'assistant', content: resumen }]);
+    await s.ejecutarHerramienta(tu('c', 'crear_pedido', { nota: 'Retira mañana a las 9', respuesta: '' }), '225331264901150', 'pedidos', c);
+    expect(confirmaciones(db)).toHaveLength(1);
+    expect(confirmaciones(db)[0][1]).toMatchObject({ p_id: 'cot-picada', p_modo: 'acepta' });
+    expect(c.fija.texto).toBe('Listo, pedido PICKUP-91C016AEDF4A confirmado. Anotado: Retira mañana a las 9.');
+    expect(db.escrituras.find((e: any) => e.tabla === 'bot_cotizaciones' && e.op === 'update')?.fila.notas).toBe('Retira mañana domingo · Retira mañana a las 9');
+  });
+
+  it('«Sí. ¿Dónde están ubicados?»: confirma y contesta en el mismo mensaje, sin la lista', async () => {
+    const vigente = { ...ANTERIOR, resumen: RESUMEN_XXL };
+    const { s, db } = botConBase({ vigente });
+    const c = enLaCharla('Si\nUsted dónde están ubicados', [{ role: 'assistant', content: RESUMEN_XXL }]);
+    await s.ejecutarHerramienta(tu('c', 'crear_pedido', { nota: '', respuesta: 'Estamos en Castex 3601, Canning (sucursal Saint Thomas)' }), '170790196646007', 'pedidos', c);
+    expect(confirmaciones(db)[0][1]).toMatchObject({ p_modo: 'acepta' });
+    expect(c.fija.texto).toBe('Listo, pedido PICKUP-53C0921BE319 confirmado.\nEstamos en Castex 3601, Canning (sucursal Saint Thomas).');
+  });
+
+  it('lo que dice que no («Sí, mañana te confirmo») no confirma nada', async () => {
+    const { s, db } = botConBase({ vigente: ANTERIOR });
+    const c = enLaCharla('Sí, mañana te confirmo', [{ role: 'assistant', content: RESUMEN_XXL }]);
+    const out = await s.ejecutarHerramienta(tu('c', 'crear_pedido', { nota: '', respuesta: '' }), '111', 'pedidos', c);
+    expect(confirmaciones(db)).toHaveLength(0);
+    expect(JSON.stringify(out)).toMatch(/no acepta el pedido/);
+  });
+
+  it('un sí que cambia la entrega no confirma lo de antes: va con el cambio (preparar_pedido)', async () => {
+    const { s, db } = botConBase({ vigente: ANTERIOR });
+    const c = enLaCharla('Perfecto, con envío a Griller Canning. Av Mariano Castex 1148', [{ role: 'assistant', content: RESUMEN_XXL }]);
+    const out = await s.ejecutarHerramienta(tu('c', 'crear_pedido', { nota: '', respuesta: '' }), '216406238957570', 'pedidos', c);
+    expect(confirmaciones(db)).toHaveLength(0);
+    expect(JSON.stringify(out)).toMatch(/ya_confirmo true/);
+  });
+
+  it('Fabiana: «Sí, XL, a la tarde voy a buscarla» confirma con el cambio, sin otra vuelta', async () => {
+    const { s, db } = botConBase({ anterior: ANTERIOR });
+    const c = enLaCharla('Sí, XL, a la tarde voy a buscarla, gracias.', HILO_FABIANA);
+    await s.ejecutarHerramienta(pedirXL(true), '48249813606491', 'pedidos', c);
+    expect(confirmaciones(db)).toHaveLength(1);
+    expect(confirmaciones(db)[0][1]).toMatchObject({ p_id: 'cot-nueva', p_modo: 'cambio' });
+    expect(c.fija.texto).toBe('Listo, pedido PICKUP-53C0921BE319 confirmado. Con el cambio: 1 × Picada ODB XL (pican 6 personas) en lugar de Picada ODB XXL (pican 8 personas). Total: $79.500.');
+    expect(c.fija.texto).not.toMatch(/¿Lo confirmo\?|•/);
+  });
+
+  it('aunque el modelo no marque ya_confirmo, un mensaje que arranca con «sí» confirma igual', async () => {
+    const { s, db } = botConBase({ anterior: ANTERIOR });
+    const c = enLaCharla('Sí, XL, a la tarde voy a buscarla, gracias.', HILO_FABIANA);
+    await s.ejecutarHerramienta(pedirXL(false), '48249813606491', 'pedidos', c);
+    expect(confirmaciones(db)[0][1]).toMatchObject({ p_modo: 'cambio' });
+  });
+
+  it('un cambio sin sí («Mejor la XL»): solo lo que cambió, el total y «¿Lo confirmo?»; la lista no se repite', async () => {
+    const { s, db } = botConBase({ anterior: ANTERIOR });
+    const c = enLaCharla('Mejor la XL', HILO_FABIANA);
+    await s.ejecutarHerramienta(pedirXL(false), '48249813606491', 'pedidos', c);
+    expect(confirmaciones(db)).toHaveLength(0);
+    expect(c.fija.texto).toBe('Con el cambio: 1 × Picada ODB XL (pican 6 personas) en lugar de Picada ODB XXL (pican 8 personas).\nTotal: $79.500\n¿Lo confirmo?');
+  });
+
+  it('si con el cambio algo no hay, no se confirma a ciegas: va «De esto no tengo» con «¿Lo confirmo?»', async () => {
+    const { s, db } = botConBase({ anterior: ANTERIOR, renglones: [XL, { ...XXL, sku: 'HIELO', nombre: 'Hielo 5 kg', picanPersonas: null, alcanzaElStock: false }] });
+    const c = enLaCharla('Sí, XL y sumame un hielo', HILO_FABIANA);
+    await s.ejecutarHerramienta(pedirXL(true), '48249813606491', 'pedidos', c);
+    expect(confirmaciones(db)).toHaveLength(0);
+    expect(c.fija.texto).toMatch(/^De esto no tengo: 1 × Hielo 5 kg\.\n[\s\S]*¿Lo confirmo\?$/);
+  });
+
+  it('un pedido nuevo (sin productos en común con el de antes) va con la lista entera', async () => {
+    const { s } = botConBase({ anterior: ANTERIOR, renglones: [{ ...XL, sku: 'VINO', nombre: 'Vino Luigi Bosca', picanPersonas: null }] });
+    const out = await s.prepararPedido('111', 'pedidos', { tipo: 'pickup', nombre: 'Fabiana', items: [{ sku: 'VINO', cantidad: 1 }] });
+    expect(out.resumen).toMatch(/^• Vino Luigi Bosca — /m);
+  });
+
+  it('confirmado es confirmado: a las fotos de después no se le repite que está confirmado', () => {
+    const hilo = [{ role: 'assistant', content: 'Listo, pedido PICKUP-53C0921BE319 confirmado.' }];
+    expect(repiteLaConfirmacion('Tu pedido PICKUP-53C0921BE319 quedó confirmado. Lo retirás a la tarde en la sucursal Saint Thomas.', hilo)).toBe(true);
+    expect(repiteLaConfirmacion('Tu pedido PICKUP-53C0921BE319 está confirmado. Lo retirás esta tarde en la sucursal Saint Thomas.', hilo)).toBe(true);
+    // una pregunta o algo nuevo sí sale; y la confirmación de un pedido que todavía no se confirmó, también
+    expect(repiteLaConfirmacion('Tu pedido PICKUP-53C0921BE319 está confirmado. ¿Querés sumar hielo?', hilo)).toBe(false);
+    expect(repiteLaConfirmacion('Tu pedido PICKUP-53C0921BE319 está confirmado. La picada XL trae 8 variedades de quesos.', hilo)).toBe(false);
+    expect(repiteLaConfirmacion('Tu pedido PICKUP-AAAAAAAAAAAA quedó confirmado.', hilo)).toBe(false);
+    expect(fuente).toContain('repiteLaConfirmacion(respuesta, historial)');
+  });
+
+  it('la confirmación con lo que sumó va pegada a «Listo, pedido X confirmado.», antes del alias', () => {
+    expect(confirmadoConAgregado('Listo, pedido DOM-1 confirmado. El alias te llega cuando esté listo.', { nota: 'Paga con transferencia' }))
+      .toBe('Listo, pedido DOM-1 confirmado. Anotado: Paga con transferencia. El alias te llega cuando esté listo.');
+    expect(cambiosDeProductos([{ sku: 'a', nombre: 'Coca', cantidad: 4 }], [{ sku: 'a', nombre: 'Coca', cantidad: 6 }, { sku: 'b', nombre: 'Hielo', cantidad: 2 }], (r) => String(r.nombre)).frase)
+      .toBe('Sumé 2 × Hielo; Coca: 6 en vez de 4');
+  });
+});
+
+// ============================================================
+// CANDADO · LOS PACKS DE CERVEZA Y LO QUE NO HAY, UNA VEZ (Nacho, Barrio Santa Inés lote 76,
+// 5/12/2026). Pidió «3 pack corona · 1 pack coca zero 1.75 · 2 packs lata coca zero · 3 chandon
+// delice». El bot anotó 3 porrones sueltos (Jaqui: «Ahí te corrijo, que son 18 U de corona
+// porrón»), le dijo tres veces que no había Chandon Delice y a su «Transferencia / Confirmado» le
+// volvió a preguntar «¿Lo confirmo?».
+// ============================================================
+describe('CANDADO · packs de cerveza y lo que no hay, una vez (Nacho, 5/12/2026)', () => {
+  beforeEach(() => { process.env.ANTHROPIC_API_KEY = 'test'; });
+  const ren = (sku: string, nombre: string, cantidad: number, precio: number, extra: any = {}) => ({
+    sku, nombre, cantidad, precioUnitario: precio, subtotal: cantidad * precio,
+    renglon: `${cantidad} × $${precio.toLocaleString('es-AR')} c/u = $${(cantidad * precio).toLocaleString('es-AR')}`, alcanzaElStock: true, ...extra,
+  });
+  const CORONA = (n: number, extra: any = {}) => ren('L112', 'Corona x 355c', n, 3900, extra);
+  const COCA = ren('L10952', 'Coca Cola Zero x1.75L', 8, 4700);
+  const LATA = ren('L1979', 'Coca Cola Zero Lata 355', 16, 2400);
+  const BARON = ren('L124', 'Baron B Extra Brut', 2, 42700);
+  const PEDIDO = 'Hola buenas tardes\nTe puedo hacer pedido para delivery \n\nBarrio santa ines\nLote 76\n\n3 pack corona\n1 pack coca zero 1.75\n2 packs lata coca zero\n3 chandon delice';
+  const RESUMEN_1 = 'De esto no tengo: 3 × Chandon Delice.\n• Corona x 355c (3 packs de Corona) — 3 × $3.900 c/u = $11.700\n• Coca Cola Zero x1.75L — 8 × $4.700 c/u = $37.600\n• Coca Cola Zero Lata 355 — 16 × $2.400 c/u = $38.400\nTotal: $87.700\nEnvío sin cargo a Barrio Santa Inés, Lote 76. Recibe NACHO.\n¿Lo confirmo?';
+  const RESUMEN_2 = 'De esto no tengo: 3 × Chandon Delice.\nCon el cambio: sumé 2 × Baron B Extra Brut.\nTotal: $173.100\n¿Lo confirmo?';
+  const cot = (id: string, items: any[], resumen: string) => ({
+    id, items, total: items.reduce((t, x) => t + x.subtotal, 0), tipo: 'domicilio', direccion: 'Barrio Santa Inés, Lote 76', nombre: 'NACHO',
+    notas: null, entrega_fecha: null, entrega_franja: null, resumen, creada_en: hace(3), pedido_id: null, confirmada_en: null,
+  });
+  const preparar = (items: any[], yaConfirmo = false) => tu('p', 'preparar_pedido', {
+    tipo: 'domicilio', nombre: 'NACHO', direccion: 'Barrio Santa Inés, Lote 76', notas: 'Paga con transferencia',
+    items: items.map((x) => ({ sku: x.sku, cantidad: x.cantidad })), no_tengo: ['3 × Chandon Delice'], ya_confirmo: yaConfirmo,
+  });
+
+  it('un pack de cerveza son 6: el prompt lo dice con el caso, y vale aunque el SKU no esté verificado', () => {
+    expect(SYSTEM_PEDIDOS).toMatch(/Pack de cerveza = 6/);
+    expect(SYSTEM_PEDIDOS).toContain('«3 pack corona» se anota «• 18 × Corona x 355c»');
+    expect(SYSTEM_PEDIDOS).toMatch(/Nunca anotes la cantidad de packs como unidades/);
+    expect(SYSTEM_PEDIDOS).toMatch(/aunque el SKU diga presentacion=requiere_verificacion/);
+    // el agua igual (Leandro: «con las aguas pasa lo mismo»): 1,5 y 2 L de a 6, 500 ml de a 12, y la
+    // Villavicencio 1,5 L «x6un» se cobra por botella (un pack son 6 de ese SKU, nunca 1)
+    expect(SYSTEM_PEDIDOS).toMatch(/Pack de agua[^\n]*1,5 L o de 2 L: 6 botellas por pack[^\n]*500 ml: 12 por pack/);
+    expect(SYSTEM_PEDIDOS).toContain('«Un pack de agua Villavicencio» se anota «• 6 × Villavicencio Sin Gas 1.5L x6un»');
+    expect(SYSTEM_PEDIDOS).toMatch(/un pack son 6 de ese SKU, nunca 1/);
+    // la regla de las gaseosas sigue: Coca 8, Pepsi 6
+    expect(SYSTEM_PEDIDOS).toMatch(/línea Coca-Cola[^.]*es de 8 botellas por pack y la línea Pepsi[^.]*es de 6/);
+  });
+
+  it('«x 355c» es el porrón de 355 cc, no un pack sin verificar; «x 12c» (cápsulas) sigue a verificar', () => {
+    expect(presentacionProducto({ nombre: 'Corona x 355c', unidades_pack: 1 })).toMatchObject({ presentacion: 'catalogada', unidadesPorVenta: 1 });
+    expect(presentacionProducto({ nombre: 'Licor Fino de Pistacho Pistachito x500c', unidades_pack: 1 }).presentacion).toBe('catalogada');
+    expect(presentacionProducto({ nombre: 'Capsulas de cafe Starbucks blonde espresso Descafeinado x 12c', unidades_pack: 1 }).presentacion).toBe('requiere_verificacion');
+    expect(presentacionProducto({ nombre: 'Cerveza Stella Artois pack x6', unidades_pack: 1 }).presentacion).toBe('requiere_verificacion');
+  });
+
+  it('lo que no hay ya dicho no es nuevo, aunque cambie la cantidad; lo que no se dijo, sí', () => {
+    expect(faltantesNuevos(['3 × Chandon Delice'], [RESUMEN_1])).toEqual([]);
+    expect(faltantesNuevos(['4 × Chandon Delice', '1 × Hielo 5 kg'], [RESUMEN_2])).toEqual(['1 × Hielo 5 kg']);
+    // que el producto figure en la lista no es haberle dicho que no hay
+    expect(faltantesNuevos(['1 × Baron B Extra Brut'], [RESUMEN_2])).toEqual(['1 × Baron B Extra Brut']);
+    expect(faltantesNuevos(['3 × Chandon Delice'], [])).toEqual(['3 × Chandon Delice']);
+  });
+
+  it('«Transferencia / Confirmado» es un sí: un renglón entero que es el sí cuenta', () => {
+    expect(empiezaConSi('Transferencia \nConfirmado')).toBe(true);
+    expect(empiezaConSi('Confirmado')).toBe(true);
+    expect(empiezaConSi('Transferencia')).toBe(false);
+    expect(empiezaConSi('Transferencia\n¿Confirmado?')).toBe(false);
+    expect(empiezaConSi('Mañana te confirmo\nOk')).toBe(false);
+    expect(empiezaConSi('Transferencia, confirmado el alias?')).toBe(false);
+  });
+
+  it('el cambio sin sí no repite «De esto no tengo» si ya se lo dijo', async () => {
+    const { s, db } = botConBase({ anterior: cot('cot-1', [CORONA(3), COCA, LATA], RESUMEN_1), renglones: [CORONA(3), COCA, LATA, BARON] });
+    const c = enLaCharla('2 barón b agregando\nExtra brut', [{ role: 'user', content: PEDIDO }, { role: 'assistant', content: RESUMEN_1 }]);
+    await s.ejecutarHerramienta(preparar([CORONA(3), COCA, LATA, BARON]), '266064768286850', 'pedidos', c);
+    expect(confirmaciones(db)).toHaveLength(0);
+    expect(c.fija.texto).toBe('Con el cambio: sumé 2 × Baron B Extra Brut.\nTotal: $173.100\n¿Lo confirmo?');
+  });
+
+  it('Nacho: con la corrección de Jaqui, su «Transferencia / Confirmado» confirma el pedido con las 18 Coronas, sin otra vuelta', async () => {
+    const { s, db } = botConBase({ anterior: cot('cot-2', [CORONA(3), COCA, LATA, BARON], RESUMEN_2), renglones: [CORONA(18, { aclaracion: 'porrón' }), COCA, LATA, BARON], codigo: 'DOM-9A765011D2E4' });
+    const c = enLaCharla('Transferencia \nConfirmado', [
+      { role: 'user', content: PEDIDO }, { role: 'assistant', content: RESUMEN_1 },
+      { role: 'user', content: '2 barón b agregando\nExtra brut' }, { role: 'assistant', content: RESUMEN_2 },
+      { role: 'assistant', content: 'Ahí te corrijo, que son 18 U de corona porrón', de: 'telefono' },
+    ]);
+    // aunque el modelo no marque ya_confirmo
+    await s.ejecutarHerramienta(preparar([CORONA(18), COCA, LATA, BARON]), '266064768286850', 'pedidos', c);
+    expect(confirmaciones(db)).toHaveLength(1);
+    expect(confirmaciones(db)[0][1]).toMatchObject({ p_id: 'cot-nueva', p_modo: 'cambio' });
+    expect(c.fija.texto).toMatch(/^Listo, pedido DOM-9A765011D2E4 confirmado\. Con el cambio: Corona x 355c \(porrón\): 18 en vez de 3\. Total: \$231\.600\./);
+    expect(c.fija.texto).not.toMatch(/De esto no tengo|¿Lo confirmo\?|•/);
+  });
+
+  it('si lo que no hay es nuevo (no se lo dijimos), el sí no lo confirma a ciegas', async () => {
+    const { s, db } = botConBase({ anterior: cot('cot-2', [CORONA(3), COCA, LATA, BARON], RESUMEN_2), renglones: [CORONA(18), COCA, LATA, BARON, ren('HIELO', 'Hielo 5 kg', 1, 8000, { alcanzaElStock: false })] });
+    const c = enLaCharla('Dale, y sumame un hielo', [{ role: 'assistant', content: RESUMEN_2 }]);
+    await s.ejecutarHerramienta(preparar([CORONA(18), COCA, LATA, BARON], true), '266064768286850', 'pedidos', c);
+    expect(confirmaciones(db)).toHaveLength(0);
+    expect(c.fija.texto).toMatch(/^De esto no tengo: 1 × Hielo 5 kg\.\n[\s\S]*¿Lo confirmo\?$/);
+    expect(c.fija.texto).not.toMatch(/Chandon/);
+  });
+});
+
+// ============================================================
+// CANDADO · UN PACK ES COMO VIENE DEL PROVEEDOR (Leandro, 5/12/2026: «Como viene en el proveedor
+// todo»). Las descripciones son las de proveedor_articulos (cómo factura cada proveedor).
+// ============================================================
+describe('CANDADO · un pack es como viene del proveedor (5/12/2026)', () => {
+  beforeEach(() => { process.env.ANTHROPIC_API_KEY = 'test'; });
+
+  it('lee el pack (y la caja) de cómo lo factura el proveedor', () => {
+    expect(packDelProveedor('CC PET 1.75X8', 8)).toEqual({ pack: 8 });
+    expect(packDelProveedor('CC LIGHT PET 1.75L X 8', 8)).toEqual({ pack: 8 });
+    expect(packDelProveedor('Schweppes Tonica 1.5x8', 8)).toEqual({ pack: 8 });
+    expect(packDelProveedor('VILLAVICENCIO PET SG 500 X12', 12)).toEqual({ pack: 12 });
+    expect(packDelProveedor('VILLAVICENCIO PET CG 1500 X6', 6)).toEqual({ pack: 6 });
+    expect(packDelProveedor('PEPSI BLACK PET X6 1.500CC 202', 6)).toEqual({ pack: 6 });
+    // cajas de packs: el pack es el segundo número
+    expect(packDelProveedor('STELLA ARTOIS 0.0 SY OW 4X6 33', 24)).toEqual({ pack: 6, caja: 24 });
+    expect(packDelProveedor('CORONA 0.0 OW 6X4 330CC CLUSTE', 24)).toEqual({ pack: 4, caja: 24 });
+    expect(packDelProveedor('STELLA ARTOIS CAN 4X4 710CC', 16)).toEqual({ pack: 4, caja: 16 });
+    expect(packDelProveedor('Speed x6', 12)).toEqual({ pack: 6, caja: 12 });
+    // una medida no es un pack: «6x75cl» es la caja de 6 botellas de 75 cl
+    expect(packDelProveedor('TERRAZAS Malbec Rose 6x75cl', 6)).toEqual({ pack: 6 });
+    expect(packDelProveedor('DV GARNACH LUNLUN 25 4X75 TERR', 4)).toEqual({ pack: 4 });
+    expect(packDelProveedor('SKYY VODKA 12X700', 12)).toEqual({ pack: 12 });
+    expect(packDelProveedor('SAINT FELICIEN MB 24 4X1,5 LTS', 4)).toEqual({ pack: 4 });
+    expect(packDelProveedor('SUEROX MANZANA 6X630 ML x1 un', 6)).toEqual({ pack: 6 });
+    // el pack pegado a la medida
+    expect(packDelProveedor('SP ZERO 1.75LX8', 8)).toEqual({ pack: 8 });
+    expect(packDelProveedor('CC ZERO 600MLX6', 6)).toEqual({ pack: 6 });
+    // sin decir cómo viene: el bulto si es hasta 12; más es lo que se compró (un vino «18»), no la caja
+    expect(packDelProveedor('KAIKEN ULTRA MALBEC 2023', 6)).toEqual({ pack: 6 });
+    expect(packDelProveedor('CDC RESERVA CABERNET FRANC', 18)).toBeNull();
+    expect(packDelProveedor('LP RVA DON JUAN x 1500 MAGNUM 1500CC', null)).toBeNull();
+    // más de 12 sin packs adentro es la caja: el pack de esas cervezas sale de la regla (6)
+    expect(packDelProveedor("BIRRA MORETTI L'AUTENTICA 24 * 330 CC", 24)).toEqual({ caja: 24 });
+    expect(packDelProveedor('MILLER LN 330 X24', 24)).toEqual({ caja: 24 });
+    expect(packDelProveedor('Modelo Especial - Bulto x24', 24)).toEqual({ caja: 24 });
+    expect(packDelProveedor('Speed', 24)).toBeNull();
+    expect(packDelProveedor('LP EST ICE WINE X 3 - CAJA X 2 EST X 3 BO', 6)).toEqual({ pack: 3, caja: 6 });
+    // sin pack: nada (valen las reglas del prompt)
+    expect(packDelProveedor('QUESO DANBO X KG', 1)).toBeNull();
+    expect(packDelProveedor('', null)).toBeNull();
+  });
+
+  it('el prompt lo manda: packProveedor primero, las reglas fijas si no hay dato', () => {
+    expect(SYSTEM_PEDIDOS).toContain('Un pack es como viene del proveedor');
+    expect(SYSTEM_PEDIDOS).toMatch(/packProveedor = unidades de un pack; cajaProveedor = la caja entera/);
+    expect(SYSTEM_PEDIDOS).toMatch(/sin cajaProveedor, una caja es un packProveedor/);
+    expect(SYSTEM_PEDIDOS).toMatch(/Si la ficha no trae packProveedor, el pack sale de las reglas de abajo/);
+    expect(SYSTEM_PEDIDOS.indexOf('Un pack es como viene del proveedor')).toBeLessThan(SYSTEM_PEDIDOS.indexOf('Pack de gaseosas'));
+  });
+
+  it('la ficha del producto que ve el bot trae el pack del proveedor (el renglón más usado)', async () => {
+    const tablas: Record<string, any> = {
+      categorias: { data: [] },
+      sucursales: { data: { nombre: 'Suc Sant Thomas' } },
+      productos: { data: [
+        { id: 'p-villa', sku: 'L133', nombre: 'Villavicencio Sin Gas 500cm3', unidades_pack: 1, vendido_por_peso: false, unidades_vendidas: 4158, categoria: { nombre: 'Aguas' } },
+        { id: 'p-stella', sku: 'L999', nombre: 'Stella Artois 473cc', unidades_pack: 1, vendido_por_peso: false, unidades_vendidas: 900, categoria: { nombre: 'Cervezas' } },
+        { id: 'p-corona', sku: 'L112', nombre: 'Corona x 355c', unidades_pack: 1, vendido_por_peso: false, unidades_vendidas: 20830, categoria: { nombre: 'Cervezas' } },
+        { id: 'p-oreo', sku: 'L555', nombre: 'Oreo Tripack', unidades_pack: 1, vendido_por_peso: false, unidades_vendidas: 50, categoria: { nombre: 'Galletitas Dulces' } },
+      ] },
+      proveedor_articulos: { data: [
+        { producto_id: 'p-villa', descripcion: 'VILLAVICENCIO PET SG 500 X12', unidades_por_bulto: 12, veces: 3, ultima_fecha: '2026-11-20' },
+        { producto_id: 'p-villa', descripcion: 'VILLAVICENCIO 500 X6', unidades_por_bulto: 6, veces: 1, ultima_fecha: '2026-12-01' },
+        { producto_id: 'p-stella', descripcion: 'STELLA ARTOIS 0.0 SY OW 4X6 33', unidades_por_bulto: 24, veces: 2, ultima_fecha: '2026-11-28' },
+        { producto_id: 'p-oreo', descripcion: 'OREO TRIPACK CLASICA X 354G x1 un', unidades_por_bulto: 12, veces: 4, ultima_fecha: '2026-11-28' },
+      ] },
+    };
+    const db: any = {
+      rpc: jest.fn(async () => ({ data: null, error: null })),
+      from(tabla: string) {
+        const res = () => tablas[tabla] ?? { data: null, error: null };
+        const b: any = new Proxy({}, {
+          get(_t, k) {
+            if (k === 'then') return (ok: any, err: any) => Promise.resolve(res()).then(ok, err);
+            if (k === 'maybeSingle' || k === 'single') return async () => res();
+            return () => b;
+          },
+        });
+        return b;
+      },
+    };
+    const s: any = new BotService(db, {} as any, {} as any, {} as any, {} as any);
+    s.identificarCliente = jest.fn(async () => ({ existe: false }));
+    s.preciosDelCliente = jest.fn(async () => [{ producto_id: 'p-villa', precio_final: 1500 }, { producto_id: 'p-stella', precio_final: 2900 }, { producto_id: 'p-corona', precio_final: 3900 }, { producto_id: 'p-oreo', precio_final: 4000 }]);
+    const sucursal = [{ sucursal: 'Suc Sant Thomas', cantidad: 50 }];
+    s.catalogo = { consultarStock: jest.fn(async () => ({ items: [
+      { sku: 'L133', nombre: 'Villavicencio Sin Gas 500cm3', total: 50, sucursales: sucursal },
+      { sku: 'L999', nombre: 'Stella Artois 473cc', total: 50, sucursales: sucursal },
+      { sku: 'L112', nombre: 'Corona x 355c', total: 50, sucursales: sucursal },
+      { sku: 'L555', nombre: 'Oreo Tripack', total: 50, sucursales: sucursal },
+    ] })) };
+    const r: any = await s.buscarProductos('agua villavicencio', () => undefined, '111');
+    const de = (sku: string) => r.items.find((i: any) => i.sku === sku);
+    expect(de('L133')).toMatchObject({ packProveedor: 12 });
+    expect(de('L133').cajaProveedor).toBeUndefined();
+    expect(de('L999')).toMatchObject({ packProveedor: 6, cajaProveedor: 24 });
+    // sin dato del proveedor: nada (la Corona va por la regla de la cerveza, 6)
+    expect(de('L112').packProveedor).toBeUndefined();
+    // en almacén no: el bulto de 12 tripacks no es «un pack de Oreo»
+    expect(de('L555').packProveedor).toBeUndefined();
+    expect(de('L555').cajaProveedor).toBeUndefined();
   });
 });

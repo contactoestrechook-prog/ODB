@@ -37,7 +37,10 @@ export function cantidadesIndividuales(texto: string): number[] {
 
 export function presentacionProducto(p: { nombre?: string; unidades_pack?: number | null; vendido_por_peso?: boolean }) {
   const pack = Number(p.unidades_pack ?? 1);
-  const ambiguo = !(Number.isInteger(pack) && pack > 0) || (pack === 1 && /\b(?:pack|caja|bulto|kit)\b|\bx\s*(?:[2-9]|[1-9]\d+)(?![\d.,]|\s*(?:ml|cc|l|lt|lts|litros?|kg|gr|g)\b)/i.test(p.nombre ?? ''));
+  // «x 355c» es 355 cc, no un pack de 355 (5/12/2026: la Corona x 355c salía «contenido NO verificado» y
+  // el bot no convertía «3 pack corona» en porrones). Con 3 o 4 cifras: «x 12c» siguen siendo 12 cápsulas.
+  const nombre = String(p.nombre ?? '').replace(/(\d{3,4})\s*c\b/gi, '$1cc');
+  const ambiguo = !(Number.isInteger(pack) && pack > 0) || (pack === 1 && /\b(?:pack|caja|bulto|kit)\b|\bx\s*(?:[2-9]|[1-9]\d+)(?![\d.,]|\s*(?:ml|cc|l|lt|lts|litros?|kg|gr|g)\b)/i.test(nombre));
   return {
     presentacion: ambiguo ? 'requiere_verificacion' : 'catalogada',
     unidadesPorVenta: ambiguo || p.vendido_por_peso ? null : pack,
@@ -47,6 +50,57 @@ export function presentacionProducto(p: { nombre?: string; unidades_pack?: numbe
       : pack > 1 ? `pack de ${pack}: precio y stock por pack` : 'Precio y stock por unidad de venta del SKU; no autoriza abrir envases.',
   };
 }
+
+/**
+ * UN PACK ES COMO VIENE DEL PROVEEDOR (Leandro, 5/12/2026: «Como viene en el proveedor todo»).
+ * De cómo lo factura el proveedor (proveedor_articulos: la descripción y las unidades por bulto),
+ * cuántas unidades trae un pack y cuántas la caja:
+ *   1) cajas de packs: «STELLA ARTOIS 4X6 473» → pack 6, caja 24 · «CORONA 0.0 6X4 330CC» → pack 4;
+ *   2) cantidad × medida: «BARON B 6x75cl», «APEROL 6X750», «SAINT FELICIEN 4X1,5 LTS» → pack 6, 6, 4
+ *      («BIRRA MORETTI 24 * 330 CC» → caja 24);
+ *   3) el pack solo: «CC PET 1.75X8», «SP ZERO 1.75LX8», «VILLAVICENCIO PET SG 500 X12» → 8, 8, 12
+ *      («MILLER LN 330 X24» → caja 24: más de 12 sin packs adentro es la caja, y el pack sale de la
+ *      regla de la cerveza, 6);
+ *   4) sin nada de eso, las unidades por bulto si son hasta 12 («KAIKEN ULTRA MALBEC», 6). Más de 12
+ *      sin decir cómo vienen (un vino «18», «36») es lo que se compró, no la caja: nada.
+ */
+const PACK_MAXIMO = 12;
+const CAJA_MAXIMA = 48;
+const UNIDAD = '(?:cc|ml|cl|l|lt|lts|litros?|kg|kgs|gr?|grs|cm3)';
+const esMedida = (resto: string) => new RegExp(`^\\s*${UNIDAD}\\b`).test(resto);
+const deUnaCantidad = (n: number) => (n <= PACK_MAXIMO ? { pack: n } : n <= CAJA_MAXIMA ? { caja: n } : null);
+export function packDelProveedor(descripcion: string | null | undefined, unidadesPorBulto: unknown): { pack?: number; caja?: number } | null {
+  const bulto = Number(unidadesPorBulto);
+  const d = String(descripcion ?? '').toLowerCase();
+  const despues = (m: RegExpMatchArray) => d.slice((m.index ?? 0) + m[0].length);
+  // 1) «4X6», «6X4», «4x4 710cc», «3X2X750»: cajas de packs; el pack es el segundo número
+  for (const m of d.matchAll(/(?<![\d.,])(\d{1,2})\s*[x*]\s*(\d{1,2})(?![\d.,])/g)) {
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    if (a > 1 && b > 1 && b <= PACK_MAXIMO && !esMedida(despues(m))) return { pack: b, caja: a * b };
+  }
+  // 2) «6x75cl», «6X750», «4X1,5 LTS», «24 * 330 CC»: tantas botellas de esa medida
+  for (const m of d.matchAll(/(?<![\d.,])(\d{1,2})\s*[x*]\s*(\d+(?:[.,]\d+)?)/g)) {
+    const n = Number(m[1]);
+    const medida = m[2];
+    const esUnaMedida = medida.length >= 3 || /[.,]/.test(medida) || Number(medida) >= 70 || esMedida(despues(m));
+    if (n > 1 && esUnaMedida) { const r = deUnaCantidad(n); if (r) return r; }
+  }
+  // 3) «X8», «x 12», «1.75X8», «1.75LX8», «600MLX6»: el pack; «X24», la caja
+  const conUnidad = new RegExp(`(?:(?<![a-zñ])|(?<=\\d${UNIDAD}))x\\s*(\\d{1,2})(?![\\d.,])`, 'g');
+  for (const m of d.matchAll(conUnidad)) {
+    const n = Number(m[1]);
+    if (n > 1 && !esMedida(despues(m))) {
+      if (n > PACK_MAXIMO) { const r = deUnaCantidad(n); if (r) return r; continue; }
+      return { pack: n, ...(Number.isInteger(bulto) && bulto > n && bulto % n === 0 && bulto <= CAJA_MAXIMA ? { caja: bulto } : {}) };
+    }
+  }
+  // 4) las unidades por bulto, si son hasta 12
+  return Number.isInteger(bulto) && bulto > 1 && bulto <= PACK_MAXIMO ? { pack: bulto } : null;
+}
+
+/** Las bebidas: ahí «pack», «fardo» y «caja» son como vienen del proveedor (en almacén, el bulto no es lo que el cliente llama pack). */
+export const ES_BEBIDA = /gaseosa|agua|cerveza|jugo|energizante|vino|espumante|champa|aperitivo|sidra|soda|sif[oó]n|isot[oó]nic|tequila|vodka|whisk|\bgin\b|fernet|licor|\bron\b|bebida/i;
 
 const CAMPOS_PRECIO = /^(precio|precioUnitario|precioLista|precio_final|precio_lista|subtotal|total|monto|precioEfectivo|subtotalEfectivo|totalEfectivo)$/;
 export function importesDeHerramienta(value: unknown): number[] {

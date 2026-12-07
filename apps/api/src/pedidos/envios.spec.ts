@@ -105,7 +105,7 @@ describe('cuándo se entrega', () => {
 
 describe('cómo se cobra', () => {
   it('transferencia o efectivo: se cobra al entregar y se propone ese medio', () => {
-    expect(cobroDe(EE97)).toEqual({ pagado: false, medio: 'transferencia', preguntar: true, texto: 'Se cobra al entregar: transferencia' });
+    expect(cobroDe(EE97)).toEqual({ pagado: false, medio: 'transferencia', preguntar: true, texto: 'Se cobra al entregar: transferencia', importe: 77000 });
     expect(cobroDe(EFB1).medio).toBe('efectivo');
   });
   it('pagado con Mercado Pago o de PedidosYa: no se cobra nada en la puerta', () => {

@@ -27,14 +27,27 @@ describe('cómo está cada persona', () => {
     expect(estadoDePersona([fila('computadora', 0, null)], AHORA)).toMatchObject({ estado: 'sin_usar', ultimoUso: null });
   });
 
-  it('sin señal hace más de 3 minutos: desconectado, con el último aparato y pantalla que usó', () => {
+  // EL SISTEMA QUEDA SIEMPRE ABIERTO (Leandro, 5/12/2026): salir del programa sin cerrarlo
+  // (WhatsApp, el celular bloqueado) no lo cierra; se cierra con «Salir» o al terminar el día
+  it('salió del programa sin cerrarlo (sin señal hace 40 min, hoy): sigue abierto, sin usar', () => {
     const r = estadoDePersona([fila('computadora', 300, 310, '/ventas'), fila('celular', 40, 41, '/pedidos')], AHORA);
-    expect(r).toEqual({ estado: 'desconectado', ultimaSenal: hace(40), ultimoUso: hace(41), aparatos: ['celular'], pantalla: '/pedidos' });
+    expect(r).toMatchObject({ estado: 'sin_usar', aparatos: ['celular', 'computadora'], pantalla: '/pedidos', salioEn: null });
+  });
+
+  it('sin señal desde ayer: desconectado, con el último aparato y pantalla que usó', () => {
+    const r = estadoDePersona([fila('computadora', 1500, 1510, '/ventas'), fila('celular', 1000, 1001, '/pedidos')], AHORA);
+    expect(r).toEqual({ estado: 'desconectado', ultimaSenal: hace(1000), ultimoUso: hace(1001), aparatos: ['celular'], pantalla: '/pedidos', salioEn: null });
+  });
+
+  it('tocó «Salir»: desconectado desde ahí, aunque haya entrado hoy; si vuelve a entrar, abierto otra vez', () => {
+    const salio = { ...fila('celular', 20, 21, '/salon'), cerrada_en: hace(19) };
+    expect(estadoDePersona([salio], AHORA)).toMatchObject({ estado: 'desconectado', salioEn: hace(19) });
+    expect(estadoDePersona([{ ...salio, ultima_senal: hace(1), ultimo_uso: hace(1) }], AHORA)).toMatchObject({ estado: 'en_linea', salioEn: null });
   });
 
   it('los aparatos no se mezclan: celular guardado hace 4 minutos y compu sola no es «en línea»', () => {
     const r = estadoDePersona([fila('celular', 4, 4, '/salon'), fila('computadora', 0, 500, '/caja')], AHORA);
-    expect(r).toMatchObject({ estado: 'sin_usar', aparatos: ['computadora'], pantalla: '/caja', ultimoUso: hace(4) });
+    expect(r).toMatchObject({ estado: 'sin_usar', aparatos: ['celular', 'computadora'], pantalla: '/salon', ultimoUso: hace(4) });
   });
 
   it('con dos aparatos en uso figuran los dos, primero el último que tocó', () => {
@@ -46,10 +59,13 @@ describe('cómo está cada persona', () => {
     expect(estadoDePersona([], AHORA)).toMatchObject({ estado: 'sin_registro', ultimoUso: null, aparatos: [] });
   });
 
-  it('los bordes: 3 minutos de señal y 5 de uso todavía cuentan', () => {
+  it('los bordes: 3 minutos de señal y 5 de uso todavía cuentan; el día termina a las 0 h', () => {
     expect(estadoDePersona([fila('computadora', 3, 5)], AHORA).estado).toBe('en_linea');
     expect(estadoDePersona([fila('computadora', 3, 5.1)], AHORA).estado).toBe('sin_usar');
-    expect(estadoDePersona([fila('computadora', 3.1, 3.1)], AHORA).estado).toBe('desconectado');
+    expect(estadoDePersona([fila('computadora', 3.1, 3.1)], AHORA).estado).toBe('sin_usar');
+    // AHORA son las 15:00: 15 h atrás son las 0:00 de hoy; un minuto más, ayer
+    expect(estadoDePersona([fila('celular', 900, 900)], AHORA).estado).toBe('sin_usar');
+    expect(estadoDePersona([fila('celular', 901, 901)], AHORA).estado).toBe('desconectado');
   });
 });
 
@@ -157,7 +173,7 @@ describe('el servicio', () => {
           { id: 'beto', nombre: 'Beto', rol: 'deposito', roles: ['deposito'], sucursal: null },
           { id: 'caro', nombre: 'Caro', rol: 'op_salon', roles: ['op_salon'], sucursal: null },
         ],
-        conexiones_equipo: [{ usuario_id: 'caro', ...fila('celular', 0, 1, '/salon') }, { usuario_id: 'ana', ...fila('computadora', 200, 210, '/caja') }],
+        conexiones_equipo: [{ usuario_id: 'caro', ...fila('celular', 0, 1, '/salon') }, { usuario_id: 'ana', ...fila('computadora', 1500, 1510, '/caja') }],
         conexiones_tramos: [{ usuario_id: 'caro', ...tramo('2026-12-01T14:00', '2026-12-01T14:59', 'celular') }],
       }, (nombre) => (nombre === 'ultima_accion_equipo'
         ? { data: [{ usuario_id: 'beto', cuando: '2026-11-27T12:00:00Z' }, { usuario_id: 'ana', cuando: '2026-11-20T12:00:00Z' }], error: null }

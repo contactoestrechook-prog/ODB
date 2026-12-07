@@ -446,6 +446,7 @@ const ESCRITAS: Seccion[] = [
         pasos: [
           'La pantalla de Depósito muestra tres columnas: recibidos, en preparación y listos para retirar.',
           'Quien ve toda la cola (dueños y encargados) tiene en cada pedido «¿Quién lo arma?»: elegís a la persona y le aparece «Te toca armar». Si ya tiene a alguien dice «Lo arma … · Cambiar».',
+          'Al lado de cada nombre dice si tiene el sistema abierto y dónde («abierto en el celular»). Abierto es que entró hoy y no tocó «Salir»: aunque haya pasado a WhatsApp o tenga el celular guardado, sigue abierto y se le puede asignar (le llega el WhatsApp y al volver lo ve). Si no entró hoy o tocó «Salir», lo dice. El pedido le aparece solo a esa persona, con SU usuario: si elegís a alguien que no lo tiene abierto, avisa y te propone a quien sí lo tiene abierto en su área. En fiambrería, la compu está entrada como «Fiambre ODB».',
           '"Empezar a preparar" cuando lo agarrás. Así el resto sabe que ese pedido ya tiene dueño.',
           '"Marcar listo" cuando está armado.',
           '"Entregar" cuando se lo lleva el cliente o sale con el repartidor.',
@@ -460,6 +461,7 @@ const ESCRITAS: Seccion[] = [
           'Si el cliente pregunta algo en vez de contestar sí o no, lo ves en la pantalla («Escribió: …») y el bot le contesta. Si te contesta por teléfono o no tiene WhatsApp, anotá su respuesta con «Me dijo que sí» o «Me dijo que no». De 22 a 8 no sale ningún mensaje: la consulta queda en cola y sale a las 8.',
           'Un pedido incompleto marcado como listo llega mal al cliente y vuelve como reclamo: lo que no hay se corrige antes de finalizar.',
           'En fiambrería, la ventana del pedido tiene «No hay» en cada renglón (mismo funcionamiento: cuánto hay, en kilos, y si tenés algo parecido; el parecido se lo consulta al cliente quien arma el pedido). El pedido que tomaste con «Lo preparo» queda en la ventana en verde, «Lo estás preparando», sin sonar, hasta que tocás «Listo, ya está».',
+          'Fiambrería entrega lo que armó y nunca cobra (5/12/2026). En Salón › «Para entregar» están los retiros que armó fiambrería y el cliente todavía no se llevó: quién retira, cuándo y si ya está pago. Cuando se la dan, tocan «Entregado». Si falta cobrar, en Pedidos la tarjeta queda primera en Listos, en rojo, «Ya se lo llevó · falta cobrar», con el botón «Cobrar»: lo cobra la caja. Si ya estaba pago (Mercado Pago o PedidosYa), se cierra solo. Abajo, «Entregadas»: las que se llevaron hoy (o ayer, u otro día eligiendo la fecha), con el cliente y su teléfono, quién retiró, quién se la dio, a qué hora y cómo se cobró; se busca por nombre, teléfono o código.',
         ],
       },
     ],

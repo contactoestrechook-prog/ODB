@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import type { Ficha } from '../FichaDelPedido';
 
 // Lo que comparten las tres pestañas del salón (rediseño del 17/11/2026).
 
@@ -25,6 +26,8 @@ export type PedidoArmar = {
   asignadoPorNombre?: string | null;
   mensajes?: MensajePedido[];
   primeraCarga: string | null; cargas: Carga[]; items: Item[];
+  /** quién retira, cuándo, el domicilio y el pago (5/12/2026) */
+  ficha?: Ficha | null;
 };
 export type ProductoStock = { id: string; sku: string; nombre: string; sucursales: { sucursalId: string; sucursal: string; cantidad: number; ubicacion: string | null }[] };
 export type Sucursal = { id: string; nombre: string };

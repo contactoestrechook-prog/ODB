@@ -23,6 +23,7 @@ import { anotarAliasPasado, avisoConAlias, pasarAliasPendiente } from './alias-p
 import { EVENTO_AVISO, lineaDeAviso, lineaDePregunta, lineaSinAviso, sacadosSinAviso, type CambioConsultado } from './aviso-faltante';
 import { cambiosAbiertos, CODIGO_CAMBIO_SIN_RESPUESTA, mensajeDeCambiosAbiertos, PASOS_QUE_CIERRAN } from './cambio-sin-respuesta';
 import { lineasDeEdicion } from './editar-pedido';
+import { contadoParaEntregar, renglonesParaCobrar, totalContado } from './cobro-contado';
 
 // Radio (m) para considerar que el cliente "está llegando" y asignarle estacionamiento.
 const GEOFENCE_M = 400;
@@ -758,10 +759,10 @@ export class PedidosService {
       .select(
         `id, canal, estado, total, qr_retiro, creado_en, listo_en, pagado_en, en_camino_en, entregado_en, notas, forma_pago, entrega_fecha, entrega_franja, sucursal_id,
          destino_direccion, origen, contacto_nombre, contacto_telefono, tomado_por, tomado_en, repartidor_id, asignado_a, asignado_en, asignado_por, armado_terminado_en, reserva_stock,
-         devuelto_por, devuelto_en, devuelto_motivo,
+         devuelto_por, devuelto_en, devuelto_motivo, retirado_en, retirado_por,
          sucursal:sucursales(nombre),
-         cliente:clientes(dni, tipo, nombre, telefono),
-         items:pedidos_items(producto_id, cantidad, precio_unitario, reservado, producto:productos(sku, nombre))`,
+         cliente:clientes(dni, tipo, nombre, telefono, mayorista),
+         items:pedidos_items(producto_id, cantidad, precio_unitario, reservado, producto:productos(sku, nombre, categoria:categorias(nombre)))`,
       )
       .in('estado', estados);
     if (desde) q = q.gte('creado_en', desde);
@@ -790,6 +791,8 @@ export class PedidosService {
       : [];
     return (data ?? []).map((p: any) => ({
       ...p,
+      // pagando en efectivo o transferencia (5/12/2026, cobro-contado.ts): el total con el descuento
+      totalContado: totalContado(p.total, renglonesParaCobrar(p.items), p.cliente?.mayorista === true),
       sinStock: sinStockDe(p),
       // sin restos de marcado (21/10/2026): la nota de DOM-YD5GNY se veía en
       // Pedidos, Depósito y Envíos con la sintaxis del bot adentro
@@ -806,6 +809,8 @@ export class PedidosService {
       clienteTelefono: p.cliente?.telefono || p.contacto_telefono || null,
       tomadoPorNombre: p.tomado_por ? nombres.get(String(p.tomado_por)) ?? 'alguien del equipo' : null,
       repartidorNombre: p.repartidor_id ? nombres.get(String(p.repartidor_id)) ?? null : null,
+      // fiambrería se lo dio al cliente (5/12/2026): si sigue en Listos, falta cobrarlo
+      retiradoPorNombre: p.retirado_en ? (p.retirado_por ? nombres.get(String(p.retirado_por)) ?? 'fiambrería' : 'fiambrería') : null,
       // quién lo arma (op salón, 5/11/2026): lo asigna la caja al imprimir la comanda
       asignadoNombre: p.asignado_a ? nombres.get(String(p.asignado_a)) ?? null : null,
       asignadoPorNombre: p.asignado_por ? nombres.get(String(p.asignado_por)) ?? null : null,
@@ -951,6 +956,9 @@ export class PedidosService {
         lineas.push({ cuando: h.creado_en, que: d.por_caja ? `Le sacó el armado a ${d.de ?? 'quien lo armaba'}: quedó sin armador` : `Devolvió el pedido sin armar: «${d.motivo ?? 'sin motivo'}»`, quien: quien(h.usuario_id), tono: 'atencion' });
       } else if (h.evento === 'soltado') {
         lineas.push({ cuando: h.creado_en, que: 'Lo soltó: el pedido volvió a quedar sin tomar', quien: quien(h.usuario_id), tono: 'atencion' });
+      } else if (h.evento === 'retirado') {
+        // fiambrería se lo dio al cliente (5/12/2026); ella nunca cobra
+        lineas.push({ cuando: h.creado_en, que: h.detalle?.falta_cobrar ? 'Se lo dio al cliente en fiambrería: falta cobrarlo en la caja' : 'Se lo dio al cliente en fiambrería', quien: quien(h.usuario_id), tono: 'ok' });
       } else if (h.evento === 'pago') {
         lineas.push({ cuando: h.creado_en, que: 'Pagado por Mercado Pago', quien: null, tono: 'ok' });
       } else if (h.evento === 'alias') {
@@ -1030,7 +1038,7 @@ export class PedidosService {
   ) {
     const { data: pedido, error } = await this.db
       .from('pedidos')
-      .select('*, items:pedidos_items(producto_id, cantidad, producto:productos(nombre)), cliente:clientes(dni, nombre, telefono, tipo, verificado)')
+      .select('*, items:pedidos_items(producto_id, cantidad, precio_unitario, producto:productos(nombre, categoria:categorias(nombre))), cliente:clientes(dni, nombre, telefono, tipo, verificado, mayorista)')
       .eq('id', pedidoId)
       .single();
     if (error || !pedido) throw new BadRequestException('No existe el pedido');
@@ -1093,14 +1101,22 @@ export class PedidosService {
       // A CUENTA CORRIENTE (25/11/2026): la cuenta se revisa ANTES de entregar (habilitada y
       // dentro del tope), así nunca queda una venta «a cuenta» sin la deuda asentada
       const ctaCte = medioPago === 'cta_cte' ? await this.prepararCtaCte(pedido, opciones.clienteCtaCte) : null;
+      // medio REAL del cobro (efectivo/tarjeta al retirar); la RPC lo pisa con
+      // 'mercadopago'/'pedidosya' cuando el pago vino por esos canales. Si
+      // nadie eligió, el que dijo el cliente (21/10/2026): antes un envío que
+      // se pagaba por transferencia quedaba registrado como efectivo.
+      const medio = medioPago ?? medioPorDefecto(pedido.forma_pago);
+      // EN EFECTIVO O POR TRANSFERENCIA, CON EL DESCUENTO (5/12/2026, DOM-89B2B4B0C7C1: cotizado
+      // $176.100 / $158.490 por transferencia, la clienta transfirió $158.490 y la venta se
+      // registraba a $176.100). La base lo aplica solo si el medio final es efectivo o transferencia.
+      const contado = pedido.pagado_en || String(pedido.qr_retiro ?? '').startsWith('PY-')
+        ? null
+        : contadoParaEntregar(medio, renglonesParaCobrar(pedido.items), pedido.cliente?.mayorista === true);
       const { data, error: errEntregar } = await this.db.rpc('entregar_pedido', {
         p_pedido: pedidoId,
         p_usuario: usuarioId ?? null,
-        // medio REAL del cobro (efectivo/tarjeta al retirar); la RPC lo pisa con
-        // 'mercadopago'/'pedidosya' cuando el pago vino por esos canales. Si
-        // nadie eligió, el que dijo el cliente (21/10/2026): antes un envío que
-        // se pagaba por transferencia quedaba registrado como efectivo.
-        p_medio: medioPago ?? medioPorDefecto(pedido.forma_pago),
+        p_medio: medio,
+        ...(contado ? { p_contado: contado } : {}),
       });
       if (errEntregar) {
         // alguien vendió lo último entre la consulta y la entrega

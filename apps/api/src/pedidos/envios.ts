@@ -14,6 +14,7 @@
 
 import { sinRestosDeMarcado } from '../comun/texto-limpio';
 import { celularWhatsapp } from '../comun/whatsapp';
+import { renglonesParaCobrar, textoDelCobro, totalContado, totalSegunMedio } from './cobro-contado';
 
 export const ZONA_HORARIA = 'America/Argentina/Buenos_Aires';
 
@@ -44,8 +45,8 @@ export const COLUMNAS_ENVIO = `id, canal, estado, total, qr_retiro, origen, crea
   notas, forma_pago, entrega_fecha, entrega_franja, destino_direccion, destino_lat, destino_lng, contacto_nombre, contacto_telefono,
   repartidor_id, repartidor_lat, repartidor_lng, repartidor_en,
   sucursal:sucursales(nombre),
-  cliente:clientes(nombre, telefono),
-  items:pedidos_items(cantidad, precio_unitario, producto:productos(sku, nombre))`;
+  cliente:clientes(nombre, telefono, mayorista),
+  items:pedidos_items(producto_id, cantidad, precio_unitario, producto:productos(sku, nombre, categoria:categorias(nombre)))`;
 
 export type FilaEnvio = {
   id: string;
@@ -73,8 +74,8 @@ export type FilaEnvio = {
   repartidor_lng?: number | string | null;
   repartidor_en?: string | null;
   sucursal?: { nombre?: string | null } | null;
-  cliente?: { nombre?: string | null; telefono?: string | null } | null;
-  items?: { cantidad: number | string; precio_unitario?: number | string | null; producto?: { sku?: string | null; nombre?: string | null } | null }[] | null;
+  cliente?: { nombre?: string | null; telefono?: string | null; mayorista?: boolean | null } | null;
+  items?: { producto_id?: string | null; cantidad: number | string; precio_unitario?: number | string | null; producto?: { sku?: string | null; nombre?: string | null; categoria?: { nombre?: string | null } | null } | null }[] | null;
 };
 
 export type GrupoEnvio = 'atrasado' | 'hoy' | 'programado';
@@ -87,6 +88,11 @@ export type Cobro = {
   /** Hay que preguntar en la puerta cómo pagó. */
   preguntar: boolean;
   texto: string;
+  /**
+   * Lo que se cobra en la puerta con el medio que dijo (5/12/2026): en efectivo o por
+   * transferencia, con el descuento (cobro-contado.ts). null si no se cobra nada.
+   */
+  importe?: number | null;
 };
 
 export type Envio = {
@@ -94,6 +100,8 @@ export type Envio = {
   codigo: string;
   estado: string;
   total: number;
+  /** El total pagando en efectivo o transferencia (null si no hay descuento): 5/12/2026. */
+  totalContado: number | null;
   origen: string | null;
   creado_en: string;
   /** Desde cuándo está en el estado en que está. */
@@ -233,20 +241,24 @@ const NOMBRE_MEDIO: Record<string, string> = {
   cuenta_corriente: 'cuenta corriente',
 };
 
-export function cobroDe(f: Pick<FilaEnvio, 'qr_retiro' | 'origen' | 'pagado_en' | 'forma_pago'>): Cobro {
+export function cobroDe(f: Pick<FilaEnvio, 'qr_retiro' | 'origen' | 'pagado_en' | 'forma_pago'> & { total?: number | string | null }, contado: number | null = null): Cobro {
   if (String(f.qr_retiro ?? '').startsWith('PY-') || f.origen === 'pedidosya') {
-    return { pagado: true, medio: 'pedidosya', preguntar: false, texto: 'Lo cobra PedidosYa' };
+    return { pagado: true, medio: 'pedidosya', preguntar: false, texto: 'Lo cobra PedidosYa', importe: null };
   }
-  if (f.pagado_en) return { pagado: true, medio: 'mercadopago', preguntar: false, texto: 'Pagado con Mercado Pago' };
+  if (f.pagado_en) return { pagado: true, medio: 'mercadopago', preguntar: false, texto: 'Pagado con Mercado Pago', importe: null };
   const forma = String(f.forma_pago ?? '').trim() || null;
+  const total = Math.round(Number(f.total) || 0);
   if (forma && MEDIOS_AL_ENTREGAR.includes(forma)) {
-    return { pagado: false, medio: forma, preguntar: true, texto: `Se cobra al entregar: ${NOMBRE_MEDIO[forma]}` };
+    // en efectivo o por transferencia, el total con el descuento (5/12/2026)
+    const importe = total ? totalSegunMedio(total, contado, forma) : null;
+    const monto = total && importe != null && importe < total ? ` · ${textoDelCobro(total, contado, forma)}` : '';
+    return { pagado: false, medio: forma, preguntar: true, texto: `Se cobra al entregar: ${NOMBRE_MEDIO[forma]}${monto}`, importe };
   }
   if (forma) {
     // dijo Mercado Pago o cuenta corriente pero el pago no entró: se confirma en la puerta
-    return { pagado: false, medio: null, preguntar: true, texto: `Se cobra al entregar (dijo ${NOMBRE_MEDIO[forma] ?? forma}; el pago no entró)` };
+    return { pagado: false, medio: null, preguntar: true, texto: `Se cobra al entregar (dijo ${NOMBRE_MEDIO[forma] ?? forma}; el pago no entró)`, importe: total || null };
   }
-  return { pagado: false, medio: null, preguntar: true, texto: 'Se cobra al entregar (no dijo cómo paga)' };
+  return { pagado: false, medio: null, preguntar: true, texto: 'Se cobra al entregar (no dijo cómo paga)', importe: total || null };
 }
 
 /** El medio que se usa al entregar si nadie eligió otro: el que dijo el cliente, si se puede cobrar en la puerta. */
@@ -319,11 +331,14 @@ export function armarEnvio(f: FilaEnvio, { ahora = new Date(), nombres = new Map
     };
   });
   const notas = sinRestosDeMarcado(f.notas) || null;
+  // pagando en efectivo o transferencia (5/12/2026, cobro-contado.ts)
+  const contado = totalContado(f.total, renglonesParaCobrar(f.items), f.cliente?.mayorista === true);
   return {
     id: f.id,
     codigo: f.qr_retiro || f.id.slice(0, 8).toUpperCase(),
     estado: f.estado,
     total: Number(f.total) || 0,
+    totalContado: contado,
     origen: f.origen ?? null,
     creado_en: f.creado_en,
     estadoDesde: estadoDesde(f),
@@ -331,7 +346,7 @@ export function armarEnvio(f: FilaEnvio, { ahora = new Date(), nombres = new Map
     cliente: { nombre, telefono, whatsapp: whatsappDe(telefono) },
     destino: { direccion, lat, lng },
     entrega: { fecha: f.entrega_fecha ? String(f.entrega_fecha).slice(0, 10) : null, franja: f.entrega_franja ?? null, texto: textoDeEntrega(f.entrega_fecha, f.entrega_franja, ahora) },
-    cobro: cobroDe(f),
+    cobro: cobroDe(f, contado),
     indicaciones: indicacionesDe(f.notas, f.forma_pago),
     items,
     repartidor: f.repartidor_id ? { id: String(f.repartidor_id), nombre: repartidorNombre as string } : null,

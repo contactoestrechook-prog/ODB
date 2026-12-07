@@ -16,7 +16,14 @@ export const ABIERTO_MS = 3 * 60_000;
 export const EN_USO_MS = 5 * 60_000;
 
 export type EstadoConexion = 'en_linea' | 'sin_usar' | 'desconectado' | 'sin_registro';
-export type FilaConexion = { aparato: string; ultima_senal: string; ultimo_uso: string | null; pantalla: string | null };
+export type FilaConexion = {
+  aparato: string;
+  ultima_senal: string;
+  ultimo_uso: string | null;
+  pantalla: string | null;
+  /** cuándo tocó «Salir» en ese aparato (5/12/2026); null si nunca */
+  cerrada_en?: string | null;
+};
 export type Tramo = { aparato: string; desde: string; hasta: string };
 export type TramoDelDia = { desde: string; hasta: string; aparatos: string[] };
 
@@ -32,10 +39,28 @@ export function pantallaLimpia(v: unknown): string | null {
 
 const ms = (v: string | null | undefined) => (v ? Date.parse(v) : Number.NaN);
 
-/** Cómo está UN aparato. */
+/** Tocó «Salir» en ese aparato después de la última señal: la sesión está cerrada. */
+const salio = (f: FilaConexion) => ms(f.cerrada_en) >= ms(f.ultima_senal);
+
+/**
+ * EL SISTEMA QUEDA SIEMPRE ABIERTO (Leandro, 5/12/2026: «Tiene que quedar siempre abierto, ya lo
+ * hablamos»). Juan Pablo: «quiero asignarles algo y no están en línea… salen del programa sin
+ * cerrarlo y a mí me aparecen off line». Hasta ese día «abierto» era una señal de los últimos 3
+ * minutos: el celular que pasaba a WhatsApp o se bloqueaba dejaba de mandarla y a los 3 minutos
+ * figuraba cerrado (Camila, Milagros, Belén y Sabrina, a las 13:52, con el sistema abierto hoy).
+ * La sesión no vence ([[odb-sesion-no-vence]]): si entró hoy y no tocó «Salir», lo tiene abierto,
+ * aunque el celular esté guardado. Se cierra con «Salir», o al terminar el día si no volvió a entrar.
+ */
+export function sesionAbierta(f: FilaConexion, ahora: number): boolean {
+  const senal = ms(f.ultima_senal);
+  return !Number.isNaN(senal) && diaDe(senal) === diaDe(ahora) && !salio(f);
+}
+
+/** Cómo está UN aparato: en línea (lo está tocando), abierto (entró hoy y no salió) o desconectado. */
 function estadoDeAparato(f: FilaConexion, ahora: number): EstadoConexion {
-  if (!(ahora - ms(f.ultima_senal) <= ABIERTO_MS)) return 'desconectado';
-  return ahora - ms(f.ultimo_uso) <= EN_USO_MS ? 'en_linea' : 'sin_usar';
+  if (salio(f)) return 'desconectado';
+  if (ahora - ms(f.ultima_senal) <= ABIERTO_MS && ahora - ms(f.ultimo_uso) <= EN_USO_MS) return 'en_linea';
+  return sesionAbierta(f, ahora) ? 'sin_usar' : 'desconectado';
 }
 
 /**
@@ -50,8 +75,10 @@ export function estadoDePersona(filas: FilaConexion[], ahora: number): {
   /** dónde está (o dónde estuvo la última vez que lo usó) */
   aparatos: string[];
   pantalla: string | null;
+  /** desconectado porque tocó «Salir»: cuándo (null si no salió, o si después volvió a entrar) */
+  salioEn: string | null;
 } {
-  if (!filas.length) return { estado: 'sin_registro', ultimaSenal: null, ultimoUso: null, aparatos: [], pantalla: null };
+  if (!filas.length) return { estado: 'sin_registro', ultimaSenal: null, ultimoUso: null, aparatos: [], pantalla: null, salioEn: null };
   const conEstado = filas.map((f) => ({ f, estado: estadoDeAparato(f, ahora) }));
   const estado = (['en_linea', 'sin_usar', 'desconectado'] as const).find((e) => conEstado.some((x) => x.estado === e))!;
   const porUso = [...filas].sort((a, b) => (ms(b.ultimo_uso) || 0) - (ms(a.ultimo_uso) || 0) || ms(b.ultima_senal) - ms(a.ultima_senal));
@@ -64,6 +91,9 @@ export function estadoDePersona(filas: FilaConexion[], ahora: number): {
     ultimoUso: porUso[0].ultimo_uso,
     aparatos: estado === 'desconectado' ? [porUso[0].aparato] : porUso.filter((f) => deAhora.includes(f)).map((f) => f.aparato),
     pantalla: estado === 'desconectado' ? porUso[0].pantalla : actual.pantalla,
+    salioEn: estado === 'desconectado'
+      ? filas.filter(salio).map((f) => String(f.cerrada_en)).sort((a, b) => ms(b) - ms(a))[0] ?? null
+      : null,
   };
 }
 
