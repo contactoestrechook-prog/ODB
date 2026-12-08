@@ -151,6 +151,8 @@ export function PedidosWorkspace({ inicial, puedeSimular = false, puedeCargarRep
   // si se abrió desde el detalle, «Volver» vuelve al detalle; desde la tarjeta, al tablero
   const [editarDesdeDetalle, setEditarDesdeDetalle] = useState(false);
   const [editado, setEditado] = useState<{ pedidoId: string; lineas: string[]; productos: boolean } | null>(null);
+  // un entregado abierto para corregir (8/12/2026): qué falta, hasta que se entrega de nuevo
+  const [corrigiendo, setCorrigiendo] = useState<{ pedidoId: string; lineas: string[] } | null>(null);
   // «¿Quién lo arma?» desde la tarjeta, sin abrir el detalle (5/11/2026)
   const [asignando, setAsignando] = useState<PedidoCola | null>(null);
   const [trabajando, setTrabajando] = useState<string | null>(null);
@@ -248,6 +250,8 @@ export function PedidosWorkspace({ inicial, puedeSimular = false, puedeCargarRep
     setTrabajando(p.id);
     const d = await post({ pedidoId: p.id, estado, medioPago, ...(clienteCtaCte ? { clienteCtaCte } : {}) });
     setTrabajando(null);
+    // el entregado que se abrió para corregir ya se entregó de nuevo (8/12/2026)
+    if (d && estado === 'entregado') setCorrigiendo((c) => (c?.pedidoId === p.id ? null : c));
     // a cuenta corriente (25/11/2026): si la factura no salió, que se sepa
     const cta = d?.venta?.ctaCte;
     if (cta?.ok === false) setAviso(`Se entregó, pero la factura a cuenta corriente de ${cta.cliente} no salió (${cta.error}). Emitila desde Facturación con condición cuenta corriente.`);
@@ -285,10 +289,19 @@ export function PedidosWorkspace({ inicial, puedeSimular = false, puedeCargarRep
     if (d.clienteAvisado) setNota(`Al cliente ya le había llegado el WhatsApp de que su pedido ${salio ? 'estaba en camino' : 'estaba listo'}: avisale vos que todavía no. Cuando ${salio ? 'salga' : 'esté listo'} de verdad, le llega de nuevo.`);
   }
 
-  // DESHACER UN «ENTREGADO» (Leandro, 8/12/2026, PICKUP-D85021EB6F7D: lo marcaron entregado y el
-  // cliente no lo había retirado). Solo dueños. El error se dice en una ventana, encima del detalle.
-  async function deshacerEntrega(p: PedidoCola) {
-    const motivo = await pedirTexto({
+  // DESHACER O EDITAR UN «ENTREGADO» (Leandro, 8/12/2026, PICKUP-D85021EB6F7D: lo marcaron entregado
+  // y el cliente no lo había retirado; después, «deshacer o editar» → dos botones). Solo dueños.
+  //  - Deshacer entregado: no se lo llevó. Vuelve a Listos (o En camino) y espera.
+  //  - Editar pedido: se lo llevó y algo quedó mal. Se abre la edición de una y se entrega de nuevo.
+  // El error se dice en una ventana, encima del detalle.
+  async function deshacerEntrega(p: PedidoCola, corregir = false) {
+    const motivo = await pedirTexto(corregir ? {
+      titulo: `¿Corregir el pedido entregado ${codigoDe(p)}?`,
+      texto: 'Para cuando el cliente se lo llevó pero algo quedó mal: cantidades, productos o cómo pagó. Se anula el ticket de la entrega, se abre el pedido para corregirlo y después lo entregás de nuevo: sale un ticket nuevo con lo correcto. Al cliente no le llega ningún WhatsApp. Queda a tu nombre en el historial.',
+      campo: { etiqueta: '¿Qué hay que corregir?', placeholder: 'Ej.: eran 6, no 12; pagó con tarjeta', obligatorio: true, multilinea: true },
+      textoConfirmar: 'Abrir para corregir',
+      textoCancelar: 'Dejarlo así',
+    } : {
       titulo: `¿Deshacer la entrega de ${codigoDe(p)}?`,
       texto: 'Para cuando se marcó «Entregado» por error. Se anula el ticket de la entrega (el stock vuelve), el pedido vuelve a como estaba antes de entregarlo (Listos o En camino) con lo suyo reservado, y se entrega de nuevo cuando corresponda. Queda a tu nombre en el historial.',
       campo: { etiqueta: '¿Qué pasó?', placeholder: 'Ej.: no lo retiró, se marcó por error', obligatorio: true, multilinea: true },
@@ -300,19 +313,26 @@ export function PedidosWorkspace({ inicial, puedeSimular = false, puedeCargarRep
     setTrabajando(p.id); setNota(''); setAviso('');
     const r = await fetch('/api/pedidos', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ accion: 'deshacerEntrega', pedidoId: p.id, motivo }),
+      body: JSON.stringify({ accion: 'deshacerEntrega', pedidoId: p.id, motivo, corregir }),
     }).catch(() => null);
     const d = r ? await r.json().catch(() => ({})) : null;
     setTrabajando(null);
     if (!r || !r.ok) {
-      await avisar({ titulo: 'La entrega no se deshizo', texto: d?.message ?? 'Sin conexión. Probá de nuevo.' });
+      await avisar({ titulo: corregir ? 'El pedido no se abrió para corregir' : 'La entrega no se deshizo', texto: d?.message ?? 'Sin conexión. Probá de nuevo.' });
       return;
     }
-    await recargar();
-    cargarTerminados();
+    const lineas: string[] = Array.isArray(d?.queHacer) ? d.queHacer : [];
     setAbierto(null);
     setVista('curso');
-    setNota(Array.isArray(d?.queHacer) ? d.queHacer.join(' ') : 'El pedido volvió atrás.');
+    setNota(lineas.length ? lineas.join(' ') : 'El pedido volvió atrás.');
+    cargarTerminados();
+    if (!corregir) { await recargar(); return; }
+    // corregir: el pedido, ya abierto, va derecho a la edición; al volver, el detalle dice qué falta
+    const lista = await fetch('/api/pedidos', { cache: 'no-store' }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+    const fresco = Array.isArray(lista) ? (lista as PedidoCola[]).find((x) => x.id === p.id) : undefined;
+    if (Array.isArray(lista)) setPedidos(lista);
+    setCorrigiendo({ pedidoId: p.id, lineas });
+    if (fresco) { setEditado(null); setEditarDesdeDetalle(true); setEditando(fresco); }
   }
 
   async function cancelar(p: PedidoCola) {
@@ -471,6 +491,8 @@ export function PedidosWorkspace({ inicial, puedeSimular = false, puedeCargarRep
           onSoltar={() => soltar(abierto)}
           onDeshacer={() => deshacer(abierto)}
           onDeshacerEntrega={puedeDeshacerEntrega ? () => deshacerEntrega(abierto) : undefined}
+          onCorregirEntrega={puedeDeshacerEntrega ? () => deshacerEntrega(abierto, true) : undefined}
+          corregir={corrigiendo?.pedidoId === abierto.id && abierto.estado !== 'entregado' ? corrigiendo.lineas : null}
           onEditar={() => { setEditado(null); setEditarDesdeDetalle(true); setEditando(abierto); setAbierto(null); }}
           editado={editado?.pedidoId === abierto.id ? editado : null}
           onAsignado={async () => {
@@ -642,11 +664,15 @@ function TarjetaPedido({ p, trabajando, onTomar, onAvanzar, onAbrir, onAsignar, 
   );
 }
 
-function DetallePedido({ p, trabajando, onCerrar, onTomar, onAvanzar, onCancelar, onSoltar, onDeshacer, onDeshacerEntrega, onAsignado, onEditar, editado }: {
+function DetallePedido({ p, trabajando, onCerrar, onTomar, onAvanzar, onCancelar, onSoltar, onDeshacer, onDeshacerEntrega, onCorregirEntrega, corregir, onAsignado, onEditar, editado }: {
   p: PedidoCola; trabajando: boolean; onCerrar: () => void; onTomar: () => void; onAvanzar: (estado: string) => void; onCancelar: () => void;
   onSoltar: () => void; onDeshacer: () => void; onAsignado: () => void; onEditar: () => void;
   /** Solo para dueños: deshacer un «Entregado» marcado por error (8/12/2026). */
   onDeshacerEntrega?: () => void;
+  /** Solo para dueños: abrir un entregado para corregirlo y entregarlo de nuevo (8/12/2026). */
+  onCorregirEntrega?: () => void;
+  /** Lo que falta de un entregado abierto para corregir (hasta que se entrega de nuevo). */
+  corregir?: string[] | null;
   editado: { lineas: string[]; productos: boolean } | null;
 }) {
   const [historial, setHistorial] = useState<LineaHistorial[] | null>(null);
@@ -688,7 +714,10 @@ function DetallePedido({ p, trabajando, onCerrar, onTomar, onAvanzar, onCancelar
         terminado ? (
           <>
             {p.estado === 'entregado' && onDeshacerEntrega && (
-              <Boton variante="fantasma" onClick={onDeshacerEntrega} cargando={trabajando} disabled={trabajando}>Deshacer entregado</Boton>
+              <Boton variante="fantasma" onClick={onDeshacerEntrega} disabled={trabajando}>Deshacer entregado</Boton>
+            )}
+            {p.estado === 'entregado' && onCorregirEntrega && (
+              <Boton variante="fantasma" onClick={onCorregirEntrega} disabled={trabajando}>Editar pedido</Boton>
             )}
             <Boton variante="secundario" onClick={onCerrar}>Cerrar</Boton>
           </>
@@ -706,6 +735,12 @@ function DetallePedido({ p, trabajando, onCerrar, onTomar, onAvanzar, onCancelar
       }
     >
       <div className="space-y-4">
+        {/* un entregado abierto para corregir (8/12/2026): falta entregarlo de nuevo */}
+        {!!corregir?.length && (
+          <Aviso tono="atencion" titulo="Abierto para corregir: falta entregarlo de nuevo">
+            <ul className="space-y-0.5">{corregir.map((l) => <li key={l}>{l}</li>)}</ul>
+          </Aviso>
+        )}
         {/* lo que quedó después de editarlo, cada cosa en su renglón */}
         {editado && (
           <Aviso tono="ok" titulo="Pedido editado"

@@ -14,6 +14,8 @@ export type EntregaDeshecha = {
   pagos?: PagoDeshecho[] | null;
   caja_cerrada?: boolean | null;
   revisar_stock?: string[] | null;
+  /** «Editar pedido» sobre un entregado (8/12/2026): se lo llevó, pero algo quedó mal. */
+  corregir?: boolean | null;
 };
 
 export const plata = (n: unknown) => `$${Math.round(Number(n) || 0).toLocaleString('es-AR')}`;
@@ -26,6 +28,7 @@ const aDonde = (estado: unknown) => (estado === 'en_camino' ? 'En camino' : 'Lis
 export function queHacerAlDeshacerEntrega(r: EntregaDeshecha, clienteAvisado: boolean): string[] {
   const pagos = (r.pagos ?? []).filter((p) => Number(p?.monto) > 0);
   const medios = [...new Set(pagos.map((p) => medioLegible(p.medio)))].join(' y ');
+  if (r.corregir) return paraCorregir(r, pagos, medios);
   const lineas = [
     `${r.codigo ?? 'El pedido'} volvió a ${aDonde(r.estado)}: se anuló el ticket de la entrega (${plata(r.total)}${medios ? ` ${medios}` : ''}) y lo del pedido quedó reservado otra vez. Cuando corresponda, se entrega de nuevo como siempre.`,
   ];
@@ -44,16 +47,43 @@ export function queHacerAlDeshacerEntrega(r: EntregaDeshecha, clienteAvisado: bo
       ? 'Al cliente le llegó el WhatsApp de que su pedido fue entregado: avisale vos que todavía está en camino.'
       : 'Al cliente le llegó el WhatsApp de que su pedido fue entregado: avisale vos que lo sigue esperando para retirar.');
   }
-  const revisar = (r.revisar_stock ?? []).filter(Boolean);
-  if (revisar.length) {
-    lineas.push(`Después de la entrega se cargó el stock del Crack: revisá ${revisar.join(', ')}, que puede haber quedado de más.`);
+  return [...lineas, ...revisarStock(r)];
+}
+
+/**
+ * «Editar pedido» sobre un entregado (Leandro, 8/12/2026: «deshacer o editar» → dos botones): el
+ * cliente SÍ se lo llevó, pero algo quedó mal. Se corrige y se entrega de nuevo: sale un ticket
+ * nuevo. Al cliente no se le dice nada (tiene su pedido) y al entregarlo de nuevo no le llega otro
+ * «fue entregado».
+ */
+function paraCorregir(r: EntregaDeshecha, pagos: PagoDeshecho[], medios: string): string[] {
+  const lineas = [
+    `${r.codigo ?? 'El pedido'} quedó abierto para corregir: se anuló el ticket de la entrega (${plata(r.total)}${medios ? ` ${medios}` : ''}). Corregí lo que haga falta y entregalo de nuevo: sale un ticket nuevo con lo correcto.`,
+  ];
+  if (r.estado === 'en_camino') {
+    lineas.push('En un envío se corrigen el pago, la entrega y la nota. Si lo que cambia son productos, entregalo y hacé la «Devolución» en la Caja.');
   }
-  return lineas;
+  for (const p of pagos) {
+    const monto = plata(p.monto);
+    if (p.medio === 'efectivo') {
+      lineas.push(`Los ${monto} en efectivo ya no cuentan en la caja${r.caja_cerrada ? ' (la caja de ese día ya estaba cerrada: cambia lo que tenía que dar su cierre)' : ''}. Al entregarlo de nuevo en efectivo, el cobro entra en la caja abierta de hoy.`);
+    } else if (p.medio === 'tarjeta') {
+      lineas.push(`Si con la corrección cambia lo que se cobró con tarjeta, anulá en el posnet${p.terminal === 'getnet' ? ' Getnet' : p.terminal === 'clover' ? ' Clover' : ''} el cobro de ${monto} y pasá el nuevo.`);
+    }
+  }
+  return [...lineas, ...revisarStock(r)];
+}
+
+function revisarStock(r: EntregaDeshecha): string[] {
+  const revisar = (r.revisar_stock ?? []).filter(Boolean);
+  return revisar.length ? [`Después de la entrega se cargó el stock del Crack: revisá ${revisar.join(', ')}, que puede haber quedado de más.`] : [];
 }
 
 /** La línea del historial del pedido: «Deshizo «Entregado»: volvió a Listos · ticket de $X anulado · «motivo»». */
-export function lineaEntregaDeshecha(detalle: { motivo?: unknown; total?: unknown } | null | undefined, estadoDespues: unknown): string {
-  const partes = [`Deshizo «Entregado»: el pedido volvió a ${aDonde(estadoDespues)}`];
+export function lineaEntregaDeshecha(detalle: { motivo?: unknown; total?: unknown; corregir?: unknown } | null | undefined, estadoDespues: unknown): string {
+  const partes = [detalle?.corregir === true
+    ? `Abrió la entrega para corregirla: el pedido volvió a ${aDonde(estadoDespues)}`
+    : `Deshizo «Entregado»: el pedido volvió a ${aDonde(estadoDespues)}`];
   if (Number(detalle?.total) > 0) partes.push(`se anuló el ticket de ${plata(detalle?.total)}`);
   const motivo = String(detalle?.motivo ?? '').trim();
   if (motivo) partes.push(`«${motivo}»`);

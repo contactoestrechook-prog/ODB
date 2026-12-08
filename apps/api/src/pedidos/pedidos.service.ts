@@ -907,7 +907,9 @@ export class PedidosService {
   // una sola transacción (deshacer_entrega_pedido): anula el ticket, vuelve a reservar y el pedido
   // vuelve a Listo o En camino. Al cliente NO se le escribe: si le llegó «fue entregado», se le dice
   // a quien lo deshizo para que le avise.
-  async deshacerEntrega(pedidoId: string, motivo: string | undefined, usuarioId?: string) {
+  // corregir (8/12/2026, «deshacer o editar» → dos botones): el cliente SÍ se lo llevó y algo quedó
+  // mal. Lo de la base es lo mismo; cambia la constancia y lo que se le dice a quien lo hizo.
+  async deshacerEntrega(pedidoId: string, motivo: string | undefined, usuarioId?: string, corregir = false) {
     const texto = String(motivo ?? '').trim();
     if (!texto) throw new BadRequestException('Escribí por qué se deshace la entrega');
     const { data: p, error } = await this.db.from('pedidos')
@@ -915,14 +917,15 @@ export class PedidosService {
     if (error) throw new BadRequestException(error.message);
     if (!p) throw new BadRequestException('No existe el pedido');
     const { data, error: e2 } = await this.db.rpc('deshacer_entrega_pedido', {
-      p_pedido: pedidoId, p_usuario: usuarioId ?? null, p_motivo: texto.slice(0, 500),
+      p_pedido: pedidoId, p_usuario: usuarioId ?? null, p_motivo: texto.slice(0, 500), p_corregir: corregir,
     });
     if (e2) throw new BadRequestException(mensajeAlNoDeshacer(e2.message));
     const r = data as EntregaDeshecha;
     const telefono = (p as any).cliente?.telefono || (p as any).contacto_telefono;
-    const clienteAvisado = !!telefono && hayWhatsapp() && !!avisoAlCliente(p as any, 'entregado');
-    this.log.log(`entrega deshecha: ${r?.codigo ?? pedidoId} volvió a ${r?.estado} (ticket ${plataEntera(r?.total)} anulado) · «${texto.slice(0, 120)}»`);
-    return { estado: r?.estado, clienteAvisado, queHacer: queHacerAlDeshacerEntrega(r, clienteAvisado) };
+    // al que se lo llevó (corregir) no hay nada que avisarle: tiene su pedido
+    const clienteAvisado = !corregir && !!telefono && hayWhatsapp() && !!avisoAlCliente(p as any, 'entregado');
+    this.log.log(`entrega ${corregir ? 'abierta para corregir' : 'deshecha'}: ${r?.codigo ?? pedidoId} volvió a ${r?.estado} (ticket ${plataEntera(r?.total)} anulado) · «${texto.slice(0, 120)}»`);
+    return { estado: r?.estado, corregir, clienteAvisado, queHacer: queHacerAlDeshacerEntrega({ ...r, corregir }, clienteAvisado) };
   }
 
   // Todo lo que pasó con un pedido, con quién y cuándo: el historial de la base
@@ -1562,6 +1565,9 @@ export class PedidosService {
     // el texto depende del canal (un envío listo no se retira en la sucursal)
     let mensaje = avisoAlCliente(pedido, estado);
     if (!telefono || !mensaje) return;
+    // «FUE ENTREGADO» VA UNA SOLA VEZ (8/12/2026): si se deshizo la entrega (no se lo había llevado,
+    // o se abrió para corregirla) y se entrega de nuevo, el cliente ya lo recibió
+    if (estado === 'entregado' && await this.yaSeLeDijoEntregado(pedido.id)) return;
     // un pedido del bot le avisa al cliente por la línea por la que lo pidió
     // (6/10/2026); el resto, por la principal como siempre
     const { data: cot } = await this.db.from('bot_cotizaciones').select('linea, telefono').eq('pedido_id', pedido.id).limit(1).maybeSingle();
@@ -1583,6 +1589,14 @@ export class PedidosService {
     }
     // el bot sabe que ya le pasó el alias: si manda el comprobante o lo vuelve a pedir, sigue de ahí
     if (alias) await anotarAliasPasado(this.db, pedido.id, estado, alias, cot as any);
+  }
+
+  /** ¿Este pedido ya se había entregado antes? (la entrega de ahora ya está en el historial: dos o más) */
+  private async yaSeLeDijoEntregado(pedidoId: string): Promise<boolean> {
+    const { count, error } = await this.db.from('pedidos_historial').select('id', { count: 'exact', head: true })
+      .eq('pedido_id', pedidoId).eq('evento', 'estado').eq('estado_despues', 'entregado');
+    // si no se puede mirar, se avisa como siempre
+    return !error && (count ?? 0) >= 2;
   }
 
 }

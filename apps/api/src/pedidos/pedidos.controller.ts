@@ -173,8 +173,9 @@ export class PedidosController {
   @Roles('dueno')
   @SinHerencia()
   @Post('pedidos/:id/deshacer-entrega')
-  deshacerEntrega(@Param('id') id: string, @Body() body: { motivo?: string }, @Req() req: any) {
-    return this.pedidos.deshacerEntrega(id, body?.motivo, req.usuario?.sub);
+  // corregir: true = «Editar pedido» sobre un entregado (se lo llevó y algo quedó mal)
+  deshacerEntrega(@Param('id') id: string, @Body() body: { motivo?: string; corregir?: boolean }, @Req() req: any) {
+    return this.pedidos.deshacerEntrega(id, body?.motivo, req.usuario?.sub, body?.corregir === true);
   }
 
   // Quién hizo cada cosa con el pedido, y cuándo.

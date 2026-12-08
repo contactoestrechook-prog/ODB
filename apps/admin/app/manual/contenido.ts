@@ -383,7 +383,7 @@ const ESCRITAS: Seccion[] = [
           'Al subir una cantidad se reserva el stock; al bajarla o sacar un producto, se libera. Lo que ya llevaba conserva su precio; lo que se suma va al precio de hoy.',
           'Si alguien ya lo está armando, le llega cada cambio en su pantalla y por WhatsApp. Si ya estaba listo, corregí la bolsa. Si paga por transferencia y ya estaba listo, le llega el alias con el total nuevo. Al cliente no le llega nada más: avisale vos.',
           'Si mientras lo editabas alguien lo cambió (por ejemplo, el armado sacó algo que faltaba), no se guarda y avisa: cerrá, volvé a abrir el pedido y hacelo de nuevo.',
-          'Productos: hasta que está listo, y nunca si ya está pagado por Mercado Pago o es de PedidosYa (lo nuevo va en otro pedido). La entrega, el pago y la nota se cambian también con el pedido en camino. Un pedido entregado o cancelado no se edita: lo que vuelve se hace con «Devolución» en la Caja.',
+          'Productos: hasta que está listo, y nunca si ya está pagado por Mercado Pago o es de PedidosYa (lo nuevo va en otro pedido). La entrega, el pago y la nota se cambian también con el pedido en camino. Un pedido cancelado no se edita. Uno entregado lo abre un dueño con «Editar pedido» y se entrega de nuevo; lo que el cliente devuelve se hace con «Devolución» en la Caja.',
         ],
       },
       {
@@ -409,13 +409,14 @@ const ESCRITAS: Seccion[] = [
           'Se marcó «Despachar» y no salió: Pedidos › Terminados › el pedido › «No salió: volver a Listos». Queda con el mismo repartidor.',
           'Tomó un pedido por error: Pedidos › Detalle › «Soltarlo». Vuelve a quedar sin tomar y suena de nuevo en las cajas. Solo mientras nadie lo empezó a preparar; lo suelta quien lo tomó o un encargado.',
           'Se marcó «Entregado» y el cliente no se lo llevó: un dueño entra a Pedidos › Terminados › el pedido › «Deshacer entregado» y escribe qué pasó. Se anula el ticket de la entrega (el stock vuelve), el pedido vuelve a Listos (o a En camino, si era un envío) con lo suyo reservado y se entrega de nuevo cuando corresponda. La pantalla dice qué hacer con la plata y si al cliente le había llegado el WhatsApp de «fue entregado».',
+          'Se lo llevó pero algo quedó mal (cantidades, productos o cómo pagó): un dueño entra al pedido entregado › «Editar pedido» y escribe qué hay que corregir. Se anula el ticket, se abre la edición de una y, cuando está bien, se entrega de nuevo: sale un ticket nuevo con lo correcto. Al cliente no le llega otro WhatsApp. En un envío se corrigen el pago, la entrega y la nota; si cambian productos, se entrega y se hace la «Devolución» en la Caja.',
         ],
       },
       {
         tipo: 'ojo',
         titulo: 'Lo que no se deshace desde Pedidos',
         puntos: [
-          'Un pedido entregado ya tiene su venta y su cobro: lo que el cliente devuelve se hace con «Devolución» en la Caja. Si se marcó entregado por error, lo deshace un dueño (arriba). No se deshace si se cobró con Mercado Pago, fue a cuenta corriente, lo cobró PedidosYa, el ticket ya tuvo una devolución o la factura ya salió.',
+          'Un pedido entregado ya tiene su venta y su cobro: lo que el cliente devuelve se hace con «Devolución» en la Caja. Si se marcó entregado por error, o hay que corregirlo, lo hace un dueño (arriba). No se deshace si se cobró con Mercado Pago, fue a cuenta corriente, lo cobró PedidosYa, el ticket ya tuvo una devolución o la factura ya salió.',
           'Un pedido cancelado no vuelve: se liberó el stock y se avisó la baja. Se carga de nuevo.',
           'Al deshacer «Listo» o «Salió» no se le escribe solo al cliente. Si ya le había llegado el WhatsApp de que estaba listo o en camino, la pantalla lo dice para que le avises; cuando esté listo o salga de verdad, le llega otra vez.',
           'De 22 a 8 no sale ningún WhatsApp entre quien arma y la caja: queda para las 8. En la pantalla se ve igual, en el momento.',

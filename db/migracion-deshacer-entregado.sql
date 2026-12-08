@@ -28,9 +28,16 @@
 --  - la factura ya se emitió;
 --  - la plata ya se acreditó.
 -- Quién puede: lo frena la API (solo rol dueño); la base solo la llama la API (service_role).
+--
+-- p_corregir (Leandro, 8/12/2026: «deshacer o editar» → dos botones): true cuando el cliente SÍ
+-- se lo llevó pero algo quedó mal (cantidades, productos, cómo pagó). Lo de la base es lo mismo;
+-- cambia la constancia (historial, control de caja y auditoría dicen «para corregir») y lo que la
+-- pantalla le dice a quien lo hizo. Después se edita y se entrega de nuevo: sale un ticket nuevo.
 -- ============================================================
 
-create or replace function public.deshacer_entrega_pedido(p_pedido uuid, p_usuario uuid default null, p_motivo text default null)
+drop function if exists public.deshacer_entrega_pedido(uuid, uuid, text);
+
+create or replace function public.deshacer_entrega_pedido(p_pedido uuid, p_usuario uuid default null, p_motivo text default null, p_corregir boolean default false)
 returns jsonb
 language plpgsql
 security definer
@@ -135,7 +142,7 @@ begin
   -- 6. constancia. El trigger del historial ya escribió el paso (entregado → v_vuelve): se le suma el motivo
   update pedidos_historial
      set detalle = coalesce(detalle, '{}'::jsonb)
-                   || jsonb_build_object('deshecho', true, 'motivo', v_motivo, 'venta_anulada', v_venta.id, 'total', v_venta.total)
+                   || jsonb_build_object('deshecho', true, 'corregir', coalesce(p_corregir, false), 'motivo', v_motivo, 'venta_anulada', v_venta.id, 'total', v_venta.total)
    where id = (select max(id) from pedidos_historial
                 where pedido_id = p_pedido and evento = 'estado' and estado_antes = 'entregado'
                   and estado_despues = v_vuelve and creado_en >= now())
@@ -143,13 +150,13 @@ begin
   if v_hist is null then
     insert into pedidos_historial (pedido_id, evento, estado_antes, estado_despues, usuario_id, detalle)
     values (p_pedido, 'estado', 'entregado', v_vuelve, p_usuario,
-            jsonb_build_object('deshecho', true, 'motivo', v_motivo, 'venta_anulada', v_venta.id, 'total', v_venta.total));
+            jsonb_build_object('deshecho', true, 'corregir', coalesce(p_corregir, false), 'motivo', v_motivo, 'venta_anulada', v_venta.id, 'total', v_venta.total));
   end if;
 
   insert into caja_controles (tipo, venta_id, sucursal_id, datos, cajero_id, autorizado_por)
   values ('anulacion', v_venta.id, v_venta.sucursal_id,
           jsonb_build_object('motivo', v_motivo, 'total', v_venta.total, 'pagos', v_pagos, 'por_mercado_pago', 0,
-                             'entrega_deshecha', coalesce(v_pedido.qr_retiro, p_pedido::text)),
+                             'entrega_deshecha', coalesce(v_pedido.qr_retiro, p_pedido::text), 'para_corregir', coalesce(p_corregir, false)),
           p_usuario, p_usuario);
 
   -- si después de la entrega se cargó el stock del Crack, ese número ya no contaba la reserva
@@ -164,7 +171,7 @@ begin
   values (p_usuario, 'pedido_entregado_deshecho', 'pedidos', p_pedido::text,
           jsonb_build_object('pedido', to_jsonb(v_pedido), 'venta', to_jsonb(v_venta), 'pagos', v_pagos,
                              'comprobantes_arca', v_arca, 'acreditaciones', v_acred),
-          jsonb_build_object('estado', v_vuelve, 'motivo', v_motivo, 'anular_venta', v_anulada, 'revisar_stock', v_revisar));
+          jsonb_build_object('estado', v_vuelve, 'motivo', v_motivo, 'corregir', coalesce(p_corregir, false), 'anular_venta', v_anulada, 'revisar_stock', v_revisar));
 
   return jsonb_build_object(
     'estado', v_vuelve,
@@ -173,10 +180,11 @@ begin
     'total', v_venta.total,
     'pagos', v_pagos,
     'caja_cerrada', coalesce(v_caja_cerrada, false),
+    'corregir', coalesce(p_corregir, false),
     'revisar_stock', v_revisar);
 end $function$;
 
-revoke all on function public.deshacer_entrega_pedido(uuid, uuid, text) from public, anon, authenticated;
-grant execute on function public.deshacer_entrega_pedido(uuid, uuid, text) to service_role;
+revoke all on function public.deshacer_entrega_pedido(uuid, uuid, text, boolean) from public, anon, authenticated;
+grant execute on function public.deshacer_entrega_pedido(uuid, uuid, text, boolean) to service_role;
 
 notify pgrst, 'reload schema';

@@ -38,10 +38,25 @@ describe('deshacer un «Entregado»: lo que se le dice a quien lo deshizo', () =
     expect(l[l.length - 1]).toBe('Después de la entrega se cargó el stock del Crack: revisá Baron B Brut Nature, que puede haber quedado de más.');
   });
 
+  it('corregir (se lo llevó y algo quedó mal): sin WhatsApp al cliente, se entrega de nuevo con ticket nuevo', () => {
+    const l = queHacerAlDeshacerEntrega({ ...BARON, corregir: true }, true);
+    expect(l[0]).toBe('PICKUP-D85021EB6F7D quedó abierto para corregir: se anuló el ticket de la entrega ($583.200 por transferencia). Corregí lo que haga falta y entregalo de nuevo: sale un ticket nuevo con lo correcto.');
+    expect(l.join(' ')).not.toMatch(/WhatsApp|retirar/);
+    expect(l).toHaveLength(1);
+  });
+
+  it('corregir un envío: productos no, eso va con Devolución; el efectivo entra en la caja de hoy', () => {
+    const l = queHacerAlDeshacerEntrega({ estado: 'en_camino', codigo: 'DOM-1', total: 159000, pagos: [{ medio: 'efectivo', monto: 159000 }], corregir: true }, false);
+    expect(l[1]).toMatch(/En un envío se corrigen el pago, la entrega y la nota/);
+    expect(l[2]).toBe('Los $159.000 en efectivo ya no cuentan en la caja. Al entregarlo de nuevo en efectivo, el cobro entra en la caja abierta de hoy.');
+  });
+
   it('la línea del historial: qué volvió, el ticket y el motivo', () => {
     expect(lineaEntregaDeshecha({ total: 583200, motivo: 'No lo retiró' }, 'listo'))
       .toBe('Deshizo «Entregado»: el pedido volvió a Listos · se anuló el ticket de $583.200 · «No lo retiró»');
     expect(lineaEntregaDeshecha(null, 'en_camino')).toBe('Deshizo «Entregado»: el pedido volvió a En camino');
+    expect(lineaEntregaDeshecha({ total: 1000, motivo: 'eran 6', corregir: true }, 'listo'))
+      .toBe('Abrió la entrega para corregirla: el pedido volvió a Listos · se anuló el ticket de $1.000 · «eran 6»');
     expect(esEntregaDeshecha('entregado', 'listo')).toBe(true);
     expect(esEntregaDeshecha('entregado', 'en_camino')).toBe(true);
     expect(esEntregaDeshecha('listo', 'entregado')).toBe(false);
@@ -82,9 +97,18 @@ describe('deshacer un «Entregado»: el recorrido en el servidor', () => {
   it('llama a la base con el pedido, quién y el motivo, y devuelve qué hacer', async () => {
     const { svc, llamadas } = armar();
     const r: any = await svc.deshacerEntrega('P-1', '  No lo retiró, se marcó por error  ', 'U-LEANDRO');
-    expect(llamadas).toEqual([{ rpc: 'deshacer_entrega_pedido', args: { p_pedido: 'P-1', p_usuario: 'U-LEANDRO', p_motivo: 'No lo retiró, se marcó por error' } }]);
+    expect(llamadas).toEqual([{ rpc: 'deshacer_entrega_pedido', args: { p_pedido: 'P-1', p_usuario: 'U-LEANDRO', p_motivo: 'No lo retiró, se marcó por error', p_corregir: false } }]);
     expect(r.estado).toBe('listo');
     expect(r.queHacer[0]).toMatch(/volvió a Listos/);
+  });
+
+  it('corregir: va a la base con p_corregir y no habla de avisarle al cliente', async () => {
+    const { svc, llamadas } = armar({ telefono: '5491169968174' });
+    const r: any = await svc.deshacerEntrega('P-1', 'eran 6, no 12', 'U-LEANDRO', true);
+    expect(llamadas[0].args).toMatchObject({ p_corregir: true, p_motivo: 'eran 6, no 12' });
+    expect(r.corregir).toBe(true);
+    expect(r.clienteAvisado).toBe(false);
+    expect(r.queHacer[0]).toMatch(/quedó abierto para corregir/);
   });
 
   it('sin motivo no llama a la base', async () => {
@@ -141,5 +165,34 @@ describe('deshacer un «Entregado»: quién entra', () => {
       expect(await intenta(roles)).toBe(403);
     }
     expect(deshizo).toHaveLength(1);
+  });
+});
+
+// «Fue entregado» va una sola vez: al entregar de nuevo un pedido deshecho o corregido, el cliente
+// ya lo recibió (8/12/2026).
+describe('el WhatsApp «fue entregado», una sola vez', () => {
+  function armarAviso(entregasEnHistorial: number) {
+    const db: any = {
+      from: (tabla: string) => {
+        const q: any = {
+          select: () => q, eq: () => q, limit: () => q, in: () => q, order: () => q, is: () => q,
+          maybeSingle: () => Promise.resolve({ data: null, error: null }),
+          then: (ok: any) => Promise.resolve(tabla === 'pedidos_historial' ? { count: entregasEnHistorial, error: null } : { data: [], error: null }).then(ok),
+        };
+        return q;
+      },
+    };
+    const svc: any = new PedidosService(db, { aCliente: jest.fn() } as any, undefined as any);
+    return { svc };
+  }
+
+  it('si ya se había entregado antes (deshecha o corregida), no sale otra vez', async () => {
+    const { svc } = armarAviso(2);
+    expect(await svc.yaSeLeDijoEntregado('P-1')).toBe(true);
+  });
+
+  it('la primera entrega sí avisa', async () => {
+    const { svc } = armarAviso(1);
+    expect(await svc.yaSeLeDijoEntregado('P-1')).toBe(false);
   });
 });

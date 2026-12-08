@@ -44,8 +44,8 @@ export async function POST(req: Request) {
   // deshacer (21/11/2026): soltar un pedido tomado por error, o volver atrás un «listo» o un «salió»
   else if (body.accion === 'soltar') { url = `${API}/pedidos/${encodeURIComponent(body.pedidoId)}/soltar`; payload = {}; }
   else if (body.accion === 'deshacer') { url = `${API}/pedidos/${encodeURIComponent(body.pedidoId)}/deshacer`; payload = {}; }
-  // un «Entregado» marcado por error, solo dueños (8/12/2026)
-  else if (body.accion === 'deshacerEntrega') { url = `${API}/pedidos/${encodeURIComponent(body.pedidoId)}/deshacer-entrega`; payload = { motivo: body.motivo }; }
+  // un «Entregado» marcado por error, o abierto para corregirlo (corregir), solo dueños (8/12/2026)
+  else if (body.accion === 'deshacerEntrega') { url = `${API}/pedidos/${encodeURIComponent(body.pedidoId)}/deshacer-entrega`; payload = { motivo: body.motivo, corregir: body.corregir === true }; }
   // repartidorId: despachar un envío eligiendo en el momento quién lo lleva (21/10/2026)
   else { url = `${API}/pedidos/${encodeURIComponent(body.pedidoId)}/avanzar`; payload = { estado: body.estado, ...(body.medioPago ? { medioPago: body.medioPago } : {}), ...(body.repartidorId ? { repartidorId: body.repartidorId } : {}), ...(body.clienteCtaCte ? { clienteCtaCte: body.clienteCtaCte } : {}) }; }
   const res = await fetch(url, {
