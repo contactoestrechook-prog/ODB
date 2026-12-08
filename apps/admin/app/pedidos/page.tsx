@@ -3,13 +3,16 @@ import { Aviso } from '../ui/kit';
 import { apiFetch } from '../../lib/api';
 import { PedidosWorkspace } from '../ui/PedidosWorkspace';
 import { cookies } from 'next/headers';
-import { puedeCargarRepartidores, rolDesdeToken } from '../lib/permisos';
+import { puedeCargarRepartidores, rolDesdeToken, rolesDesdeToken } from '../lib/permisos';
 
 export const dynamic = 'force-dynamic';
 
 export default async function Pedidos() {
   // el simulador de PedidosYa es de dirección: a los demás la API se lo rechaza
-  const rol = rolDesdeToken((await cookies()).get('odb_token')?.value);
+  const token = (await cookies()).get('odb_token')?.value;
+  const rol = rolDesdeToken(token);
+  // deshacer un «Entregado» marcado por error: solo dueños (8/12/2026); la API lo vuelve a mirar
+  const esDueno = rolesDesdeToken(token).includes('dueno');
   let pedidos: any[] = [];
   let error: string | null = null;
   try {
@@ -25,7 +28,7 @@ export default async function Pedidos() {
       {error ? (
         <Aviso tono="error">No pude consultar la API ({error}).</Aviso>
       ) : (
-        <PedidosWorkspace inicial={pedidos} puedeSimular={rol === 'dueno' || rol === 'gerente'} puedeCargarRepartidor={puedeCargarRepartidores(rol)} />
+        <PedidosWorkspace inicial={pedidos} puedeSimular={rol === 'dueno' || rol === 'gerente'} puedeCargarRepartidor={puedeCargarRepartidores(rol)} puedeDeshacerEntrega={esDueno} />
       )}
     </Pantalla>
   );

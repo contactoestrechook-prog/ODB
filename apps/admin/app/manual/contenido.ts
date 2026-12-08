@@ -408,13 +408,14 @@ const ESCRITAS: Seccion[] = [
           'Finalizó sin querer: apenas termina, el cartel «¡Listo!» trae «Lo finalicé sin querer» (dura 20 segundos) y el pedido se le abre de nuevo. Después de eso lo vuelve atrás la caja: Pedidos › Detalle › «Volver a En preparación».',
           'Se marcó «Despachar» y no salió: Pedidos › Terminados › el pedido › «No salió: volver a Listos». Queda con el mismo repartidor.',
           'Tomó un pedido por error: Pedidos › Detalle › «Soltarlo». Vuelve a quedar sin tomar y suena de nuevo en las cajas. Solo mientras nadie lo empezó a preparar; lo suelta quien lo tomó o un encargado.',
+          'Se marcó «Entregado» y el cliente no se lo llevó: un dueño entra a Pedidos › Terminados › el pedido › «Deshacer entregado» y escribe qué pasó. Se anula el ticket de la entrega (el stock vuelve), el pedido vuelve a Listos (o a En camino, si era un envío) con lo suyo reservado y se entrega de nuevo cuando corresponda. La pantalla dice qué hacer con la plata y si al cliente le había llegado el WhatsApp de «fue entregado».',
         ],
       },
       {
         tipo: 'ojo',
         titulo: 'Lo que no se deshace desde Pedidos',
         puntos: [
-          'Un pedido entregado ya tiene su venta y su cobro: lo que vuelve se hace con «Devolución» en la Caja.',
+          'Un pedido entregado ya tiene su venta y su cobro: lo que el cliente devuelve se hace con «Devolución» en la Caja. Si se marcó entregado por error, lo deshace un dueño (arriba). No se deshace si se cobró con Mercado Pago, fue a cuenta corriente, lo cobró PedidosYa, el ticket ya tuvo una devolución o la factura ya salió.',
           'Un pedido cancelado no vuelve: se liberó el stock y se avisó la baja. Se carga de nuevo.',
           'Al deshacer «Listo» o «Salió» no se le escribe solo al cliente. Si ya le había llegado el WhatsApp de que estaba listo o en camino, la pantalla lo dice para que le avises; cuando esté listo o salga de verdad, le llega otra vez.',
           'De 22 a 8 no sale ningún WhatsApp entre quien arma y la caja: queda para las 8. En la pantalla se ve igual, en el momento.',

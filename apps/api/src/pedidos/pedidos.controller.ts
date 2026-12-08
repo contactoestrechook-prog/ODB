@@ -168,6 +168,15 @@ export class PedidosController {
     return this.pedidos.deshacer(id, req.usuario?.sub);
   }
 
+  // Deshacer un «Entregado» marcado por error (Leandro, 8/12/2026): SOLO DUEÑOS. Anula el ticket de
+  // la entrega, vuelve a reservar y el pedido vuelve a Listo o En camino. Pide el motivo.
+  @Roles('dueno')
+  @SinHerencia()
+  @Post('pedidos/:id/deshacer-entrega')
+  deshacerEntrega(@Param('id') id: string, @Body() body: { motivo?: string }, @Req() req: any) {
+    return this.pedidos.deshacerEntrega(id, body?.motivo, req.usuario?.sub);
+  }
+
   // Quién hizo cada cosa con el pedido, y cuándo.
   @Roles('deposito', 'cajero', 'gerente', 'dueno')
   @Get('pedidos/:id/historial')

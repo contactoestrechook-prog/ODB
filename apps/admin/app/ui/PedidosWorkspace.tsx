@@ -134,7 +134,7 @@ function lineasDeLoEditado(r: ResultadoEdicion, p: PedidoCola): string[] {
 // nos quedan los datos de quién hizo cada cosa"). Cada tarjeta dice quién lo
 // tiene ("Sin tomar" hasta que alguien toca "Lo tomo"), el detalle trae el
 // historial completo con nombre y hora, y los terminados se pueden consultar.
-export function PedidosWorkspace({ inicial, puedeSimular = false, puedeCargarRepartidor = false }: { inicial: PedidoCola[]; puedeSimular?: boolean; puedeCargarRepartidor?: boolean }) {
+export function PedidosWorkspace({ inicial, puedeSimular = false, puedeCargarRepartidor = false, puedeDeshacerEntrega = false }: { inicial: PedidoCola[]; puedeSimular?: boolean; puedeCargarRepartidor?: boolean; puedeDeshacerEntrega?: boolean }) {
   const [pedidos, setPedidos] = useState<PedidoCola[]>(inicial);
   const [vista, setVista] = useState<'curso' | 'terminados' | 'charlas'>('curso');
   // las charlas de WhatsApp sin pedido (14/11/2026): la pestaña muestra cuántas hay para revisar
@@ -157,7 +157,7 @@ export function PedidosWorkspace({ inicial, puedeSimular = false, puedeCargarRep
   const [entregando, setEntregando] = useState<PedidoCola | null>(null);
   // al entregar faltaba stock: la ventana pregunta si se saca o se reemplaza
   const [falta, setFalta] = useState<{ datos: FaltaDeStock; body: any } | null>(null);
-  const { confirmar, dialogo } = useConfirmar();
+  const { confirmar, pedirTexto, avisar, dialogo } = useConfirmar();
   const timer = useRef<any>(null);
   // despachar un envío: quién lo lleva, acá mismo (caja y depósito no abren Reparto)
   const [despachando, setDespachando] = useState<PedidoCola | null>(null);
@@ -283,6 +283,36 @@ export function PedidosWorkspace({ inicial, puedeSimular = false, puedeCargarRep
     if (!d) return;
     if (salio) { setVista('curso'); cargarTerminados(); }
     if (d.clienteAvisado) setNota(`Al cliente ya le había llegado el WhatsApp de que su pedido ${salio ? 'estaba en camino' : 'estaba listo'}: avisale vos que todavía no. Cuando ${salio ? 'salga' : 'esté listo'} de verdad, le llega de nuevo.`);
+  }
+
+  // DESHACER UN «ENTREGADO» (Leandro, 8/12/2026, PICKUP-D85021EB6F7D: lo marcaron entregado y el
+  // cliente no lo había retirado). Solo dueños. El error se dice en una ventana, encima del detalle.
+  async function deshacerEntrega(p: PedidoCola) {
+    const motivo = await pedirTexto({
+      titulo: `¿Deshacer la entrega de ${codigoDe(p)}?`,
+      texto: 'Para cuando se marcó «Entregado» por error. Se anula el ticket de la entrega (el stock vuelve), el pedido vuelve a como estaba antes de entregarlo (Listos o En camino) con lo suyo reservado, y se entrega de nuevo cuando corresponda. Queda a tu nombre en el historial.',
+      campo: { etiqueta: '¿Qué pasó?', placeholder: 'Ej.: no lo retiró, se marcó por error', obligatorio: true, multilinea: true },
+      variante: 'peligro',
+      textoConfirmar: 'Deshacer la entrega',
+      textoCancelar: 'Dejarlo así',
+    });
+    if (motivo === null) return;
+    setTrabajando(p.id); setNota(''); setAviso('');
+    const r = await fetch('/api/pedidos', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accion: 'deshacerEntrega', pedidoId: p.id, motivo }),
+    }).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : null;
+    setTrabajando(null);
+    if (!r || !r.ok) {
+      await avisar({ titulo: 'La entrega no se deshizo', texto: d?.message ?? 'Sin conexión. Probá de nuevo.' });
+      return;
+    }
+    await recargar();
+    cargarTerminados();
+    setAbierto(null);
+    setVista('curso');
+    setNota(Array.isArray(d?.queHacer) ? d.queHacer.join(' ') : 'El pedido volvió atrás.');
   }
 
   async function cancelar(p: PedidoCola) {
@@ -440,6 +470,7 @@ export function PedidosWorkspace({ inicial, puedeSimular = false, puedeCargarRep
           onCancelar={() => cancelar(abierto)}
           onSoltar={() => soltar(abierto)}
           onDeshacer={() => deshacer(abierto)}
+          onDeshacerEntrega={puedeDeshacerEntrega ? () => deshacerEntrega(abierto) : undefined}
           onEditar={() => { setEditado(null); setEditarDesdeDetalle(true); setEditando(abierto); setAbierto(null); }}
           editado={editado?.pedidoId === abierto.id ? editado : null}
           onAsignado={async () => {
@@ -611,9 +642,11 @@ function TarjetaPedido({ p, trabajando, onTomar, onAvanzar, onAbrir, onAsignar, 
   );
 }
 
-function DetallePedido({ p, trabajando, onCerrar, onTomar, onAvanzar, onCancelar, onSoltar, onDeshacer, onAsignado, onEditar, editado }: {
+function DetallePedido({ p, trabajando, onCerrar, onTomar, onAvanzar, onCancelar, onSoltar, onDeshacer, onDeshacerEntrega, onAsignado, onEditar, editado }: {
   p: PedidoCola; trabajando: boolean; onCerrar: () => void; onTomar: () => void; onAvanzar: (estado: string) => void; onCancelar: () => void;
   onSoltar: () => void; onDeshacer: () => void; onAsignado: () => void; onEditar: () => void;
+  /** Solo para dueños: deshacer un «Entregado» marcado por error (8/12/2026). */
+  onDeshacerEntrega?: () => void;
   editado: { lineas: string[]; productos: boolean } | null;
 }) {
   const [historial, setHistorial] = useState<LineaHistorial[] | null>(null);
@@ -653,7 +686,12 @@ function DetallePedido({ p, trabajando, onCerrar, onTomar, onAvanzar, onCancelar
       bloquearCierre={trabajando}
       pie={
         terminado ? (
-          <Boton variante="secundario" onClick={onCerrar}>Cerrar</Boton>
+          <>
+            {p.estado === 'entregado' && onDeshacerEntrega && (
+              <Boton variante="fantasma" onClick={onDeshacerEntrega} cargando={trabajando} disabled={trabajando}>Deshacer entregado</Boton>
+            )}
+            <Boton variante="secundario" onClick={onCerrar}>Cerrar</Boton>
+          </>
         ) : (
           <>
             {/* si la impresora se trabó o no tenía papel */}

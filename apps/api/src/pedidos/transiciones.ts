@@ -43,7 +43,7 @@ export function pasoAtras(actual: string): string | null {
 
 /** Por qué no se puede volver atrás desde ese estado (para decírselo a la persona). */
 export function motivoSinPasoAtras(actual: string): string {
-  if (actual === 'entregado') return 'Un pedido entregado ya tiene su venta y su cobro: lo que vuelve se hace con «Devolución» en la Caja.';
+  if (actual === 'entregado') return 'Un pedido entregado ya tiene su venta y su cobro: lo que el cliente devuelve se hace con «Devolución» en la Caja. Si se marcó entregado por error, lo deshace un dueño con «Deshacer entregado».';
   if (actual === 'cancelado') return 'Un pedido cancelado no vuelve: ya se liberó el stock y se avisó la baja. Cargalo de nuevo.';
   if (actual === 'en_preparacion') return 'Ya está en preparación. Si lo arma otra persona, cambiá quién lo arma.';
   return 'Ese pedido todavía no tiene ningún paso para deshacer.';

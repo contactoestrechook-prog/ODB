@@ -24,6 +24,7 @@ import { EVENTO_AVISO, lineaDeAviso, lineaDePregunta, lineaSinAviso, sacadosSinA
 import { cambiosAbiertos, CODIGO_CAMBIO_SIN_RESPUESTA, mensajeDeCambiosAbiertos, PASOS_QUE_CIERRAN } from './cambio-sin-respuesta';
 import { lineasDeEdicion } from './editar-pedido';
 import { contadoParaEntregar, renglonesParaCobrar, totalContado } from './cobro-contado';
+import { esEntregaDeshecha, lineaEntregaDeshecha, mensajeAlNoDeshacer, plata as plataEntera, queHacerAlDeshacerEntrega, type EntregaDeshecha } from './deshacer-entrega';
 
 // Radio (m) para considerar que el cliente "está llegando" y asignarle estacionamiento.
 const GEOFENCE_M = 400;
@@ -901,6 +902,29 @@ export class PedidosService {
     return { estado: atras, antes, clienteAvisado };
   }
 
+  // DESHACER UN «ENTREGADO» (Leandro, 8/12/2026, PICKUP-D85021EB6F7D: lo marcaron entregado y el
+  // cliente no lo había retirado). Solo dueños (lo frena el controlador). Todo lo de la base va en
+  // una sola transacción (deshacer_entrega_pedido): anula el ticket, vuelve a reservar y el pedido
+  // vuelve a Listo o En camino. Al cliente NO se le escribe: si le llegó «fue entregado», se le dice
+  // a quien lo deshizo para que le avise.
+  async deshacerEntrega(pedidoId: string, motivo: string | undefined, usuarioId?: string) {
+    const texto = String(motivo ?? '').trim();
+    if (!texto) throw new BadRequestException('Escribí por qué se deshace la entrega');
+    const { data: p, error } = await this.db.from('pedidos')
+      .select('id, estado, canal, qr_retiro, contacto_telefono, cliente:clientes(telefono)').eq('id', pedidoId).maybeSingle();
+    if (error) throw new BadRequestException(error.message);
+    if (!p) throw new BadRequestException('No existe el pedido');
+    const { data, error: e2 } = await this.db.rpc('deshacer_entrega_pedido', {
+      p_pedido: pedidoId, p_usuario: usuarioId ?? null, p_motivo: texto.slice(0, 500),
+    });
+    if (e2) throw new BadRequestException(mensajeAlNoDeshacer(e2.message));
+    const r = data as EntregaDeshecha;
+    const telefono = (p as any).cliente?.telefono || (p as any).contacto_telefono;
+    const clienteAvisado = !!telefono && hayWhatsapp() && !!avisoAlCliente(p as any, 'entregado');
+    this.log.log(`entrega deshecha: ${r?.codigo ?? pedidoId} volvió a ${r?.estado} (ticket ${plataEntera(r?.total)} anulado) · «${texto.slice(0, 120)}»`);
+    return { estado: r?.estado, clienteAvisado, queHacer: queHacerAlDeshacerEntrega(r, clienteAvisado) };
+  }
+
   // Todo lo que pasó con un pedido, con quién y cuándo: el historial de la base
   // (cada cambio de estado, quién lo tomó, el repartidor, el pago) más los
   // WhatsApp a administración (cuándo salió, cuándo llegó, quién marcó "Ya avisé").
@@ -929,6 +953,11 @@ export class PedidosService {
       } else if (h.evento === 'estado') {
         // el pago por Mercado Pago ya tiene su línea (evento 'pago')
         if (h.estado_despues === 'pagado') continue;
+        // un «Entregado» deshecho por un dueño (8/12/2026): qué volvió, el ticket anulado y por qué
+        if (esEntregaDeshecha(h.estado_antes, h.estado_despues)) {
+          lineas.push({ cuando: h.creado_en, que: lineaEntregaDeshecha(h.detalle, h.estado_despues), quien: quien(h.usuario_id), tono: 'atencion' });
+          continue;
+        }
         // un paso atrás (21/11/2026): se dice qué se deshizo, no «En preparación» a secas
         if (esPasoAtras(String(h.estado_antes), String(h.estado_despues))) {
           lineas.push({ cuando: h.creado_en, que: h.estado_antes === 'en_camino' ? 'Deshizo «Salió»: el pedido volvió a Listos' : 'Deshizo «Listo»: el pedido volvió a En preparación', quien: quien(h.usuario_id), tono: 'atencion' });
