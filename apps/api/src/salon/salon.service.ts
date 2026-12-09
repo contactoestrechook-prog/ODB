@@ -16,7 +16,7 @@ import { argumentosDeEdicion, avisoParaQuienArma, type EdicionPedido, type Resul
 import { pasarAliasPendiente } from '../pedidos/alias-pendiente';
 import { ordenQuienLoArma, sistemaDe } from './quien-lo-arma';
 import { fichaParaQuienArma } from '../pedidos/ficha-armado';
-import { cobroAlEntregar, COBRADO_PARA_ENTREGAR_MS, diaBA, entregada, esDeFiambreriaParaRetirar, leTocaAFiambreria, limitesDelDia, paraEntregar, yaPagado } from './fiambreria-entrega';
+import { armado, cobroAlEntregar, COBRADO_PARA_ENTREGAR_MS, diaBA, entregada, esDeFiambreriaParaRetirar, HORAS_ARMADOS, leTocaAFiambreria, limitesDelDia, loArmoFiambreria, ordenarArmados, paraEntregar, yaPagado } from './fiambreria-entrega';
 import type { FilaConexion } from '../conexiones/conexiones';
 
 // OP SALÓN (Leandro, 5/11/2026). Tres trabajos del que está en el salón:
@@ -491,6 +491,42 @@ export class SalonService {
         esDeFiambreria, nombres,
         pagos: ((pagos ?? []) as any[]).filter((x) => x.venta_id === p.venta_id).map((x) => ({ medio: String(x.medio), monto: x.monto })),
       })),
+    };
+  }
+
+  /**
+   * «Armados» (Leandro, 9/12/2026: «¿dónde están los pedidos que ya están armados para verlos, las
+   * últimas 24, 48 horas, el historial de pedidos y todo eso?»): todo lo que armó fiambrería en la
+   * ventana (24 h, 48 h o 7 días), retiros y envíos, lo haya entregado quien lo haya entregado, y lo
+   * que le asignaron y quedó sin armar. Cuenta el pedido que entró, se armó o se entregó en la ventana.
+   */
+  async fiambreriaArmados(quien: Usuario, horas?: number) {
+    const h = (HORAS_ARMADOS as readonly number[]).includes(Number(horas)) ? Number(horas) : HORAS_ARMADOS[0];
+    const desde = new Date(Date.now() - h * 3600_000).toISOString();
+    const propia = deSuSucursal(quien.rol) ? await this.sucursalDe(quien.sub) : null;
+    const deFiambreria = await this.losDeFiambreria();
+    const suyos = deFiambreria.size ? `fiambreria_por.not.is.null,asignado_a.in.(${[...deFiambreria].join(',')})` : 'fiambreria_por.not.is.null';
+    let q = this.db.from('pedidos').select(`${SalonService.COLUMNAS_PARA_ENTREGAR}, armado_terminado_en, retirado_por, entregado_por, venta_id`)
+      .or(`creado_en.gte.${desde},listo_en.gte.${desde},entregado_en.gte.${desde},retirado_en.gte.${desde}`)
+      .or(suyos)
+      .order('creado_en', { ascending: false })
+      .limit(500);
+    if (propia) q = q.or(`sucursal_id.eq.${propia},sucursal_id.is.null`);
+    const { data, error } = await q;
+    if (error) throw new BadRequestException(this.faltaMigracion(error.message));
+    const lista = ((data ?? []) as any[]).filter((p) => loArmoFiambreria(p, { esDeFiambreria, deFiambreria }));
+    const ventas = lista.map((p) => p.venta_id).filter(Boolean);
+    const [{ data: pagos }, nombres] = await Promise.all([
+      ventas.length ? this.db.from('pagos').select('venta_id, medio, monto').in('venta_id', ventas) : Promise.resolve({ data: [] as any[] }),
+      this.nombres(),
+    ]);
+    const ahora = new Date();
+    return {
+      horas: h,
+      armados: ordenarArmados(lista.map((p) => armado(p, {
+        esDeFiambreria, nombres, ahora,
+        pagos: ((pagos ?? []) as any[]).filter((x) => x.venta_id === p.venta_id).map((x) => ({ medio: String(x.medio), monto: x.monto })),
+      }))),
     };
   }
 

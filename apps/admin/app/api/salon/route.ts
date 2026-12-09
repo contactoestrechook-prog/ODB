@@ -34,6 +34,8 @@ export async function GET(req: Request) {
     case 'para-entregar': return reenviar('/salon/fiambreria/para-entregar');
     // las entregadas de un día (5/12/2026): ?dia=AAAA-MM-DD, sin día hoy
     case 'entregadas': return reenviar(`/salon/fiambreria/entregadas${q.get('dia') ? `?dia=${id(q.get('dia'))}` : ''}`);
+    // los armados de fiambrería (9/12/2026): ?horas=24|48|168
+    case 'armados': return reenviar(`/salon/fiambreria/armados${q.get('horas') ? `?horas=${id(q.get('horas'))}` : ''}`);
     // los huevos (1/12/2026): lo que hay para recibir y dividir, y lo que se hizo
     case 'huevos': return reenviar(`/salon/huevos${q.get('sucursalId') ? `?sucursalId=${id(q.get('sucursalId'))}` : ''}`);
     // «Tengo parecido» (20/11/2026): lo que se parece al que falta, con stock y precio

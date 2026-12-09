@@ -222,6 +222,13 @@ export class SalonController {
     return this.salon.fiambreriaEntregadas(req.usuario ?? {}, dia);
   }
 
+  // «Armados» (9/12/2026): todo lo que armó fiambrería en las últimas ?horas=24|48|168, y en qué quedó
+  @Roles('fiambreria', 'gerente', 'dueno')
+  @Get('fiambreria/armados')
+  fiambreriaArmados(@Query('horas') horas: string, @Req() req: any) {
+    return this.salon.fiambreriaArmados(req.usuario ?? {}, Number(horas) || undefined);
+  }
+
   @Roles('fiambreria', 'gerente', 'dueno')
   @Post('fiambreria/:id/entregue')
   fiambreriaEntregue(@Param('id') id: string, @Req() req: any) {

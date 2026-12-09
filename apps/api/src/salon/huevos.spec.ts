@@ -61,8 +61,8 @@ describe('la cuenta que se ve mientras se divide', () => {
 
 describe('dónde está cada cosa', () => {
   it.each([
-    [['fiambreria'], ['armar', 'entregar', 'huevos', 'stock', 'puerta']],
-    [['op_salon', 'fiambreria'], ['armar', 'entregar', 'huevos', 'stock', 'puerta']],
+    [['fiambreria'], ['armar', 'entregar', 'armados', 'huevos', 'stock', 'puerta']],
+    [['op_salon', 'fiambreria'], ['armar', 'entregar', 'armados', 'huevos', 'stock', 'puerta']],
     [['op_salon'], ['armar', 'stock', 'puerta']],
     [['deposito'], ['armar', 'stock', 'puerta']],
     [['cajero', 'op_salon'], ['armar', 'stock', 'puerta']],

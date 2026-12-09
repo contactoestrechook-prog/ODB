@@ -28,7 +28,7 @@ export function veTodoElArmado(roles: string[]): boolean {
   return roles.includes('cajero') && !roles.some((r) => ROLES_ARMAN.includes(r));
 }
 
-export type PestanaSalon = 'armar' | 'entregar' | 'huevos' | 'stock' | 'puerta';
+export type PestanaSalon = 'armar' | 'entregar' | 'armados' | 'huevos' | 'stock' | 'puerta';
 /**
  * Las pestañas de Salón (Leandro, 1/12/2026). En «Huevos», fiambrería recibe y divide los
  * que le pasa administración (que los pasa desde /huevos). Stock y Puerta de depósito son de
@@ -38,7 +38,8 @@ export type PestanaSalon = 'armar' | 'entregar' | 'huevos' | 'stock' | 'puerta';
 export function pestanasDelSalon(roles: string[]): PestanaSalon[] {
   const fiambreria = roles.includes('fiambreria');
   // «Para entregar» (5/12/2026): fiambrería le da al cliente lo que armó; nunca cobra
-  return ['armar', ...(fiambreria ? (['entregar', 'huevos'] as const) : []), 'stock', 'puerta'];
+  // «Armados» (9/12/2026): lo que armó en las últimas 24 h, 48 h o 7 días, y en qué quedó
+  return ['armar', ...(fiambreria ? (['entregar', 'armados', 'huevos'] as const) : []), 'stock', 'puerta'];
 }
 
 export function esEncerrado(roles: Roles): boolean {

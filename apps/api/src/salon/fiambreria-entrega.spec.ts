@@ -2,7 +2,7 @@
 // entregado, no el dueño del negocio… Nunca cobran ellas, pero sí la picada la tienen ellas y
 // entregan»). Con los pedidos de picada de ese día, tal como estaban en la base.
 import 'reflect-metadata';
-import { cobroAlEntregar, cobroDeLaEntregada, entregada, leTocaAFiambreria, limitesDelDia, paraEntregar } from './fiambreria-entrega';
+import { armado, cobroAlEntregar, cobroDeLaEntregada, cobroDelArmado, entregada, leTocaAFiambreria, limitesDelDia, loArmoFiambreria, ordenarArmados, paraEntregar, situacionDelArmado } from './fiambreria-entrega';
 import { esDeFiambreria, SalonService } from './salon.service';
 import { SalonController } from './salon.controller';
 import { ROLES } from '../auth/decorators';
@@ -189,5 +189,84 @@ describe('las entregadas', () => {
     expect(r.entregadas.map((e) => [e.codigo, e.cobro.texto, e.entregoNombre])).toEqual([['PICKUP-53C0921BE319', 'Cobrado: efectivo $79.500', 'Fiambre ODB']]);
     await expect(s.fiambreriaEntregadas({ sub: FIAMBRE_ODB, rol: 'fiambreria' }, 'mañana')).rejects.toThrow('fecha');
     expect(Reflect.getMetadata(ROLES, SalonController.prototype.fiambreriaEntregadas)).toEqual(['fiambreria', 'gerente', 'dueno']);
+  });
+});
+
+// «¿Dónde están ahí los pedidos que ya están armados para verlos, las últimas 24, 48 horas…?» (Leandro, 9/12/2026)
+describe('los armados', () => {
+  const nombres = new Map([[FIAMBRE_ODB, 'Fiambre ODB'], [MATIAS, 'Matias Ezequiel Bartacovich']]);
+  // PICKUP-FBC5C891CB4D: asignado a fiambrería hace 48 h y nunca arrancó
+  const TRABADO = { ...FABIANA, id: 'trabado', qr_retiro: 'PICKUP-FBC5C891CB4D', estado: 'pagado', fiambreria_por: null, listo_en: null, creado_en: '2026-12-03T14:00:00Z' };
+  const ENVIO = { ...FABIANA, id: 'envio', canal: 'domicilio', qr_retiro: null, estado: 'en_camino', creado_en: '2026-12-05T12:00:00Z' };
+
+  it('cuentan los envíos y lo asignado a fiambrería; no lo que no tiene fiambre ni lo de otro', () => {
+    expect(loArmoFiambreria(ENVIO, o)).toBe(true);
+    expect(loArmoFiambreria(TRABADO, o)).toBe(true);
+    expect(loArmoFiambreria({ ...FABIANA, fiambreria_por: null, asignado_a: MATIAS }, o)).toBe(false);
+    expect(loArmoFiambreria({ ...FABIANA, items: [{ producto_id: 'b', cantidad: 1, precio_unitario: 1, producto: { nombre: 'Vino', categoria: { nombre: 'Vinos' } } }] }, o)).toBe(false);
+  });
+
+  it('en qué quedó, en palabras', () => {
+    expect(situacionDelArmado(FABIANA)).toEqual({ texto: 'Armado. Espera que lo retiren', tono: 'espera' });
+    expect(situacionDelArmado({ ...FABIANA, retirado_en: '2026-12-05T18:00:00Z' }).texto).toBe('Se lo llevó el cliente. Falta cobrar en la caja');
+    expect(situacionDelArmado({ ...FABIANA, estado: 'entregado' }).texto).toBe('Se lo llevó el cliente');
+    expect(situacionDelArmado(ENVIO).texto).toBe('En camino con el repartidor');
+    expect(situacionDelArmado({ ...ENVIO, estado: 'entregado' }).texto).toBe('Entregado por el repartidor');
+    expect(situacionDelArmado(TRABADO)).toEqual({ texto: 'Todavía no se armó', tono: 'pendiente' });
+    expect(situacionDelArmado({ ...FABIANA, estado: 'cancelado' }).tono).toBe('cancelado');
+  });
+
+  it('el cobro: pagado por Mercado Pago, falta cobrar o con qué se cobró', () => {
+    expect(cobroDelArmado(FABIANA, [])).toEqual({ cobrado: false, texto: 'Falta cobrar' });
+    expect(cobroDelArmado({ ...FABIANA, pagado_en: '2026-12-05T10:00:00Z' }, []).texto).toBe('Pagado con Mercado Pago');
+    expect(cobroDelArmado({ ...FABIANA, estado: 'entregado' }, [{ medio: 'efectivo', monto: 79500 }]).texto).toBe('Cobrado: efectivo $79.500');
+  });
+
+  it('la tarjeta: quién lo armó y cuándo, quién lo entregó (aunque haya sido la caja)', () => {
+    const a = armado(
+      { ...FABIANA, estado: 'entregado', creado_en: '2026-12-05T11:00:00Z', retirado_en: '2026-12-05T18:20:00Z', retirado_por: null, entregado_por: MATIAS },
+      { esDeFiambreria, pagos: [{ medio: 'tarjeta', monto: 79500 }], nombres, ahora: new Date(AHORA) },
+    );
+    expect(a).toMatchObject({
+      codigo: 'PICKUP-53C0921BE319', envio: false, armadoEn: '2026-12-05T13:19:14Z', entregadoEn: '2026-12-05T18:20:00Z',
+      armoNombre: 'Fiambre ODB', entregoNombre: 'Matias Ezequiel Bartacovich', cobro: { cobrado: true, texto: 'Cobrado: tarjeta $79.500' },
+    });
+    const t = armado(TRABADO, { esDeFiambreria, pagos: [], nombres });
+    expect([t.armadoEn, t.entregadoEn, t.armoNombre]).toEqual([null, null, 'Fiambre ODB']);
+  });
+
+  it('primero lo que quedó sin armar (lo más viejo arriba), después lo último que pasó', () => {
+    const op = { esDeFiambreria, pagos: [], nombres };
+    const lista = ordenarArmados([
+      armado(FABIANA, op),
+      armado({ ...FABIANA, id: 'entregado', estado: 'entregado', retirado_en: '2026-12-05T16:00:00Z' }, op),
+      armado({ ...TRABADO, id: 'nuevo', creado_en: '2026-12-05T10:00:00Z' }, op),
+      armado(TRABADO, op),
+    ]);
+    expect(lista.map((a) => a.id)).toEqual(['trabado', 'nuevo', 'entregado', FABIANA.id]);
+  });
+
+  it('el servicio: la ventana pedida (24, 48 o 7 días; otra cosa = 24) y solo lo de fiambrería', async () => {
+    const pedidos = [FABIANA, ENVIO, { ...FABIANA, id: 'ajeno', fiambreria_por: null, asignado_a: MATIAS }];
+    const ors: string[] = [];
+    const db: any = {
+      from: (tabla: string) => {
+        const q: any = {
+          select: () => q, order: () => q, limit: () => q, neq: () => q, overlaps: () => q, in: () => q, eq: () => q, contains: () => q,
+          or: (f: string) => { if (tabla === 'pedidos') ors.push(f); return q; },
+          then: (ok: any) => ok({ data: tabla === 'pedidos' ? pedidos : tabla === 'usuarios' ? [{ id: FIAMBRE_ODB, nombre: 'Fiambre ODB', roles: ['fiambreria'], rol: 'fiambreria' }] : [], error: null }),
+        };
+        return q;
+      },
+    };
+    const s = new SalonService(db, {} as any, {} as any, {} as any);
+    jest.spyOn(s as any, 'sucursalDe').mockResolvedValue(null);
+    jest.spyOn(s as any, 'losDeFiambreria').mockResolvedValue(new Set([FIAMBRE_ODB]));
+    const r = await s.fiambreriaArmados({ sub: FIAMBRE_ODB, rol: 'fiambreria' }, 48);
+    expect(r.horas).toBe(48);
+    expect(r.armados.map((a) => a.id).sort()).toEqual([FABIANA.id, 'envio'].sort());
+    expect(ors[1]).toBe(`fiambreria_por.not.is.null,asignado_a.in.(${FIAMBRE_ODB})`);
+    expect((await s.fiambreriaArmados({ sub: FIAMBRE_ODB, rol: 'fiambreria' }, 5)).horas).toBe(24);
+    expect(Reflect.getMetadata(ROLES, SalonController.prototype.fiambreriaArmados)).toEqual(['fiambreria', 'gerente', 'dueno']);
   });
 });

@@ -54,9 +54,7 @@ export function esDeFiambreriaParaRetirar(
   p: PedidoParaEntregar,
   o: { esDeFiambreria: (categoria?: string | null) => boolean; deFiambreria: Set<string> },
 ): boolean {
-  if (p.canal === 'domicilio') return false;
-  const suyo = !!p.fiambreria_por || (!!p.asignado_a && o.deFiambreria.has(String(p.asignado_a)));
-  return suyo && (p.items ?? []).some((i) => o.esDeFiambreria(i?.producto?.categoria?.nombre));
+  return p.canal !== 'domicilio' && loArmoFiambreria(p, o);
 }
 
 export function leTocaAFiambreria(
@@ -198,4 +196,118 @@ export function entregada(
 function telefonoCorto(d: string): string {
   const m = d.match(/^(?:549)?(11|\d{3})(\d{3,4})(\d{4})$/);
   return m ? `${m[1]} ${m[2]}-${m[3]}` : `+${d}`;
+}
+
+/* ------------------------------------------------------------ los armados */
+
+// «¿Dónde están los pedidos que ya están armados para verlos, las últimas 24, 48 horas, el
+// historial de pedidos y todo eso?» (Leandro, 9/12/2026, con la foto de Salón en fiambrería).
+// «Entregadas» muestra solo lo que ellas tocaron «Entregado», de a un día: lo que entregó la caja,
+// los envíos a domicilio y lo que quedó sin armar no aparecían en ningún lado. «Armados» junta todo
+// lo que pasó por fiambrería en las últimas 24 h, 48 h o 7 días, y en qué quedó cada uno.
+
+/** Las ventanas de «Armados», en horas. */
+export const HORAS_ARMADOS = [24, 48, 168] as const;
+
+/** Un pedido con algo de fiambrería que armó fiambrería, retiro o envío («Lo preparo» o asignado a alguien de fiambrería). */
+export function loArmoFiambreria(
+  p: PedidoParaEntregar,
+  o: { esDeFiambreria: (categoria?: string | null) => boolean; deFiambreria: Set<string> },
+): boolean {
+  const suyo = !!p.fiambreria_por || (!!p.asignado_a && o.deFiambreria.has(String(p.asignado_a)));
+  return suyo && (p.items ?? []).some((i) => o.esDeFiambreria(i?.producto?.categoria?.nombre));
+}
+
+const ABIERTO = ['recibido', 'pagado', 'en_preparacion'];
+
+export type SituacionArmado = {
+  texto: string;
+  /** listo: ya está; espera: armado y esperando; pendiente: sin armar todavía; cancelado */
+  tono: 'listo' | 'espera' | 'pendiente' | 'cancelado';
+};
+
+/** En qué quedó el pedido, en palabras. */
+export function situacionDelArmado(p: PedidoParaEntregar): SituacionArmado {
+  const envio = p.canal === 'domicilio';
+  if (p.estado === 'cancelado') return { texto: 'Cancelado', tono: 'cancelado' };
+  if (p.estado === 'entregado') return { texto: envio ? 'Entregado por el repartidor' : 'Se lo llevó el cliente', tono: 'listo' };
+  if (p.estado === 'en_camino') return { texto: 'En camino con el repartidor', tono: 'espera' };
+  if (p.estado === 'listo') {
+    if (p.retirado_en) return { texto: 'Se lo llevó el cliente. Falta cobrar en la caja', tono: 'espera' };
+    return { texto: envio ? 'Armado. Espera al repartidor' : 'Armado. Espera que lo retiren', tono: 'espera' };
+  }
+  if (p.estado === 'en_preparacion') return { texto: 'Se está armando', tono: 'pendiente' };
+  return { texto: 'Todavía no se armó', tono: 'pendiente' };
+}
+
+/** Cómo está el cobro, sin importar quién lo entregó. */
+export function cobroDelArmado(p: PedidoParaEntregar, pagos: { medio: string; monto: number | string }[]): { cobrado: boolean; texto: string } {
+  if (p.estado === 'cancelado' || p.estado === 'entregado') return cobroDeLaEntregada(p, pagos);
+  if (esPedidosYa(p)) return { cobrado: true, texto: 'Lo cobra PedidosYa' };
+  if (p.pagado_en) return { cobrado: true, texto: 'Pagado con Mercado Pago' };
+  return { cobrado: false, texto: 'Falta cobrar' };
+}
+
+export type Armado = {
+  id: string;
+  codigo: string;
+  envio: boolean;
+  situacion: SituacionArmado;
+  /** cuándo entró el pedido */
+  creadoEn: string | null;
+  /** cuándo quedó armado (null si todavía no) */
+  armadoEn: string | null;
+  /** cuándo se lo llevó el cliente o lo entregó el repartidor */
+  entregadoEn: string | null;
+  /** quién de fiambrería lo armó */
+  armoNombre: string | null;
+  /** quién se lo dio al cliente (fiambrería o la caja) */
+  entregoNombre: string | null;
+  cliente: { nombre: string | null; telefono: string | null };
+  ficha: FichaParaQuienArma;
+  cobro: { cobrado: boolean; texto: string };
+  total: number;
+  suyos: { cantidad: number; nombre: string }[];
+  otros: { cantidad: number; nombre: string }[];
+};
+
+/** La tarjeta de «Armados». */
+export function armado(
+  p: PedidoParaEntregar,
+  o: { esDeFiambreria: (categoria?: string | null) => boolean; pagos: { medio: string; monto: number | string }[]; nombres: Map<string, string>; ahora?: Date },
+): Armado {
+  const base = paraEntregar(p, { esDeFiambreria: o.esDeFiambreria, ahora: o.ahora });
+  const quien = (id: unknown) => (id ? o.nombres.get(String(id)) ?? null : null);
+  const tel = String(p.cliente?.telefono ?? p.contacto_telefono ?? '').replace(/\D/g, '');
+  const cerrado = p.estado === 'entregado';
+  return {
+    id: base.id,
+    codigo: base.codigo,
+    envio: p.canal === 'domicilio',
+    situacion: situacionDelArmado(p),
+    creadoEn: (p.creado_en as string | null | undefined) ?? null,
+    armadoEn: ABIERTO.includes(p.estado) || p.estado === 'cancelado'
+      ? null
+      : ((p.armado_terminado_en as string | null | undefined) ?? (p.listo_en as string | null | undefined) ?? null),
+    entregadoEn: p.retirado_en ?? (cerrado ? p.entregado_en ?? null : null),
+    armoNombre: quien(p.fiambreria_por) ?? quien(p.asignado_a),
+    entregoNombre: p.retirado_en || cerrado ? quien(p.retirado_por) ?? quien(p.entregado_por) : null,
+    cliente: {
+      nombre: String(p.cliente?.nombre ?? p.contacto_nombre ?? '').trim() || null,
+      telefono: tel && tel.length < 14 ? (base.ficha.telefono ?? telefonoCorto(tel)) : null,
+    },
+    ficha: base.ficha,
+    cobro: cobroDelArmado(p, o.pagos),
+    total: Math.round(Number(p.total) || 0),
+    suyos: base.suyos,
+    otros: base.otros,
+  };
+}
+
+/** Primero lo que quedó sin armar (lo más viejo arriba: es lo que hay que resolver); después lo demás, lo último primero. */
+export function ordenarArmados(lista: Armado[]): Armado[] {
+  const t = (a: Armado) => Date.parse(String(a.entregadoEn ?? a.armadoEn ?? a.creadoEn ?? '')) || 0;
+  const sinArmar = lista.filter((a) => a.situacion.tono === 'pendiente').sort((a, b) => (Date.parse(String(a.creadoEn)) || 0) - (Date.parse(String(b.creadoEn)) || 0));
+  const resto = lista.filter((a) => a.situacion.tono !== 'pendiente').sort((a, b) => t(b) - t(a));
+  return [...sinArmar, ...resto];
 }
