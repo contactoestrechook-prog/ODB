@@ -116,7 +116,7 @@ export function Armados() {
       {error && <Aviso tono="error">{error}</Aviso>}
       {sinArmar > 0 && (
         <Aviso tono="atencion" titulo={`${cuantos(sinArmar, 'pedido asignado', 'pedidos asignados')} sin terminar de armar`}>
-          Están arriba de todo. Si ya se entregaron o el cliente no los quiere, avisale al encargado para cerrarlos.
+          Están arriba de todo y salen siempre, sean del día que sean. Si ya se entregaron o el cliente no los quiere, avisale al encargado para cerrarlos.
         </Aviso>
       )}
       {lista === null && !error ? (

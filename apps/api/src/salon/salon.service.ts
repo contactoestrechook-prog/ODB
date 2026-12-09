@@ -499,6 +499,8 @@ export class SalonService {
    * últimas 24, 48 horas, el historial de pedidos y todo eso?»): todo lo que armó fiambrería en la
    * ventana (24 h, 48 h o 7 días), retiros y envíos, lo haya entregado quien lo haya entregado, y lo
    * que le asignaron y quedó sin armar. Cuenta el pedido que entró, se armó o se entregó en la ventana.
+   * Lo que sigue sin armar sale SIEMPRE, sea del día que sea (Leandro, 9/12/2026: «Sí»): el
+   * PICKUP-FBC5C891CB4D, «en preparación» desde el 7/12, se caía de 24 h y 48 h y el aviso rojo no lo mostraba.
    */
   async fiambreriaArmados(quien: Usuario, horas?: number) {
     const h = (HORAS_ARMADOS as readonly number[]).includes(Number(horas)) ? Number(horas) : HORAS_ARMADOS[0];
@@ -507,7 +509,7 @@ export class SalonService {
     const deFiambreria = await this.losDeFiambreria();
     const suyos = deFiambreria.size ? `fiambreria_por.not.is.null,asignado_a.in.(${[...deFiambreria].join(',')})` : 'fiambreria_por.not.is.null';
     let q = this.db.from('pedidos').select(`${SalonService.COLUMNAS_PARA_ENTREGAR}, armado_terminado_en, retirado_por, entregado_por, venta_id`)
-      .or(`creado_en.gte.${desde},listo_en.gte.${desde},entregado_en.gte.${desde},retirado_en.gte.${desde}`)
+      .or(`creado_en.gte.${desde},listo_en.gte.${desde},entregado_en.gte.${desde},retirado_en.gte.${desde},estado.in.(${ESTADOS_ABIERTOS.join(',')})`)
       .or(suyos)
       .order('creado_en', { ascending: false })
       .limit(500);

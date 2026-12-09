@@ -266,6 +266,8 @@ describe('los armados', () => {
     expect(r.horas).toBe(48);
     expect(r.armados.map((a) => a.id).sort()).toEqual([FABIANA.id, 'envio'].sort());
     expect(ors[1]).toBe(`fiambreria_por.not.is.null,asignado_a.in.(${FIAMBRE_ODB})`);
+    // lo que sigue sin armar entra siempre, sea del día que sea (PICKUP-FBC5C891CB4D, del 7/12, se caía de 48 h)
+    expect(ors[0]).toMatch(/^creado_en\.gte\..+,estado\.in\.\(recibido,pagado,en_preparacion\)$/);
     expect((await s.fiambreriaArmados({ sub: FIAMBRE_ODB, rol: 'fiambreria' }, 5)).horas).toBe(24);
     expect(Reflect.getMetadata(ROLES, SalonController.prototype.fiambreriaArmados)).toEqual(['fiambreria', 'gerente', 'dueno']);
   });
