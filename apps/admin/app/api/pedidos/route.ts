@@ -19,8 +19,11 @@ export async function GET(req: Request) {
     return NextResponse.json(await res.json().catch(() => []), { status: res.status });
   }
   // ?vista=sin-tomar: lo que hace sonar «Llegó un pedido» en TODAS las máquinas (21/11/2026)
+  // ?vista=nuevo: de qué sucursal sale el «Nuevo pedido» cargado a mano (11/12/2026)
   const ruta = historial
     ? `/pedidos/${encodeURIComponent(historial)}/historial`
+    : q.get('vista') === 'nuevo'
+      ? '/pedidos/manual'
     : q.get('vista') === 'sin-tomar'
       ? '/pedidos/sin-tomar'
     : q.get('vista') === 'terminados'
@@ -37,6 +40,8 @@ export async function POST(req: Request) {
   let payload: any = {};
   if (body.accion === 'waAnalizar') { url = `${API}/pedidos/whatsapp/analizar`; payload = { texto: body.texto }; }
   else if (body.accion === 'waCrear') { url = `${API}/pedidos/whatsapp`; payload = { items: body.items, nombre: body.nombre, notas: body.notas, dni: body.dni }; }
+  // «Nuevo pedido» cargado a mano, sin IA (11/12/2026)
+  else if (body.accion === 'manual') { url = `${API}/pedidos/manual`; payload = { nombre: body.nombre, celular: body.celular, items: body.items, tipo: body.tipo, direccion: body.direccion, formaPago: body.formaPago, notas: body.notas }; }
   else if (body.simular) { url = `${API}/pedidosya/simular`; payload = {}; }
   // al entregar faltaba stock: sacar ese producto o reemplazarlo por otro (21/10/2026)
   else if (body.accion === 'faltante') { url = `${API}/pedidos/${encodeURIComponent(body.pedidoId)}/faltante`; payload = { productoId: body.productoId, reemplazoSku: body.reemplazoSku, cantidad: body.cantidad }; }

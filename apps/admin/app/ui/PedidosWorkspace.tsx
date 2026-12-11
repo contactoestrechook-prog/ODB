@@ -24,6 +24,7 @@ import { CharlasDeWhatsapp, paraRevisar, useCharlas } from './CharlasDeWhatsapp'
 import { CharlaPedido } from './CharlaPedido';
 import { EditarPedido, formaLegible, queSeEdita, type ResultadoEdicion } from './EditarPedido';
 import { nombrePropio, type NovedadesDeArmado } from './salon/comun';
+import { NuevoPedido, type PedidoCargado } from './NuevoPedido';
 
 /** El pedido de la cola, con lo que trae del armado (devuelto, pregunta sin ver). */
 type PedidoCola = PedidoDeLaCola & NovedadesDeArmado;
@@ -145,6 +146,9 @@ export function PedidosWorkspace({ inicial, puedeSimular = false, puedeCargarRep
   // lo que hay que saber después de deshacer un paso (no es un error)
   const [nota, setNota] = useState('');
   const [wa, setWa] = useState(false);
+  // «Nuevo pedido» cargado a mano (11/12/2026) y lo que quedó, para decirlo arriba
+  const [nuevo, setNuevo] = useState(false);
+  const [cargado, setCargado] = useState<PedidoCargado | null>(null);
   const [abierto, setAbierto] = useState<PedidoCola | null>(null);
   // editar un pedido que ya entró (Jaqui, 3/12/2026) y lo que quedó, para mostrarlo en el detalle
   const [editando, setEditando] = useState<PedidoCola | null>(null);
@@ -377,7 +381,8 @@ export function PedidosWorkspace({ inicial, puedeSimular = false, puedeCargarRep
           ))}
         </dl>
         <div className="grid w-full gap-2 sm:flex sm:w-auto">
-          <Boton onClick={() => setWa(true)}>Pedido por WhatsApp</Boton>
+          <Boton onClick={() => { setCargado(null); setNuevo(true); }}>Nuevo pedido</Boton>
+          <Boton variante="secundario" onClick={() => setWa(true)}>Pedido por WhatsApp</Boton>
           {puedeSimular && <Boton variante="secundario" onClick={() => post({ simular: true })} title="Crea un pedido de PRUEBA: suena en las cajas, pero no se entrega; se cancela">Pedido de prueba (PedidosYa)</Boton>}
         </div>
       </div>
@@ -401,6 +406,14 @@ export function PedidosWorkspace({ inicial, puedeSimular = false, puedeCargarRep
 
       {aviso && <Aviso tono="error" accion={<Boton tamano="chico" variante="secundario" onClick={() => setAviso('')}>Entendido</Boton>}>{aviso}</Aviso>}
       {nota && <Aviso tono="atencion" titulo="Paso deshecho" accion={<Boton tamano="chico" variante="secundario" onClick={() => setNota('')}>Entendido</Boton>}>{nota}</Aviso>}
+      {cargado && (
+        <Aviso tono={cargado.sinStock.length || cargado.sinReserva ? 'atencion' : 'ok'} titulo={`Pedido ${cargado.codigo} cargado`}
+          accion={<Boton tamano="chico" variante="secundario" onClick={() => setCargado(null)}>Entendido</Boton>}>
+          <p>{cargado.total != null ? `Total ${pesosFmt(cargado.total)}. ` : ''}Ya suena en las cajas: alguien lo toma y elige quién lo arma.</p>
+          {cargado.sinStock.length > 0 && <p>Sin stock en el sistema: {cargado.sinStock.join(', ')}. {cargado.sinReserva ? 'No se pudo reservar nada.' : 'Se reservó lo que hay.'}</p>}
+          {!cargado.sinStock.length && cargado.sinReserva && <p>No alcanzaba el stock para reservarlo: quedó anotado en el pedido.</p>}
+        </Aviso>
+      )}
 
       {vista === 'charlas' ? (
         <CharlasDeWhatsapp
@@ -569,6 +582,12 @@ export function PedidosWorkspace({ inicial, puedeSimular = false, puedeCargarRep
         />
       )}
       {wa && <ModalWhatsApp cerrar={() => setWa(false)} post={post} />}
+      {nuevo && (
+        <NuevoPedido
+          onCerrar={() => setNuevo(false)}
+          onCargado={(r) => { setNuevo(false); setCargado(r); setVista('curso'); void recargar(); }}
+        />
+      )}
       {dialogo}
     </div>
   );

@@ -340,13 +340,26 @@ const ESCRITAS: Seccion[] = [
         tipo: 'pasos',
         titulo: 'Cómo llega y cómo se recibe',
         pasos: [
-          'Un pedido entra por el WhatsApp de la casa (el bot), la tienda web, la app, PedidosYa, Tiendanube o cargado a mano en Pedidos ("Pedido por WhatsApp").',
+          'Un pedido entra por el WhatsApp de la casa (el bot), la tienda web, la app, PedidosYa, Tiendanube o cargado a mano en Pedidos («Nuevo pedido» o «Pedido por WhatsApp»).',
           'Al teléfono de administración le llega en el acto un WhatsApp con la tarjeta del pedido y el link "Tomalo acá".',
           'En el panel, a quien atiende pedidos (dueños, caja y depósito) le aparece la ventana "Llegó un pedido", con sonido, en cualquier pantalla.',
           'El que lo va a atender toca "Lo tomo" (en la ventana, en Pedidos o desde el link del WhatsApp). Queda su nombre y la ventana se va para todos.',
           'Desde la Caja se sale por arriba a la derecha: «Pedidos» (dice cuántos hay abiertos en la sucursal; en rojo si alguno está sin tomar) y «Menú». El ticket que estabas cargando no se pierde: al volver a la Caja sigue ahí. Con el cartel «Abrir caja» en pantalla, las salidas son «Ir a Pedidos» y «Menú».',
           'A quien le asignan un pedido para armar le aparece la ventana «Te toca armar» en cualquier pantalla, también en la Caja, con vibración y un sonido. «Armarlo» abre el armado; al terminar, «Volver a la Caja» lo deja cobrando de nuevo.',
           'Si a los 15 minutos (en horario de 8 a 21) nadie lo tomó, sale UN reclamo por WhatsApp a administración y un aviso a los dueños. Se cierran solos cuando alguien lo toma.',
+        ],
+      },
+      {
+        tipo: 'pasos',
+        titulo: 'Cargar un pedido a mano («Nuevo pedido»)',
+        pasos: [
+          'Para el cliente que llama, escribe o pide en el mostrador algo para armar. Pedidos › «Nuevo pedido», arriba a la derecha.',
+          'El cliente: el nombre y, si lo tenés, el celular con la característica. Con el celular, el pedido queda unido a su WhatsApp: si después manda el comprobante, no se arma otro pedido.',
+          'Lo que pide: buscá cada producto por nombre o código. Se ve el precio y cuánto hay en el local; lo que no tiene stock no se puede elegir. Corregí la cantidad o sacalo con la ×.',
+          'Cómo lo recibe: «Lo retira en el local» o «Envío a domicilio» (pide la dirección). Cómo paga, si lo dijo, y algo más para quien lo arma.',
+          '«Cargar pedido»: entra sin tomar, con el stock reservado, y suena en las cajas como cualquier otro. Arriba queda el código y el total. Si algo no alcanzaba, se reserva lo que hay y el pedido sale marcado.',
+          'Si el mismo cliente ya tiene un pedido cargado hace menos de 10 minutos, no deja cargar otro: abrí ese pedido y usá «+ Sumar un producto».',
+          '«Pedido por WhatsApp» es la otra forma: pegás o dictás el mensaje del cliente y la IA arma la lista.',
         ],
       },
       {
