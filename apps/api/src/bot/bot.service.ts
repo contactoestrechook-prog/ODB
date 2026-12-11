@@ -3163,7 +3163,7 @@ export class BotService {
    * packs), de cómo lo factura (proveedor_articulos, el renglón más usado; comercio.ts,
    * packDelProveedor). Va en la ficha que ve el bot: «2 packs» = 2 × packProveedor unidades.
    * Solo bebidas: en almacén el bulto no es lo que el cliente llama pack (el tripack de Oreo viene en
-   * bultos de 12). Si el producto no tiene el dato, valen las reglas del prompt (Coca 8, Pepsi 6,
+   * bultos de 12). Si el producto no tiene el dato, valen las reglas del prompt (Coca grande 8, toda la de 600/500 6, Pepsi 6,
    * cerveza 6, agua).
    */
   private async packsDelProveedor(productos: { id: string; categoria?: string | null }[]): Promise<Map<string, { packProveedor?: number; cajaProveedor?: number }>> {

@@ -383,8 +383,12 @@ describe('CANDADO · packs de cerveza y lo que no hay, una vez (Nacho, 5/12/2026
     expect(SYSTEM_PEDIDOS).toMatch(/Pack de agua[^\n]*1,5 L o de 2 L: 6 botellas por pack[^\n]*500 ml: 12 por pack/);
     expect(SYSTEM_PEDIDOS).toContain('«Un pack de agua Villavicencio» se anota «• 6 × Villavicencio Sin Gas 1.5L x6un»');
     expect(SYSTEM_PEDIDOS).toMatch(/un pack son 6 de ese SKU, nunca 1/);
-    // la regla de las gaseosas sigue: Coca 8, Pepsi 6
-    expect(SYSTEM_PEDIDOS).toMatch(/línea Coca-Cola[^.]*es de 8 botellas por pack y la línea Pepsi[^.]*es de 6/);
+    // la regla de las gaseosas: Coca grande 8, Pepsi 6, y la botella de 600 o 500 de 6 (Leandro, 11/12/2026,
+    // Estela: «2 packs de 8» de Coca 600 → «gaseosa de 600 viene por 6 U el pack»; el proveedor: CC ZERO 600MLX6)
+    expect(SYSTEM_PEDIDOS).toMatch(/línea Coca-Cola[^\n]*botella grande \(1,5 L, 1,75 L, 2,25 L\)[^\n]*es de 8 por pack/);
+    expect(SYSTEM_PEDIDOS).toMatch(/botella chica de 600 cc o 500 cc es de 6 por pack, de cualquier marca/);
+    expect(SYSTEM_PEDIDOS).toMatch(/La línea Pepsi[^\n]*es de 6/);
+    expect(SYSTEM_PEDIDOS).toContain('«2 packs de coca de 600» son 12, nunca 16');
   });
 
   it('«x 355c» es el porrón de 355 cc, no un pack sin verificar; «x 12c» (cápsulas) sigue a verificar', () => {
