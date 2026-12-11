@@ -1,18 +1,23 @@
 // Ráfagas de WhatsApp (8/10/2026): el bot espera 60 s desde el último mensaje
 // (tope 3 minutos desde el primero) y contesta UNA vez con todo junto.
-import { esperaDeRafaga, msHastaContestar, cierraLaRafaga, juntarRafaga } from './espera-rafaga';
+// 11/12/2026: la respuesta no sale antes de los 75 s del último mensaje.
+import { esperaDeRafaga, msHastaContestar, msHastaPoderMandar, cierraLaRafaga, juntarRafaga } from './espera-rafaga';
 import { BotService } from './bot.service';
 
 describe('espera-rafaga: cuentas', () => {
-  it('por defecto espera 60 s con tope de 3 minutos (9/10/2026: con 90 s contestaba mientras el cliente seguía escribiendo)', () => {
-    expect(esperaDeRafaga({})).toEqual({ esperaMs: 60_000, topeMs: 180_000 });
+  it('60 s de silencio, tope de 3 minutos y la respuesta sale a los 75 s; lo manda el código (Leandro, 11/12/2026)', () => {
+    expect(esperaDeRafaga({})).toEqual({ esperaMs: 60_000, topeMs: 180_000, demoraMs: 75_000 });
+    // la variable vieja del servidor (estaba en 30) ya no cambia nada
+    expect(esperaDeRafaga({ ODB_BOT_ESPERA_SEG: '30', ODB_BOT_ESPERA_MAX_SEG: '90' })).toEqual({ esperaMs: 60_000, topeMs: 180_000, demoraMs: 75_000 });
+    // solo las pruebas contestan al instante
+    expect(esperaDeRafaga({ ODB_BOT_SIN_ESPERA: '1' })).toEqual({ esperaMs: 0, topeMs: 0, demoraMs: 0 });
   });
-  it('se regula por variables, y 0 vuelve a contestar al instante', () => {
-    expect(esperaDeRafaga({ ODB_BOT_ESPERA_SEG: '45', ODB_BOT_ESPERA_MAX_SEG: '120' })).toEqual({ esperaMs: 45_000, topeMs: 120_000 });
-    expect(esperaDeRafaga({ ODB_BOT_ESPERA_SEG: '0' }).esperaMs).toBe(0);
-    expect(esperaDeRafaga({ ODB_BOT_ESPERA_SEG: 'abc' }).esperaMs).toBe(60_000);
-    // el tope nunca es menor que la espera
-    expect(esperaDeRafaga({ ODB_BOT_ESPERA_SEG: '100', ODB_BOT_ESPERA_MAX_SEG: '90' }).topeMs).toBe(100_000);
+  it('no se manda antes de los 75 s del último mensaje del cliente', () => {
+    expect(msHastaPoderMandar(1_000_000, 1_000_000 + 68_000, 75_000)).toBe(7_000);
+    expect(msHastaPoderMandar(1_000_000, 1_000_000 + 75_000, 75_000)).toBe(0);
+    expect(msHastaPoderMandar(1_000_000, 1_000_000 + 90_000, 75_000)).toBe(0);
+    expect(msHastaPoderMandar(undefined, 5, 75_000)).toBe(0);
+    expect(msHastaPoderMandar(1_000_000, 1_000_000, 0)).toBe(0);
   });
   it('espera desde el último mensaje, sin pasar el tope desde el primero', () => {
     expect(msHastaContestar(0, 0, 60_000, 90_000)).toBe(60_000);
@@ -54,7 +59,7 @@ describe('charlaWhatsapp: una sola respuesta por ráfaga', () => {
     return bot;
   };
   const antes = { ...process.env };
-  beforeEach(() => { jest.useFakeTimers(); delete process.env.ODB_BOT_ESPERA_SEG; delete process.env.ODB_BOT_ESPERA_MAX_SEG; });
+  beforeEach(() => { jest.useFakeTimers(); delete process.env.ODB_BOT_SIN_ESPERA; });
   afterEach(() => { jest.useRealTimers(); process.env = { ...antes }; });
 
   it('Los Talas: 5 mensajes en 14 s → charla una vez, a los 60 s del último, y solo el último lleva la respuesta', async () => {
@@ -105,11 +110,11 @@ describe('charlaWhatsapp: una sola respuesta por ráfaga', () => {
     expect((await b).respuesta).toContain('b');
   });
 
-  it('sin agrupar (barrido) o con la espera en 0 contesta al instante', async () => {
+  it('sin agrupar (barrido) o en las pruebas contesta al instante', async () => {
     const bot = armar();
     await bot.charlaWhatsapp({ linea: 'pedidos', telefono: '111', mensaje: 'x' }, false);
     expect(bot.charla).toHaveBeenCalledTimes(1);
-    process.env.ODB_BOT_ESPERA_SEG = '0';
+    process.env.ODB_BOT_SIN_ESPERA = '1';
     await bot.charlaWhatsapp({ linea: 'pedidos', telefono: '111', mensaje: 'y' }, true);
     expect(bot.charla).toHaveBeenCalledTimes(2);
   });
@@ -133,5 +138,79 @@ describe('charlaWhatsapp: una sola respuesta por ráfaga', () => {
     jest.advanceTimersByTime(60_000);
     await expect(b).rejects.toThrow('sin crédito');
     expect((await a).respuesta).toBeNull();
+  });
+});
+
+describe('esperarLaDemora: la respuesta sale a los 75 s del último mensaje del cliente (11/12/2026)', () => {
+  const armar = () => {
+    const bot: any = Object.create(BotService.prototype);
+    bot.ultimoDelCliente = new Map();
+    return bot;
+  };
+  const antes = { ...process.env };
+  beforeEach(() => { jest.useFakeTimers(); jest.setSystemTime(Date.parse('2026-12-11T15:00:00Z')); delete process.env.ODB_BOT_SIN_ESPERA; });
+  afterEach(() => { jest.useRealTimers(); process.env = { ...antes }; });
+  const listo = (p: Promise<any>) => { let ok = false; p.then(() => { ok = true; }); return () => ok; };
+
+  it('si la armó a los 68 s, la guarda hasta los 75', async () => {
+    const bot = armar();
+    bot.anotarMensajeDelCliente('5491100000001', { timestamp: Math.floor(Date.now() / 1000) });
+    jest.advanceTimersByTime(68_000);
+    const salio = listo(bot.esperarLaDemora('5491100000001@c.us'));
+    await jest.advanceTimersByTimeAsync(6_000);
+    expect(salio()).toBe(false);
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect(salio()).toBe(true);
+  });
+
+  it('si el cliente escribe mientras la guarda, vuelve a contar 75 s desde ese mensaje', async () => {
+    const bot = armar();
+    bot.anotarMensajeDelCliente('111', { timestamp: Math.floor(Date.now() / 1000) });
+    jest.advanceTimersByTime(65_000);
+    const salio = listo(bot.esperarLaDemora('111'));
+    await jest.advanceTimersByTimeAsync(5_000); // a los 70 s escribe otra vez
+    bot.anotarMensajeDelCliente('111', { timestamp: Math.floor(Date.now() / 1000) });
+    await jest.advanceTimersByTimeAsync(10_000); // pasaron los 75 del primero
+    expect(salio()).toBe(false);
+    await jest.advanceTimersByTimeAsync(65_000); // 75 s del segundo
+    expect(salio()).toBe(true);
+  });
+
+  it('cuenta desde la hora de WhatsApp del mensaje, y lo viejo (barrido) no frena', async () => {
+    const bot = armar();
+    bot.anotarMensajeDelCliente('111', { timestamp: Math.floor(Date.now() / 1000) - 600 });
+    const salio = listo(bot.esperarLaDemora('111'));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(salio()).toBe(true);
+  });
+
+  it('un mensaje anterior que llega tarde no corre la hora hacia atrás', () => {
+    const bot = armar();
+    const ahora = Math.floor(Date.now() / 1000);
+    bot.anotarMensajeDelCliente('111', { timestamp: ahora });
+    bot.anotarMensajeDelCliente('111', { timestamp: ahora - 30 });
+    expect(bot.ultimoDelCliente.get('111')).toBe(ahora * 1000);
+  });
+
+  it('nunca guarda más de 90 s (el barrido retoma a los 6 minutos)', async () => {
+    const bot = armar();
+    bot.anotarMensajeDelCliente('111', { timestamp: Math.floor(Date.now() / 1000) });
+    const salio = listo(bot.esperarLaDemora('111'));
+    // el cliente escribe cada 10 s sin parar
+    for (let i = 0; i < 8; i++) {
+      await jest.advanceTimersByTimeAsync(10_000);
+      bot.anotarMensajeDelCliente('111', { timestamp: Math.floor(Date.now() / 1000) });
+    }
+    await jest.advanceTimersByTimeAsync(5_000);
+    expect(salio()).toBe(false); // 85 s
+    await jest.advanceTimersByTimeAsync(5_000);
+    expect(salio()).toBe(true); // 90 s
+  });
+
+  it('sin mensaje anotado (charla de prueba, caja con cliente quieto) sale en el acto', async () => {
+    const bot = armar();
+    const salio = listo(bot.esperarLaDemora('999'));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(salio()).toBe(true);
   });
 });

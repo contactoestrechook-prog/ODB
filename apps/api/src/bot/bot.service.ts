@@ -94,7 +94,7 @@ import { cartelLista, cartelListaPrecios, cartelPedido, imagenEsperada, leerList
 import { etiquetaDeFila, Lineas, sesionPrincipal, wahaUrlDe } from '../comun/lineas';
 import { celularWhatsapp, enviarWhatsapp, ResultadoWaha } from '../comun/whatsapp';
 import { anotarAvisoDelTelefono } from '../pedidos/aviso-faltante';
-import { cierraLaRafaga, esperaDeRafaga, juntarRafaga, msHastaContestar, type MensajeDeRafaga } from './espera-rafaga';
+import { cierraLaRafaga, esperaDeRafaga, juntarRafaga, msHastaContestar, msHastaPoderMandar, type MensajeDeRafaga } from './espera-rafaga';
 
 // pedido mínimo para envío a domicilio (Leandro, 25/9/2026); ENVIO_MINIMO lo cambia sin tocar código
 const envioMinimo = () => Number(process.env.ENVIO_MINIMO ?? 70000) || 70000;
@@ -206,6 +206,9 @@ export class BotService {
     primero: number;
     timer: ReturnType<typeof setTimeout> | null;
   }>();
+  // la hora del último mensaje EN VIVO de cada cliente (por dígitos): ninguna
+  // respuesta del bot sale antes de los 75 s de acá (ver esperarLaDemora)
+  private readonly ultimoDelCliente = new Map<string, number>();
   // ventana deslizante de llegadas por teléfono para el límite horario
   private readonly llegadas = new Map<string, number[]>();
   // Las líneas de WhatsApp (6/10/2026): tipo, sesión de WAHA, configuración
@@ -6187,9 +6190,10 @@ export class BotService {
   // en 14 s y la cola por conversación contestó cada uno: 5 respuestas que
   // repetían el pedido y volvían a pedir el nombre, y al cliente le parecía que
   // el bot le escribía sin que él contestara. Ahora cada mensaje que entra por
-  // WhatsApp espera ODB_BOT_ESPERA_SEG (60) desde el último de ese chat, sin
-  // pasar ODB_BOT_ESPERA_MAX_SEG (90) desde el primero, y charla() corre UNA vez
-  // con los textos juntos (espera-rafaga.ts). Los anteriores de la ráfaga
+  // WhatsApp espera 60 s de silencio desde el último de ese chat, sin pasar 3
+  // minutos desde el primero, y charla() corre UNA vez con los textos juntos
+  // (espera-rafaga.ts). La respuesta sale recién a los 75 s de su último
+  // mensaje (esperarLaDemora, 11/12/2026). Los anteriores de la ráfaga
   // devuelven respuesta null (quedan en el panel como mensajes del cliente) y el
   // último lleva la respuesta. charla() no cambia: el simulador, /bot/charla y el
   // banco siguen contestando al instante, y el barrido (agrupar = false) también.
@@ -6237,6 +6241,32 @@ export class BotService {
     );
   }
 
+  // LA DEMORA (Leandro, 11/12/2026: «que demore 75 segundos»). La hora del último
+  // mensaje del cliente sale de WhatsApp (su timestamp), no de cuándo llegó acá.
+  private anotarMensajeDelCliente(clave: string, p: any) {
+    const ts = Number(p?.timestamp ?? p?._data?.messageTimestamp) * 1000;
+    const en = Number.isFinite(ts) && ts > 0 ? Math.min(ts, Date.now()) : Date.now();
+    if (en > (this.ultimoDelCliente.get(clave) ?? 0)) this.ultimoDelCliente.set(clave, en);
+    if (this.ultimoDelCliente.size > 5000) {
+      for (const [k, v] of this.ultimoDelCliente) if (Date.now() - v > 10 * 60_000) this.ultimoDelCliente.delete(k);
+    }
+  }
+
+  // Ninguna respuesta del bot a un cliente sale antes de `demoraMs` (75 s) desde su
+  // último mensaje: si la armó antes, la guarda; si el cliente escribe mientras
+  // tanto, vuelve a contar. Como mucho 90 s de guardia, para que el barrido (que
+  // retoma a los 6 minutos lo que no terminó) no conteste dos veces.
+  private async esperarLaDemora(telefono: string, demoraMs = esperaDeRafaga().demoraMs) {
+    const clave = String(telefono ?? '').replace(/\D/g, '');
+    const desde = Date.now();
+    for (;;) {
+      const falta = msHastaPoderMandar(this.ultimoDelCliente?.get(clave), Date.now(), demoraMs);
+      const queda = 90_000 - (Date.now() - desde);
+      if (falta <= 0 || queda <= 0) return;
+      await new Promise((ok) => setTimeout(ok, Math.min(falta, queda)));
+    }
+  }
+
   private async procesarEntrante(p: any, numeroLinea?: string, lineaDada?: string, agrupar = false) {
     // LA LÍNEA DEL MENSAJE (6/10/2026): todo lo de acá (la charla, la pausa, la
     // espera, las notas, la respuesta) es de la línea por la que entró, y la
@@ -6259,6 +6289,8 @@ export class BotService {
     // chequeo de silencio no veía nada y el bot le hablaba encima a la persona
     // que estaba atendiendo (19/9/2026).
     const clave = identidad.replace(/\D/g, '');
+    // lo que llega en vivo marca desde cuándo cuentan los 75 s (lo del barrido ya es viejo)
+    if (agrupar) this.anotarMensajeDelCliente(clave, p);
 
     // Si la carga trae el teléfono marcable, se guarda pegado al @lid. Es lo
     // único que después permite reconocer a la gente de la casa, porque el @lid
@@ -6527,6 +6559,7 @@ export class BotService {
         atendida_por: null, derivacion_vence_en: null,
       }, { onConflict: 'linea,telefono' }).then(() => null, () => null);
       if (yaAviso) return { contestado: false, motivo: `${queEs}: ya avisado, derivado` };
+      await this.esperarLaDemora(clave);
       await this.simularEscritura(desde, aviso, linea);
       const env = await this.enviarPorWhatsapp({ to: desde, text: aviso, referencia: `waha/${identidad}`, linea });
       this.respondeRegistrar(waIdM, p.notifyName ?? null, etiqueta(icono), aviso, undefined, mediaReg).catch(() => null);
@@ -6631,6 +6664,7 @@ export class BotService {
   // (2/10/2026: lo que contestaba a una foto o a un audio salía siempre como
   // texto, y el pedido por foto es justo el que trae la lista larga).
   private async enviarConTarjeta(desde: string, identidad: string, r: { respuesta: string; catalogo?: ProductoConPrecio[] }, linea?: string) {
+    await this.esperarLaDemora(identidad);
     const cartel = await this.armarTarjeta(r);
     // si le correspondía imagen y no salió, que quede en el log (1/10/2026)
     if (!cartel && imagenEsperada(r.respuesta)) this.log.warn(`le correspondía imagen de ${imagenEsperada(r.respuesta)} y no se armó (${identidad})`);
@@ -7599,6 +7633,9 @@ export class BotService {
     // la foto o el PDF que mandó en la pausa (el último): con su enlace, un comprobante llega a cobranzas con el archivo
     const archivoUrl = [...pendientes.join('\n').matchAll(/\[adjunto sin leer: (https?:\/\/[^\]\s]+)\]/g)].map((x) => x[1]).pop();
     this.log.log(`charla ${telefono} (${linea}): el bot retoma ${pendientes.length} mensaje(s) que quedaron sin contestar en la pausa${sinPersona ? ' (nadie la atendió)' : ''}`);
+    // como cualquier respuesta: piensa tras 60 s de silencio del cliente y manda a los 75 (11/12/2026).
+    // Si escribe mientras tanto, lo atiende la ráfaga y charla() de la retoma se calla sola.
+    await this.esperarLaDemora(telefono, esperaDeRafaga().esperaMs);
     const r: any = await this.charla({ linea, telefono, mensaje: pendientes.join('\n'), ...(archivoUrl ? { archivoUrl } : {}), retoma: { mensajes: pendientes, sinPersona, motivoPausa: opciones.motivoPausa ?? null } });
     const respuesta = typeof r?.respuesta === 'string' ? r.respuesta.trim() : '';
     if (!respuesta) {
