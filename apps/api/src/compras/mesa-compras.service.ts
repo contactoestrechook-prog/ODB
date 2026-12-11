@@ -12,6 +12,7 @@ import { respuestaSinVueltas } from '../comun/sin-vueltas';
 import { unidadesPorBulto } from './bultos';
 import { HistorialComprasService } from './historial-compras.service';
 import { esfuerzo as esfuerzoDe, esfuerzoAlto, MODELO_PRINCIPAL, RAZONAMIENTO, type Esfuerzo } from '../comun/modelos';
+import { tipoParaLaIA } from '../comun/tipo-imagen';
 
 export type MensajeMesa = {
   rol: 'usuario' | 'asistente';
@@ -714,7 +715,7 @@ export class MesaComprasService {
           /spreadsheet|excel|csv|ms-excel/.test(mime) || /\.(xlsx?|xlsm|csv)$/i.test(nombre);
         if (IMAGENES.has(mime)) {
           // foto de la lista: el modelo la lee como imagen
-          bloques.push({ type: 'image', source: { type: 'base64', media_type: mime as any, data: m.imagenBase64 } });
+          bloques.push({ type: 'image', source: { type: 'base64', media_type: tipoParaLaIA(m.imagenBase64, mime), data: m.imagenBase64 } });
         } else if (mime === 'application/pdf' || /\.pdf$/i.test(nombre)) {
           bloques.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: m.imagenBase64 } } as any);
         } else if (esPlanilla) {

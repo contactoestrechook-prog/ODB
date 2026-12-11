@@ -6,6 +6,7 @@ import { SUPABASE } from '../supabase.provider';
 import { HERRAMIENTAS_SCHEMAS, ejecutarHerramienta } from './herramientas';
 import { validarEnriquecimiento, esPorPeso } from './confianza';
 import { TONO_ODB } from '../comun/tono-odb';
+import { tipoParaLaIA } from '../comun/tipo-imagen';
 
 const norm = (s: string) => (s || '').toString().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
 const chunk = <T>(a: T[], n: number): T[][] => { const o: T[][] = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o; };
@@ -350,7 +351,7 @@ export class AgenteService {
         messages: [{
           role: 'user',
           content: [
-            { type: 'image', source: { type: 'base64', media_type: mediaType as any, data: buffer.toString('base64') } },
+            { type: 'image', source: { type: 'base64', media_type: tipoParaLaIA(buffer, mediaType), data: buffer.toString('base64') } },
             {
               type: 'text',
               text: `Esta foto es candidata para el catálogo de O.D.B Premium Market (outlet de bebidas y almacén de nivel PREMIUM), del producto "${nombreProducto}". Sos muy exigente: la mayoría de las fotos que te van a llegar son sacadas por usuarios con el celular y hay que rechazar casi todas. ANTE LA DUDA, RECHAZÁ.

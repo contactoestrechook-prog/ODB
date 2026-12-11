@@ -7,6 +7,7 @@ import { CatalogoService } from './catalogo.service';
 import { traerTodo } from '../comun/lotes';
 import { recorrerConRitmo } from './ritmo';
 import { INSTRUCCION, leerVeredicto, tipoDeImagen } from './calidad-fotos';
+import { tipoParaLaIA } from '../comun/tipo-imagen';
 
 // Control de calidad de las fotos de la tienda: el modelo mira cada foto y la
 // que no sirve se saca. Una foto casera (mesa de madera, una mano sosteniendo,
@@ -101,7 +102,7 @@ export class CalidadFotosService {
         messages: [{
           role: 'user',
           content: [
-            { type: 'image', source: { type: 'base64', media_type: tipo, data: buf.toString('base64') } },
+            { type: 'image', source: { type: 'base64', media_type: tipoParaLaIA(buf, tipo), data: buf.toString('base64') } },
             { type: 'text', text: INSTRUCCION },
           ],
         }],

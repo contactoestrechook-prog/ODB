@@ -3,6 +3,7 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import Anthropic from '@anthropic-ai/sdk';
 import { SUPABASE } from '../supabase.provider';
 import { esfuerzo, jsonDe, MODELO_PRINCIPAL, RAZONAMIENTO, RAZONAMIENTO_HAIKU } from '../comun/modelos';
+import { tipoParaLaIA } from '../comun/tipo-imagen';
 
 const ESQUEMA = {
   type: 'object',
@@ -130,7 +131,7 @@ export class ComparadorService {
     if (archivo?.base64) {
       const mt = archivo.mime || '';
       if (mt.includes('pdf')) content.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: archivo.base64 } });
-      else if (mt.startsWith('image/')) content.push({ type: 'image', source: { type: 'base64', media_type: mt, data: archivo.base64 } });
+      else if (mt.startsWith('image/')) content.push({ type: 'image', source: { type: 'base64', media_type: tipoParaLaIA(archivo.base64, mt), data: archivo.base64 } });
       else if (texto) content.push({ type: 'text', text: texto.slice(0, 120000) });
     } else if (texto) {
       content.push({ type: 'text', text: texto.slice(0, 120000) });

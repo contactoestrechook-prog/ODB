@@ -16,6 +16,7 @@
 import { pesos } from './comercio';
 import { casiIgual, SUCURSAL_CENTRAL } from './prolijo';
 import { esfuerzo, ESFUERZO_BOT, razonamientoPara } from '../comun/modelos';
+import { tipoParaLaIA } from '../comun/tipo-imagen';
 
 export type ArchivoDelTurno = { base64: string; mime: string };
 export type MensajeDeCharla = { role: string; content: unknown };
@@ -203,7 +204,7 @@ export async function leerImporteDelComprobante(claude: ClienteClaude, modelo: s
   const mime = String(archivo?.mime ?? '').split(';')[0].toLowerCase();
   const bloque = esPdf
     ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: archivo.base64 } }
-    : { type: 'image', source: { type: 'base64', media_type: /^image\/(jpeg|png|gif|webp)$/.test(mime) ? mime : 'image/jpeg', data: archivo.base64 } };
+    : { type: 'image', source: { type: 'base64', media_type: tipoParaLaIA(archivo.base64, mime), data: archivo.base64 } };
   const razonamiento = razonamientoPara(modelo);
   const r = await claude.messages.create({
     model: modelo,

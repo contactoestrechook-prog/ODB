@@ -58,6 +58,7 @@ import {
   SYSTEM_PEDIDOS,
   SYSTEM_PROVEEDORES,
 } from './agente-bot';
+import { esRechazoDeImagen, sacarImagenes, tipoParaLaIA } from '../comun/tipo-imagen';
 
 // solo dígitos; compara por los últimos 10 (ignora prefijos país/0/15)
 const soloDigitos = (t: string) => (t ?? '').replace(/\D/g, '');
@@ -662,7 +663,8 @@ export class BotService {
         // el cliente manda una foto (un producto, una lista, una etiqueta): el
         // modelo la MIRA. Antes le contestábamos "no puedo ver fotos", que para
         // un negocio es vergonzoso.
-        imagenDelTurno = { base64: dto.archivoBase64, mime: (dto.mimeType ?? 'image/jpeg').split(';')[0] };
+        // el formato de los bytes, no el que dice WhatsApp (11/12/2026: una imagen «jpeg» que no lo era dejó al bot mudo)
+        imagenDelTurno = { base64: dto.archivoBase64, mime: tipoParaLaIA(dto.archivoBase64, dto.mimeType) };
         if (!texto) texto = dto.vistaPreviaDeVideo ? '[el cliente mandó un video]' : '[el cliente mandó esta foto]';
       } else if (/^application\/pdf/.test(dto.mimeType ?? '') && dto.archivoBase64.length < 20_000_000) {
         // un PDF (lista, catálogo, comprobante) el modelo lo LEE como documento;
@@ -1075,7 +1077,7 @@ export class BotService {
           if (/\.pdf(\?|$)/i.test(pen.url)) {
             bloquesPendientes.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: buf.toString('base64') } });
           } else if (/\.(jpe?g|png|webp)(\?|$)/i.test(pen.url)) {
-            const mimeImg = /\.png(\?|$)/i.test(pen.url) ? 'image/png' : /\.webp(\?|$)/i.test(pen.url) ? 'image/webp' : 'image/jpeg';
+            const mimeImg = tipoParaLaIA(buf, /\.png(\?|$)/i.test(pen.url) ? 'image/png' : /\.webp(\?|$)/i.test(pen.url) ? 'image/webp' : 'image/jpeg');
             bloquesPendientes.push({ type: 'image', source: { type: 'base64', media_type: mimeImg, data: buf.toString('base64') } });
           } else continue;
           if (pen.idx < 0) texto = texto.replace(`[adjunto sin leer: ${pen.url}]`, '[adjunto ya leído]');
@@ -1317,7 +1319,14 @@ export class BotService {
       // Desde el 6/10/2026 el modelo, el esfuerzo (medium, el de Opus 5.5; antes
       // xhigh) y el tope (16000) salen de pedidoBot, iguales en todo el turno.
       const atascado = [...fallosDelTurno.values()].some((n) => n >= 3);
-      const r = await this.claude.messages.create(this.pedidoBot(system, tools, messages, { sinHerramientas: atascado || cerrarConTexto }));
+      // UNA IMAGEN QUE LA IA NO ABRE NO DEJA AL CLIENTE SIN RESPUESTA (11/12/2026, Juampi: «el bot no puede
+      // responder»): dañada o de un formato que no lee, se saca del turno con un aviso y se sigue
+      const crear = () => this.claude.messages.create(this.pedidoBot(system, tools, messages, { sinHerramientas: atascado || cerrarConTexto }));
+      const r = await crear().catch((e) => {
+        if (!esRechazoDeImagen(e) || !sacarImagenes(messages as any)) throw e;
+        this.log.warn(`imagen que la IA no pudo abrir en la charla ${linea}/${telefono}: sigo sin ella (${String((e as any)?.message ?? e).slice(0, 160)})`);
+        return crear();
+      });
       sumarUso(r.usage);
 
       // UN RECHAZO DE SEGURIDAD NO ES UNA RESPUESTA VACÍA (6/10/2026). Opus 5.5

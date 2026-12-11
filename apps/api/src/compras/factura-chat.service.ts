@@ -6,6 +6,7 @@ import { esfuerzo, MODELO_PRINCIPAL, RAZONAMIENTO } from '../comun/modelos';
 import { conRelevo, relevoMs } from '../comun/relevo-ia';
 import { ListasService } from '../listas/listas.service';
 import { fraseRotos, fraseSinAplicar, observacionDeLaPrueba, probarCambios, tablaDespues, type Rechazo } from './probar-cambios';
+import { tipoParaLaIA } from '../comun/tipo-imagen';
 
 // ============================================================
 // EL CHAT DE LA FACTURA (8/10/2026). Pedido de Leandro: «las dudas que tenga
@@ -515,7 +516,7 @@ export class FacturaChatService {
     const adjunto: any[] = original
       ? [original.mime === 'application/pdf'
         ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: original.base64 } }
-        : { type: 'image', source: { type: 'base64', media_type: original.mime, data: original.base64 } }]
+        : { type: 'image', source: { type: 'base64', media_type: tipoParaLaIA(original.base64, original.mime), data: original.base64 } }]
       : [];
     turnos.push({ role: 'user', content: [...adjunto, { type: 'text', text: `${datos}\n\nLO QUE DICE LA PERSONA AHORA: ${ultimo}` }] as any });
 

@@ -21,6 +21,7 @@ import { codigoCercano } from '../compras/codigo-proveedor';
 import { bultoDelRenglon, esRenglonDeDescuento, esRenglonDeDevolucion, porcentajeDeDescuento, puedeVendersePorPeso, puedeVendersePorPesoConCatalogo, unidadesDeLaPresentacion, variacionPorUnidad, variacionDelRenglon } from '../compras/bultos';
 import { esfuerzo, jsonDe, MODELO_PRINCIPAL, RAZONAMIENTO, RAZONAMIENTO_HAIKU } from '../comun/modelos';
 import { conRelevo, relevoMs } from '../comun/relevo-ia';
+import { tipoParaLaIA } from '../comun/tipo-imagen';
 
 // el tope de las lecturas de PDF y Excel con Opus (6/10/2026, revisión): la
 // salida máxima de Opus 5.5, porque el razonamiento sale del mismo tope
@@ -1004,7 +1005,7 @@ export class ListasService {
       const contenido: Anthropic.ContentBlockParam[] = [
         esPdf
           ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: archivo.buffer.toString('base64') } }
-          : { type: 'image', source: { type: 'base64', media_type: mediaType!, data: archivo.buffer.toString('base64') } },
+          : { type: 'image', source: { type: 'base64', media_type: tipoParaLaIA(archivo.buffer, mediaType), data: archivo.buffer.toString('base64') } },
         {
           type: 'text',
           text:
