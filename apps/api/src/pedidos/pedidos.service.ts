@@ -23,6 +23,7 @@ import { anotarAliasPasado, avisoConAlias, pasarAliasPendiente } from './alias-p
 import { EVENTO_AVISO, lineaDeAviso, lineaDePregunta, lineaSinAviso, sacadosSinAviso, type CambioConsultado } from './aviso-faltante';
 import { cambiosAbiertos, CODIGO_CAMBIO_SIN_RESPUESTA, mensajeDeCambiosAbiertos, PASOS_QUE_CIERRAN } from './cambio-sin-respuesta';
 import { lineasDeEdicion } from './editar-pedido';
+import { avisarRecibido, EVENTO_RECIBIDO, lineaDeRecibido } from './aviso-recibido';
 import { contadoParaEntregar, renglonesParaCobrar, totalContado } from './cobro-contado';
 import { esEntregaDeshecha, lineaEntregaDeshecha, mensajeAlNoDeshacer, plata as plataEntera, queHacerAlDeshacerEntrega, type EntregaDeshecha } from './deshacer-entrega';
 
@@ -417,6 +418,8 @@ export class PedidosService {
     destino?: { direccion?: string; lat?: number; lng?: number };
     origen?: string;
     contacto?: { nombre?: string; telefono?: string };
+    /** lo que aclara el cliente al pedir en la web («sin hielo», «tocar el timbre»), 11/12/2026 */
+    notas?: string;
   }) {
     if (!p.items?.length) throw new BadRequestException('El pedido está vacío');
     // el WhatsApp de quien compra (6/10/2026): sin él no había a quién avisarle
@@ -459,6 +462,8 @@ export class PedidosService {
       clienteDni: p.dni,
       clienteId: p.clienteId,
       referencia,
+      // endpoint público: sin restos de marcado y con tope, como el nombre y la dirección
+      notas: textoONulo(p.notas, { unaLinea: true })?.slice(0, 300) ?? undefined,
     });
     // dirección, origen y contacto en una sola escritura, antes de que salga el
     // aviso a administración (se arma 10 segundos después con el pedido completo)
@@ -473,6 +478,9 @@ export class PedidosService {
         ? { destino_direccion: direccionLimpia, destino_lat: p.destino?.lat ?? null, destino_lng: p.destino?.lng ?? null }
         : {}),
     }).eq('id', pedidoId);
+    // «RECIBIMOS TU PEDIDO» por WhatsApp (Leandro, 11/12/2026): sale ya si es horario; si no,
+    // la vuelta de avisos lo manda a las 8. No frena la respuesta a la web.
+    if (telefonoContacto || p.clienteId) void avisarRecibido(this.db, pedidoId, this.log);
     return this.obtener(pedidoId);
   }
 
@@ -1004,6 +1012,9 @@ export class PedidosService {
         // lo editó alguien del local (3/12/2026): qué había y qué quedó, cada cosa en su renglón
         const l = lineasDeEdicion(h.detalle);
         lineas.push({ cuando: h.creado_en, que: l.que, renglones: l.renglones, quien: quien(h.usuario_id), tono: 'atencion' });
+      } else if (h.evento === EVENTO_RECIBIDO) {
+        // el «recibimos tu pedido» al que compró en la web o la app (11/12/2026)
+        lineas.push({ cuando: h.creado_en, que: lineaDeRecibido(h.detalle), quien: null, tono: 'info' });
       } else if (h.evento === EVENTO_AVISO) {
         // cuándo se le avisó al cliente que faltaba algo (Leandro, 22/11/2026: «la Cindor»)
         const l = lineaDeAviso(h.detalle);

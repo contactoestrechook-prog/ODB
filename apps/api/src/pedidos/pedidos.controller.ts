@@ -7,6 +7,7 @@ import { ParaCualquierRol, Publico, Roles, SinHerencia } from '../auth/decorator
 import { loQueVeElQueArma, soloArma } from '../auth/roles';
 import { LimitadorTasa } from '../comun/limitador';
 import { MEDIOS_AL_ENTREGAR } from './envios';
+import { ipDelCliente } from '../comun/netlify-firma';
 
 // POST /app/pedidos es público (guest checkout de la app del cliente, sin
 // login) y reserva stock real: sin límite, cualquiera podría bombardearlo
@@ -191,11 +192,12 @@ export class PedidosController {
   @Publico()
   @Post('app/pedidos')
   async crearDesdeApp(
-    @Body() body: { tipo?: 'pickup' | 'domicilio'; items: { sku: string; cantidad: number }[]; dni?: string; destino?: any; origen?: string; contacto?: { nombre?: string; telefono?: string } },
+    @Body() body: { tipo?: 'pickup' | 'domicilio'; items: { sku: string; cantidad: number }[]; dni?: string; destino?: any; origen?: string; contacto?: { nombre?: string; telefono?: string }; notas?: string },
     @Headers('authorization') auth?: string,
     @Req() req?: any,
   ) {
-    if (limitadorPedidosApp.superaLimite(req?.ip ?? 'sin-ip')) {
+    // la IP real de quien compra en la web (pase /api de Netlify, firmado): 11/12/2026
+    if (limitadorPedidosApp.superaLimite(ipDelCliente(req))) {
       throw new BadRequestException('Demasiados pedidos desde esta conexión. Probá de nuevo en un rato.');
     }
     const clienteId = await this.clienteDeToken(auth);

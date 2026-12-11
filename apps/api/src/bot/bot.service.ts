@@ -91,7 +91,7 @@ import { esfuerzo, ESFUERZO_BOT, RAZONAMIENTO } from '../comun/modelos';
 import { unirConLoDicho } from '../comun/sin-repetir';
 import { cartelLista, cartelListaPrecios, cartelPedido, imagenEsperada, leerListaDePedido, leerResumenDePedido, MAX_RENGLONES_CARTEL, nombreParaCartel, pieSinPrecios, preciosDeLaRespuesta, ProductoConPrecio, sinRepetidos } from '../comun/cartel-pedido';
 import { etiquetaDeFila, Lineas, sesionPrincipal, wahaUrlDe } from '../comun/lineas';
-import { enviarWhatsapp, ResultadoWaha } from '../comun/whatsapp';
+import { celularWhatsapp, enviarWhatsapp, ResultadoWaha } from '../comun/whatsapp';
 import { anotarAvisoDelTelefono } from '../pedidos/aviso-faltante';
 import { cierraLaRafaga, esperaDeRafaga, juntarRafaga, msHastaContestar, type MensajeDeRafaga } from './espera-rafaga';
 
@@ -7834,14 +7834,22 @@ export class BotService {
     const r = String(ref ?? '').trim();
     if (telefono) {
       const ident = await this.identificarCliente(telefono);
-      if (!ident.existe || !ident.clienteId) return { pedidos: [], aviso: 'Este teléfono no tiene pedidos registrados.' };
+      // los pedidos de la web o la app hechos sin cuenta quedan con el WhatsApp que dejó el
+      // cliente (contacto_telefono): también son suyos (11/12/2026, la tienda web nueva)
+      // con @lid, el número real está en bot_contactos (26/11/2026)
+      const { data: contacto } = await this.db.from('bot_contactos').select('telefono_real').eq('telefono', telefono).maybeSingle();
+      const tel = celularWhatsapp(String((contacto as any)?.telefono_real || telefono));
+      const porTelefono = /^549\d{10}$/.test(tel) ? tel : null;
+      const clienteId = ident.existe && ident.clienteId ? String(ident.clienteId) : null;
+      if (!clienteId && !porTelefono) return { pedidos: [], aviso: 'Este teléfono no tiene pedidos registrados.' };
       const esUuid = /^[0-9a-f-]{36}$/i.test(r);
       let q = this.db
         .from('pedidos')
-        .select('id, estado, total, qr_retiro, canal, destino_direccion, creado_en, listo_en, en_camino_en, entregado_en, items:pedidos_items(cantidad, producto:productos(nombre))')
-        .eq('cliente_id', ident.clienteId)
-        .order('creado_en', { ascending: false })
-        .limit(5);
+        .select('id, estado, total, qr_retiro, canal, destino_direccion, creado_en, listo_en, en_camino_en, entregado_en, items:pedidos_items(cantidad, producto:productos(nombre))');
+      q = clienteId && porTelefono
+        ? q.or(`cliente_id.eq.${clienteId},contacto_telefono.eq.${porTelefono}`)
+        : clienteId ? q.eq('cliente_id', clienteId) : q.eq('contacto_telefono', porTelefono as string);
+      q = q.order('creado_en', { ascending: false }).limit(5);
       if (r) q = esUuid ? q.eq('id', r) : q.eq('qr_retiro', r.toUpperCase());
       const { data } = await q;
       const xs = (data ?? []) as any[];

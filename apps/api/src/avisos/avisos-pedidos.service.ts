@@ -15,6 +15,7 @@ import {
 import { totalContado } from '../pedidos/cobro-contado';
 import { aclaracionDe, aclaracionesDeNotas, sinAclaraciones } from '../comun/aclaraciones';
 import { enHorarioDeMensajes } from '../reemplazos/reemplazos';
+import { avisarRecibido, pendientesDeRecibido, puedeEscribirAlCliente } from '../pedidos/aviso-recibido';
 
 // TODA CONFIRMACIÓN DE PEDIDO SALE AL TELÉFONO DE ADMINISTRACIÓN (regla de
 // Leandro, 3/10/2026). El 3/10 el bot confirmó PICKUP-5F2451C6C111 y no se le
@@ -118,6 +119,28 @@ export class AvisosPedidosService {
       this.log.error(`vuelta de avisos de pedidos: ${e instanceof Error ? e.message : e}`);
     } finally {
       this.enviando = false;
+    }
+  }
+
+  /**
+   * «RECIBIMOS TU PEDIDO» (11/12/2026): lo de la web o la app que entró fuera de horario (de
+   * noche, un domingo) o cuyo mensaje no salió, en la primera vuelta del horario siguiente.
+   * Lo que entra en horario sale al momento desde crearDesdeApp; acá solo lo que quedó.
+   */
+  private recibiendo = false;
+  @Cron('40 * * * * *')
+  async vueltaDeRecibidos() {
+    if (this.recibiendo || !this.puedeMandar() || !puedeEscribirAlCliente()) return;
+    // con la sesión caída no se intenta: el vigía ya avisa que el WhatsApp de la casa no anda
+    if (this.estadoWhatsapp !== 'WORKING') return;
+    this.recibiendo = true;
+    try {
+      const ids = await pendientesDeRecibido(this.db);
+      for (const id of ids.slice(0, 5)) await avisarRecibido(this.db, id, this.log);
+    } catch (e) {
+      this.log.error(`vuelta de «recibimos tu pedido»: ${e instanceof Error ? e.message : e}`);
+    } finally {
+      this.recibiendo = false;
     }
   }
 
