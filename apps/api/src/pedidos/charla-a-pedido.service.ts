@@ -12,6 +12,7 @@ import {
   autorDe, codigoDePedido, fechaValida, normalizarArmado, notasDelPedido, precioDistinto, resumenDeCharla, textoDelMensaje, transcripcion,
   type ArmadoDeCharla, type MensajeCharla,
 } from './charla-a-pedido';
+import { pedidoManual } from './pedido-manual';
 
 // PASAR A PEDIDO DESDE LA CHARLA (14/11/2026): ver charla-a-pedido.ts.
 //
@@ -20,9 +21,14 @@ import {
 // que esa charla ya tiene pedido, el aviso a administración dice de qué chat y
 // línea viene, el bot no avisa «pedido sin cargar» por esa charla y un
 // comprobante que llegue después no crea otro pedido.
+//
+// El «Nuevo pedido» cargado a mano (11/12/2026) usa el mismo camino: con celular, igual
+// que acá; sin celular, sin enlace (ver pedido-manual.ts).
 
 const HORAS_DE_CHARLAS = 36;
 const DIGITOS = /^\d{6,20}$/;
+/** la línea de WhatsApp de los pedidos: la misma que usa Presupuestos */
+const LINEA_PEDIDOS = 'pedidos';
 
 const ESQUEMA = {
   type: 'object',
@@ -195,7 +201,43 @@ export class CharlaAPedidoService {
     };
   }
 
-  /** Crea el pedido revisado por la persona. Queda SIN TOMAR: suena en las cajas. */
+  /** El «Nuevo pedido» de Pedidos (11/12/2026), cargado a mano: ver pedido-manual.ts. */
+  async crearManual(body: unknown, usuario: { sub?: string; nombre?: string } = {}) {
+    const p = pedidoManual(body);
+    if (typeof p === 'string') throw new BadRequestException(p);
+    // los nombres, para decir qué no alcanza y para la fila de su charla
+    const { data: prods } = await this.db.from('productos').select('id, nombre').in('id', p.items.map((i) => i.producto_id));
+    const nombres = new Map(((prods ?? []) as any[]).map((x) => [String(x.id), String(x.nombre)]));
+    if (p.items.some((i) => !nombres.has(i.producto_id))) throw new BadRequestException('Hay un producto que ya no está en el catálogo: sacalo y buscalo de nuevo.');
+    // con celular, enlazado a su charla de la línea de pedidos (como Presupuestos)
+    const clave = p.celular ? await this.claveDeCharla(p.celular) : null;
+    const r = await this.crear({
+      linea: clave ? LINEA_PEDIDOS : '', telefono: clave ?? '', telefonoReal: p.celular,
+      items: p.items.map((i) => ({ ...i, nombre: nombres.get(i.producto_id) })),
+      nombre: p.nombre, tipo: p.tipo, direccion: p.direccion, formaPago: p.formaPago, notas: p.notas, sinMatch: [],
+    }, usuario, { origen: 'panel', sinCharla: !clave });
+    // el total que quedó (el precio lo pone el pedido, con las promos del día)
+    const { data: ped } = await this.db.from('pedidos').select('total').eq('id', r.pedidoId).maybeSingle();
+    return { ...r, total: (ped as any)?.total != null ? Number((ped as any).total) : null };
+  }
+
+  /** De dónde sale el pedido: la sucursal del retiro, la misma de todos los pedidos. */
+  async sucursalDelPedido() {
+    const suc: any = await this.pedidos.sucursalPickup();
+    if (!suc?.id) throw new BadRequestException('No hay sucursal con retiro configurada');
+    return { sucursalId: String(suc.id), sucursal: String(suc.nombre ?? '').replace(/^Suc\s+/, '') };
+  }
+
+  /** La charla de ese celular: el número interno de WhatsApp si ya escribió, si no el celular. */
+  private async claveDeCharla(celular: string): Promise<string> {
+    const { data } = await this.db.from('bot_contactos').select('telefono').eq('telefono_real', celular).limit(1).maybeSingle();
+    return String((data as any)?.telefono ?? celular).replace(/\D/g, '') || celular;
+  }
+
+  /**
+   * Crea el pedido revisado por la persona. Queda SIN TOMAR: suena en las cajas.
+   * `sinCharla`: el «Nuevo pedido» sin celular; no hay charla que enlazar.
+   */
   async crear(
     b: {
       linea: string; telefono: string;
@@ -204,10 +246,13 @@ export class CharlaAPedidoService {
       formaPago?: string | null; recibe?: string | null; notas?: string | null; sinMatch?: string[]; telefonoReal?: string | null;
     },
     usuario: { sub?: string; nombre?: string } = {},
+    opciones: { origen?: 'charla' | 'panel'; sinCharla?: boolean } = {},
   ) {
+    const origen = opciones.origen ?? 'charla';
+    const sinCharla = opciones.sinCharla === true;
     const linea = String(b?.linea ?? '');
     const telefono = String(b?.telefono ?? '');
-    if (!DIGITOS.test(telefono) || !/^[a-z][a-z0-9_]{1,29}$/.test(linea)) throw new BadRequestException('Charla inválida');
+    if (!sinCharla && (!DIGITOS.test(telefono) || !/^[a-z][a-z0-9_]{1,29}$/.test(linea))) throw new BadRequestException('Charla inválida');
     const items = (Array.isArray(b.items) ? b.items : [])
       .map((i) => ({ ...i, producto_id: String(i?.producto_id ?? ''), cantidad: Number(i?.cantidad) }))
       .filter((i) => /^[0-9a-f-]{36}$/i.test(i.producto_id) && Number.isFinite(i.cantidad) && i.cantidad > 0 && i.cantidad <= 9999);
@@ -218,10 +263,17 @@ export class CharlaAPedidoService {
     await exigirPrecio(this.db, items.map((i) => i.producto_id)); // si no alcanza el stock, entra sin reservar
 
     // dos toques seguidos (o dos personas a la vez) no crean dos pedidos
-    const { data: reciente } = await this.db.from('bot_cotizaciones').select('pedido_id, pedidos(qr_retiro)')
-      .eq('linea', linea).eq('telefono', telefono).not('pedido_id', 'is', null)
-      .gte('confirmada_en', new Date(Date.now() - 10 * 60_000).toISOString()).limit(1).maybeSingle();
-    if (reciente) throw new BadRequestException(`Esta charla ya se pasó a pedido hace un momento (${(reciente as any).pedidos?.qr_retiro ?? 'ver Pedidos'}).`);
+    if (!sinCharla) {
+      const { data: reciente } = await this.db.from('bot_cotizaciones').select('pedido_id, pedidos(qr_retiro)')
+        .eq('linea', linea).eq('telefono', telefono).not('pedido_id', 'is', null)
+        .gte('confirmada_en', new Date(Date.now() - 10 * 60_000).toISOString()).limit(1).maybeSingle();
+      const codigoReciente = (reciente as any)?.pedidos?.qr_retiro ?? 'mirá en Pedidos';
+      if (reciente) {
+        throw new BadRequestException(origen === 'panel'
+          ? `Este cliente ya tiene un pedido cargado hace menos de 10 minutos (${codigoReciente}). Si quiere sumar algo, abrí ese pedido y usá «+ Sumar un producto».`
+          : `Esta charla ya se pasó a pedido hace un momento (${codigoReciente}).`);
+      }
+    }
 
     const suc: any = await this.pedidos.sucursalPickup();
     if (!suc?.id) throw new BadRequestException('No hay sucursal con retiro configurada');
@@ -264,7 +316,7 @@ export class CharlaAPedidoService {
     const telReal = /^549?\d{10}$/.test(String(b.telefonoReal ?? '')) ? String(b.telefonoReal) : /^549?\d{10}$/.test(telefono) ? telefono : null;
     const formaPago = ['efectivo', 'transferencia', 'tarjeta', 'mercadopago'].includes(String(b.formaPago)) ? String(b.formaPago) : null;
     const { error: eDatos } = await this.db.from('pedidos').update({
-      origen: 'charla',
+      origen,
       contacto_nombre: nombre,
       contacto_telefono: telReal,
       destino_direccion: tipo === 'envio' ? direccion : null,
@@ -276,21 +328,34 @@ export class CharlaAPedidoService {
     }).eq('id', pedidoId);
     if (eDatos) this.log.warn(`no pude completar los datos del pedido ${codigo}: ${eDatos.message}`);
 
+    const porQuien = usuario.nombre ? ` por ${usuario.nombre}` : '';
+    if (sinCharla) {
+      this.log.log(`pedido ${codigo} cargado a mano, sin celular${sinReserva ? ' (sin reserva de stock)' : ''}${porQuien}`);
+      return { pedidoId, codigo, sinReserva, sinStock };
+    }
+
     const { data: ped } = await this.db.from('pedidos').select('total').eq('id', pedidoId).maybeSingle();
+    // el precio de cada renglón: el que trajo la pantalla o, si no vino (el «Nuevo pedido»),
+    // el que le puso el pedido
+    const precioDelPedido = new Map<string, number>();
+    if (items.some((i) => i.precio == null)) {
+      const { data: rs } = await this.db.from('pedidos_items').select('producto_id, precio_unitario').eq('pedido_id', pedidoId);
+      for (const r of (rs ?? []) as any[]) if (r.precio_unitario != null) precioDelPedido.set(String(r.producto_id), Number(r.precio_unitario));
+    }
     const { error: eEnlace } = await this.db.from('bot_cotizaciones').insert({
       id, linea, telefono, sucursal_id: suc.id,
-      items: items.map((i) => ({ producto_id: i.producto_id, nombre: i.nombre ?? null, cantidad: i.cantidad, precioUnitario: i.precio ?? null })),
+      items: items.map((i) => ({ producto_id: i.producto_id, nombre: i.nombre ?? null, cantidad: i.cantidad, precioUnitario: i.precio ?? precioDelPedido.get(i.producto_id) ?? null })),
       total: Number((ped as any)?.total) || 0,
       tipo: canal, direccion: tipo === 'envio' ? direccion : null, nombre,
       notas: formaPago ? `Paga con ${formaPago}` : null,
       entrega_fecha: fechaValida(b.entregaFecha), entrega_franja: String(b.franja ?? '').trim().slice(0, 60) || null,
-      resumen: `Pasado a pedido desde la charla en el panel${usuario.nombre ? ` por ${usuario.nombre}` : ''}`,
+      resumen: origen === 'panel' ? `Cargado a mano en Pedidos${porQuien}` : `Pasado a pedido desde la charla en el panel${porQuien}`,
       vence_en: ahora, pedido_id: pedidoId,
-      confirmacion: `charla: ${usuario.nombre ?? 'panel'}`.slice(0, 120), confirmada_en: ahora,
+      confirmacion: `${origen === 'panel' ? 'a mano' : 'charla'}: ${usuario.nombre ?? 'panel'}`.slice(0, 120), confirmada_en: ahora,
     });
     if (eEnlace) this.log.warn(`el pedido ${codigo} quedó creado pero sin enlace a la charla ${linea}/${telefono}: ${eEnlace.message}`);
     this.memo = null;
-    this.log.log(`charla ${linea}/${telefono} pasada a pedido ${codigo}${sinReserva ? ' (sin reserva de stock)' : ''}${usuario.nombre ? ` por ${usuario.nombre}` : ''}`);
+    this.log.log(`${origen === 'panel' ? `pedido cargado a mano para ${linea}/${telefono}` : `charla ${linea}/${telefono} pasada a pedido`} ${codigo}${sinReserva ? ' (sin reserva de stock)' : ''}${porQuien}`);
     return { pedidoId, codigo, sinReserva, sinStock };
   }
 }

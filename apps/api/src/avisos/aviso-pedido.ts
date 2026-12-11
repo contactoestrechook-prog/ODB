@@ -88,8 +88,9 @@ export function cuandoFue(iso: string, ahora = new Date()): string {
 export function origenDelPedido(p: Pick<PedidoParaAviso, 'qr_retiro' | 'canal' | 'esDelBot'> & { origen?: string | null }): 'bot' | 'pedidosya' | 'tiendanube' | 'panel' | 'web' | 'app' | 'tienda' | 'otro' {
   const qr = String(p.qr_retiro ?? '');
   // pasado a pedido desde la charla en el panel (14/11/2026): tiene fila en
-  // bot_cotizaciones, pero lo cargó una persona
-  if (p.origen === 'charla' || p.origen === 'presupuesto') return 'panel';
+  // bot_cotizaciones, pero lo cargó una persona. Lo mismo el «Nuevo pedido» con celular
+  // (origen 'panel', 11/12/2026): queda enlazado a su WhatsApp y no lo cerró el bot.
+  if (p.origen === 'charla' || p.origen === 'presupuesto' || p.origen === 'panel') return 'panel';
   if (p.esDelBot) return 'bot';
   if (p.origen === 'web' || p.origen === 'app') return p.origen;
   if (qr.startsWith('PY-')) return 'pedidosya';
