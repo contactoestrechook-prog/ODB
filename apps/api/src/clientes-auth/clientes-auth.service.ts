@@ -3,6 +3,8 @@ import { JwtService } from '@nestjs/jwt';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import * as crypto from 'crypto';
 import { SUPABASE } from '../supabase.provider';
+import { domicilioDeAlta, soloLoQueFalta, telefonoDeAlta, type DatosDeAlta } from './alta-web';
+import { textoONulo } from '../comun/texto-limpio';
 
 // Cuentas de clientes de la app sobre Supabase Auth (GoTrue):
 // el DNI se mapea a un email sintético interno. GoTrue hashea las claves,
@@ -16,13 +18,19 @@ export class ClientesAuthService {
     private readonly jwt: JwtService,
   ) {}
 
-  async registro(dni: string, nombre: string, clave: string, fechaNacimiento?: string, codigoReferido?: string) {
+  async registro(dni: string, nombre: string, clave: string, fechaNacimiento?: string, codigoReferido?: string, alta: DatosDeAlta = {}) {
     const dniLimpio = (dni ?? '').replace(/\D/g, '');
     const nac = /^\d{4}-\d{2}-\d{2}$/.test(fechaNacimiento ?? '') ? fechaNacimiento : null;
     if (!/^\d{7,9}$/.test(dniLimpio)) throw new BadRequestException('DNI inválido');
     if ((clave ?? '').length < 6) {
       throw new BadRequestException('La clave debe tener al menos 6 caracteres');
     }
+    // la tienda web manda también el WhatsApp y el domicilio (11/12/2026, alta-web.ts); se valida
+    // ANTES de crear la cuenta, así un dato mal escrito no deja una cuenta a medias
+    const nombreLimpio = textoONulo(nombre, { unaLinea: true })?.slice(0, 120) ?? null;
+    const telefono = telefonoDeAlta(alta.telefono);
+    const { domicilio, barrio } = domicilioDeAlta(alta);
+    nombre = nombreLimpio ?? nombre;
 
     const { error } = await this.db.auth.admin.createUser({
       email: emailPara(dniLimpio),
@@ -43,11 +51,14 @@ export class ClientesAuthService {
       .eq('dni', dniLimpio)
       .maybeSingle();
     if (existente) {
-      await this.db.from('clientes').update({ nombre, ...(nac ? { fecha_nacimiento: nac } : {}) }).eq('id', existente.id);
+      // la ficha ya existía (compró en la caja): se completa lo que falta, nunca se pisa (alta-web.ts)
+      const { data: ficha } = await this.db.from('clientes').select('nombre, telefono, domicilio, barrio, fecha_nacimiento').eq('id', existente.id).maybeSingle();
+      const patch = soloLoQueFalta((ficha ?? {}) as Record<string, unknown>, { nombre, telefono, domicilio, barrio, fecha_nacimiento: nac });
+      if (Object.keys(patch).length) await this.db.from('clientes').update(patch).eq('id', existente.id);
     } else {
       const { data: creado } = await this.db
         .from('clientes')
-        .insert({ dni: dniLimpio, nombre, fecha_nacimiento: nac })
+        .insert({ dni: dniLimpio, nombre, fecha_nacimiento: nac, telefono, domicilio, barrio })
         .select('id')
         .single();
       // El referido SOLO aplica a clientes nuevos (los que ya compraron en caja no cuentan)
@@ -148,7 +159,8 @@ export class ClientesAuthService {
 
     let { data: cliente } = await this.db
       .from('clientes')
-      .select('id, dni, nombre, tipo, puntos, verificado')
+      // el WhatsApp y el domicilio: la tienda web completa el pedido con ellos (11/12/2026)
+      .select('id, dni, nombre, tipo, puntos, verificado, telefono, domicilio, barrio')
       .eq('dni', dniLimpio)
       .maybeSingle();
 
@@ -158,7 +170,7 @@ export class ClientesAuthService {
       const { data: creado } = await this.db
         .from('clientes')
         .insert({ dni: dniLimpio, nombre })
-        .select('id, dni, nombre, tipo, puntos, verificado')
+        .select('id, dni, nombre, tipo, puntos, verificado, telefono, domicilio, barrio')
         .single();
       cliente = creado;
     }

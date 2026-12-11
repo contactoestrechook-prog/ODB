@@ -10,8 +10,11 @@ export class ClientesAuthController {
   @Publico()
   @Throttle({ default: { ttl: 60_000, limit: 5 } })
   @Post('app/registro')
-  registro(@Body() body: { dni: string; nombre: string; clave: string; fechaNacimiento?: string; codigoReferido?: string }) {
-    return this.auth.registro(body.dni, body.nombre, body.clave, body.fechaNacimiento, body.codigoReferido);
+  registro(@Body() body: { dni: string; nombre: string; clave: string; fechaNacimiento?: string; codigoReferido?: string; telefono?: string; barrio?: string; lote?: string; fraccion?: string; calle?: string; localidad?: string }) {
+    // la tienda web suma el WhatsApp y el domicilio (barrio, lote y fracción, o la calle): 11/12/2026
+    return this.auth.registro(body.dni, body.nombre, body.clave, body.fechaNacimiento, body.codigoReferido, {
+      telefono: body.telefono, barrio: body.barrio, lote: body.lote, fraccion: body.fraccion, calle: body.calle, localidad: body.localidad,
+    });
   }
 
   @Publico()
