@@ -886,7 +886,7 @@ const ESCRITAS: Seccion[] = [
           'Elegí el proveedor. Si no hay, elegí «Sin proveedor»: queda en «Proveedores varios».',
           'Elegí la sucursal donde entra. El número del remito y la foto son opcionales: la foto se guarda con el remito y la IA no la lee.',
           'Buscá cada producto y escribí la cantidad y el costo de cada uno, como dice el remito. Con proveedor, también la remarcación, como en una factura.',
-          'Si el producto vence, tocá 15, 30, 45, 60 o 90 (días desde hoy) o elegí la fecha en el calendario; abajo dice en cuántos días vence. Tocar de nuevo el mismo número lo saca. Con la fecha nace el lote para la vigilancia de vencimientos.',
+          'Si el producto vence, tocá 15, 30, 45, 60 o 90 (días desde hoy) o elegí la fecha en el calendario; abajo dice en cuántos días vence. Tocar de nuevo el mismo número lo saca. Con la fecha nace el lote para la vigilancia de vencimientos. Lo mismo al recibir una orden de compra.',
           'Abajo, en «¿Cómo se pagó?», elegí una de las cuatro formas. El monto arranca en el total de los renglones; si pagaron otra cosa, cambialo y se ve la diferencia.',
           'Tocá «Sumar al stock». La pantalla dice cuánto sumó y cómo quedó el pago.',
         ],

@@ -46,6 +46,7 @@ import {
 import { fecha, numero as cifra, pesos } from '../lib/formato';
 import { conPuntos, montoEscrito, montoParaCampo } from '../lib/montos';
 import { VencimientoPlazo } from './VencimientoPlazo';
+import { VenceMercaderia } from './VenceMercaderia';
 import { cuantos } from '../lib/texto-claro';
 import { FORMAS_PAGO, formaDePago, hoyBuenosAires, pagoAnotado } from '../lib/forma-pago';
 
@@ -2998,7 +2999,7 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
         {t === 'recibir' && (<>
           <p className="text-xs text-tinta/60">Ingresá lo que llegó de cada ítem. Al recibir se fija el costo de la compra y se calcula el precio de venta con el % de remarcación. Si cargás vencimiento, nace el lote para la vigilancia de vencimientos.</p>
           <div className="hidden items-center gap-2 text-xs font-semibold uppercase tracking-[0.08em] text-tinta/60 md:flex">
-            <span className="flex-1">Producto</span><span className="w-20 text-right">Llegó</span><span className="w-24 text-right">Remarc. %</span><span className="w-36">Vencimiento</span>
+            <span className="flex-1">Producto</span><span className="w-20 text-right">Llegó</span><span className="w-24 text-right">Remarc. %</span><span className="w-44">Vencimiento</span>
           </div>
           {(modal.oc.items ?? []).map((it: any, idx: number) => {
             const pend = Number(it.cantidad) - Number(it.cantidad_recibida ?? 0);
@@ -3021,7 +3022,8 @@ function Modal({ modal, setModal, post, proveedores, sucursales, ordenes = [], a
                   />
                   <AvisoMargen sku={sku} />
                 </div>
-                <div className="md:w-36"><span className={ROTULO_FILA}>Vencimiento</span><input type="date" title="Vencimiento (opcional)" aria-label={`Vencimiento de ${it.producto?.nombre ?? sku} (opcional)`} value={vencs[sku] ?? ''} onChange={(e) => setVencs((v) => ({ ...v, [sku]: e.target.value }))} className={unir(CAMPO_FILA, CAMPO_FILA_COLOR, 'text-left')} /></div>
+                {/* el calendario o un toque: 15, 30, 45, 60 o 90 días (Leandro, 12/12/2026) */}
+                <div className="md:w-44"><VenceMercaderia valor={vencs[sku] ?? ''} onCambiar={(v) => setVencs((x) => ({ ...x, [sku]: v }))} nombre={it.producto?.nombre ?? sku} campoClassName={unir(CAMPO_FILA, CAMPO_FILA_COLOR)} rotulo={<span className={ROTULO_FILA}>Vencimiento</span>} /></div>
               </div>
             );
           })}
