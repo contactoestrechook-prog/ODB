@@ -12,7 +12,7 @@ import { RE_PEDIDO_CONFIRMADO } from './bot.service';
 import { BotService } from './bot.service';
 import { aceptaElResumen, cambiaLaModalidad, siConAgregado } from './cierre-con-dato';
 import { packDelProveedor, presentacionProducto } from './comercio';
-import { cambiosDeProductos, confirmadoConAgregado, empiezaConSi, entregaPorDefecto, faltantesNuevos, lineaNoTengo, noContestaAlResumen, noEsUnSi, renglonNoTengo, repiteLaConfirmacion, respuestaPedidoConfirmado, sinElCuando } from './proceso-pedido';
+import { cambiosDeProductos, confirmadoConAgregado, empiezaConSi, entregaPorDefecto, faltantesNuevos, lineaNoTengo, noContestaAlResumen, noEsUnSi, pideRetirar, renglonNoTengo, repiteLaConfirmacion, respuestaPedidoConfirmado, sinElCuando } from './proceso-pedido';
 
 process.env.ANTHROPIC_API_KEY ??= 'test';
 
@@ -36,29 +36,49 @@ describe('CANDADO · el pedido por WhatsApp en cuatro pasos (3/12/2026)', () => 
   describe('1) llega el pedido: se cotiza entero, sin preguntarle nada', () => {
     it('el prompt manda los cuatro pasos y prohíbe la lista sin precios y las preguntas de más', () => {
       expect(SYSTEM_PEDIDOS).toContain('## El pedido: cuatro pasos y nada más');
-      expect(SYSTEM_PEDIDOS).toMatch(/Nunca mandes una lista sin precios, ni preguntes si está completo, si quiere sumar algo, cómo paga, a nombre de quién o si retira o se lo mandamos/);
+      expect(SYSTEM_PEDIDOS).toMatch(/Nunca mandes una lista sin precios, ni preguntes si está completo, si quiere sumar algo, cómo paga o a nombre de quién\. Si retira o se lo enviamos no lo preguntes vos: lo pregunta el resumen\./);
+      // 12/12/2026 (Juan Pablo y Leandro): la entrega que no dijo no se supone
+      expect(SYSTEM_PEDIDOS).toContain('Si no dijo si lo retira o se lo enviamos: tipo vacío, nunca lo supongas');
+      expect(SYSTEM_PEDIDOS).not.toMatch(/si no hay, retiro en la sucursal Saint Thomas/);
       expect(SYSTEM_PEDIDOS).not.toMatch(/TODAVÍA NO pases precios|¿Querés sumar algo|¿A nombre de quién lo retiran|¿Está completo el pedido/i);
     });
     it('el código no frena los precios hasta que «esté completo»', () => {
       expect(fuente).not.toMatch(/TODAVIA_SIN_PRECIOS|puedeCotizar\(/);
     });
-    it('sin entrega ni nombre, el resumen sale igual: retiro y el nombre de su WhatsApp (no se pregunta)', async () => {
+    // 12/12/2026, Juan Pablo (grupo «Metagroup + ODB»): «debería consultarle si es para envío o pick up,
+    // no asumirlo por la omisión de la dirección»; «que pregunte antes de generar el ticket». Reemplaza
+    // «sin entrega: retiro (no se pregunta)» del 3/12: el pedido para retirar no se podía despachar.
+    it('sin decir retiro o envío: el resumen sale igual y su última línea se lo pregunta (en vez de suponer retiro)', async () => {
       const { s, inserts } = armar([r('Milanesa Pane de Peceto x 1 kg', 2, 42200)]);
       const out = await s.prepararPedido('201953757917412', 'local', { tipo: '', nombre: '', direccion: '', items: [{ sku: 'x', cantidad: 2 }] });
-      expect(out.resumen).toMatch(/^Retiro en la sucursal Saint Thomas\. Retira Vany Providencia\.$/m);
-      expect(out.resumen).not.toMatch(/¿(?!Lo confirmo)/);
-      expect(inserts[0]).toMatchObject({ tipo: 'pickup', nombre: 'Vany Providencia' });
+      expect(out.resumen.split('\n').pop()).toBe('¿Lo retirás en la sucursal Saint Thomas o te lo enviamos?');
+      expect(out.resumen).not.toMatch(/^Retiro en la sucursal|¿Lo confirmo\?/m);
+      expect(inserts[0]).toMatchObject({ tipo: null, nombre: 'Vany Providencia' });
+      expect(out.faltaLaEntrega).toBe(true);
     });
-    it('a quien ya compró: su último envío, sin preguntar', async () => {
-      const { s } = armar([r('Milanesa Pane de Peceto x 1 kg', 2, 42200)], { existe: true, nombre: 'Vanina Lopez', ultimoEnvio: { direccion: 'La Providencia, lote 287', nombre: 'Vanina Lopez' } });
+    it('a quien ya compró: le pregunta con su último envío a la vista, sin suponerlo', async () => {
+      const { s, inserts } = armar([r('Milanesa Pane de Peceto x 1 kg', 2, 42200)], { existe: true, nombre: 'Vanina Lopez', ultimoEnvio: { direccion: 'La Providencia, lote 287', nombre: 'Vanina Lopez' } });
       const out = await s.prepararPedido('201953757917412', 'local', { tipo: '', nombre: '', direccion: '', items: [{ sku: 'x', cantidad: 2 }] });
-      expect(out.resumen).toMatch(/^Envío sin cargo a La Providencia, lote 287\. Recibe Vanina Lopez\.$/m);
+      expect(out.resumen.split('\n').pop()).toBe('¿Lo retirás en la sucursal Saint Thomas o te lo enviamos a La Providencia, lote 287?');
+      expect(inserts[0]).toMatchObject({ tipo: null, direccion: null });
+    });
+    it('sin decir y por debajo del mínimo del envío: va para retirar y lo dice de entrada (el pedido de $43.560)', async () => {
+      const { s, inserts } = armar([r('Milanesa Pane de Peceto x 1 kg', 1, 43560)]);
+      const out = await s.prepararPedido('201953757917412', 'local', { tipo: '', nombre: '', direccion: '', items: [{ sku: 'x', cantidad: 1 }] });
+      expect(out.resumen).toMatch(/^Retiro en la sucursal Saint Thomas\. Retira Vany Providencia\.\nEl envío es para pedidos desde \$70\.000: queda para retirar\.$/m);
+      expect(out.resumen.split('\n').pop()).toBe('¿Lo confirmo?');
+      expect(inserts[0]).toMatchObject({ tipo: 'pickup' });
     });
     it('lo que el cliente dice manda sobre lo de antes', () => {
-      expect(entregaPorDefecto({ tipo: 'pickup', nombre: 'Leandro', ultimoEnvio: { direccion: 'Mitre 1234', nombre: 'Ana' } })).toEqual({ tipo: 'pickup', nombre: 'Leandro', direccion: '' });
-      expect(entregaPorDefecto({ tipo: 'domicilio', direccion: 'Castex 3601', nombre: '' , nombreFicha: 'Ana' })).toEqual({ tipo: 'domicilio', nombre: 'Ana', direccion: 'Castex 3601' });
-      // envío sin dirección y sin uno anterior: retiro (no se pregunta)
-      expect(entregaPorDefecto({ tipo: 'domicilio', direccion: '', nombreWhatsapp: '5491133344455' })).toEqual({ tipo: 'pickup', nombre: '', direccion: '' });
+      expect(entregaPorDefecto({ tipo: 'pickup', nombre: 'Leandro', ultimoEnvio: { direccion: 'Mitre 1234', nombre: 'Ana' } })).toEqual({ tipo: 'pickup', nombre: 'Leandro', direccion: '', sugerida: '' });
+      expect(entregaPorDefecto({ tipo: 'domicilio', direccion: 'Castex 3601', nombre: '' , nombreFicha: 'Ana' })).toEqual({ tipo: 'domicilio', nombre: 'Ana', direccion: 'Castex 3601', sugerida: '' });
+      // nada dicho: no se supone (12/12/2026); el último envío queda como sugerida de la pregunta
+      expect(entregaPorDefecto({ tipo: '', ultimoEnvio: { direccion: 'Mitre 1234', nombre: 'Ana' } })).toEqual({ tipo: '', nombre: 'Ana', direccion: '', sugerida: 'Mitre 1234' });
+      // envío sin dirección y sin uno anterior: SIGUE SIENDO ENVÍO y el resumen le pide la dirección
+      // (12/12/2026: antes pasaba a retiro sin decir nada; Nadina pidió «para Delivery» y entró PICKUP)
+      expect(entregaPorDefecto({ tipo: 'domicilio', direccion: '', nombreWhatsapp: '5491133344455' })).toEqual({ tipo: 'domicilio', nombre: '', direccion: '', sugerida: '' });
+      // con uno anterior, ese
+      expect(entregaPorDefecto({ tipo: 'domicilio', direccion: '', ultimoEnvio: { direccion: 'St Thomas Oeste lote 509' } })).toMatchObject({ tipo: 'domicilio', direccion: 'St Thomas Oeste lote 509' });
     });
   });
 
@@ -679,13 +699,16 @@ describe('CANDADO · con el pedido confirmado, lo que manda va a ese pedido sin 
     expect(c.fija.texto).toBe('Listo, anotado en el pedido DOM-3F592439AB12. Sumé 1 × Hielo Bolsa 5 kg. Total: $134.000.');
   });
 
-  it('retiro → envío no se cambia solo: queda anotado en el pedido y avisado al equipo', async () => {
-    const { s, db } = confirmado({ pedido: { ...PEDIDO_CARO, canal: 'pickup', destino_direccion: null, qr_retiro: 'PICKUP-3F592439AB12' } });
+  it('retiro → envío cambia el pedido DE VERDAD (12/12/2026; antes: una nota «OJO: cambiá a mano»)', async () => {
+    const { s, db } = confirmado({
+      pedido: { ...PEDIDO_CARO, canal: 'pickup', destino_direccion: null, qr_retiro: 'PICKUP-3F592439AB12' },
+      edicion: { cambios: 2, productos: [], antes: { canal: 'pickup', destino_direccion: null }, despues: { canal: 'domicilio', destino_direccion: 'St Thomas este 189' }, canal: 'domicilio', direccion: 'St Thomas este 189', totalAntes: 126000, total: 126000, estado: 'recibido', asignadoA: null },
+    });
     const c = enLaCharla('Mandámelo a St Thomas este 189', HILO_CARO);
     await s.ejecutarHerramienta(pedir(), '242532525072503', 'pedidos', c);
-    expect(ediciones(db)[0][1].p_campos).toMatchObject({ notas: 'Pidió envío a St Thomas este 189 (era para retirar)' });
+    expect(ediciones(db)[0][1].p_campos).toEqual({ canal: 'domicilio', destino_direccion: 'St Thomas este 189' });
     expect(c.fija.texto).toBe('Listo, anotado en el pedido PICKUP-3F592439AB12. Va con envío a St Thomas este 189.');
-    expect(db.escrituras.find((e: any) => e.tabla === 'bot_notas_equipo')?.fila.nota).toMatch(/cambiá a mano retiro\/envío/);
+    expect(db.escrituras.find((e: any) => e.tabla === 'bot_notas_equipo')?.fila.nota).not.toMatch(/cambiá a mano|OJO/);
   });
 
   it('si no alcanza el stock, se lo dice en una línea, sin otro resumen', async () => {
@@ -728,5 +751,249 @@ describe('CANDADO · con el pedido confirmado, lo que manda va a ese pedido sin 
 
   it('el prompt lo manda', () => {
     expect(SYSTEM_PEDIDOS).toContain('el sistema lo cambia en el pedido confirmado y le contesta. Nunca otro «¿Lo confirmo?»');
+  });
+});
+
+
+// ============================================================
+// CANDADO · LO QUE SE LE DICE ES LO QUE QUEDÓ EN EL PEDIDO (Leandro, 12/12/2026, con la captura:
+// «odb bot con errores arreglar sin parches, desde la base»).
+// Nadina (St Oeste 509), 12/12 a las 16:00: «Te puedo hacer un pedido para Delivery?». El bot le pidió
+// la lista y la dirección; mandó la lista sin dirección y el resumen salió «Retiro en la sucursal
+// Saint Thomas» (el envío sin dirección pasaba solo a retiro). Contestó «Si efectivo» y entró
+// PICKUP-85E43F341D9E. Pasó la dirección: «Listo, anotado… Va con envío a St Thomas Oeste lote 509»,
+// pero el pedido siguió de retiro (no había cómo cambiarlo: quedaba «OJO: cambiá a mano»). Preguntó
+// «$174.660 en efectivo no?» y le volvió «Va con envío…» sin contestarle; al marcarlo listo le llegó
+// «está listo para retirar»; «Es con envío como el msj anterior» → otra vez «Va con envío…».
+// Lo mismo el 10/12 (colegio de Canning), y el 12/12 con St Thomas Oeste 567 y Venado 1 lote 170.
+// ============================================================
+const NADINA = [
+  { sku: 'TRUMP-MAL', nombre: 'Trumpeter Malbec x750cc', cantidad: 6, precioUnitario: 10900, subtotal: 65400, renglon: '6 × $10.900 c/u = $65.400', alcanzaElStock: true },
+  { sku: 'LUCKY-20', nombre: 'Lucky Strike box x 20 un', cantidad: 2, precioUnitario: 8000, subtotal: 16000, renglon: '2 × $8.000 c/u = $16.000', alcanzaElStock: true },
+  { sku: 'KETCH-DP', nombre: 'Ketchup Hellmans DP x 250 gr', cantidad: 2, precioUnitario: 3200, subtotal: 6400, renglon: '2 × $3.200 c/u = $6.400', alcanzaElStock: true },
+  { sku: 'LASAGNA-RP', nombre: 'Lasagna Furatti Rock pop', cantidad: 2, precioUnitario: 25600, subtotal: 51200, renglon: '2 × $25.600 c/u = $51.200', alcanzaElStock: true },
+  { sku: 'RAVIOL-SAL', nombre: 'Raviolones Furatti de Salmon', cantidad: 2, precioUnitario: 21100, subtotal: 42200, renglon: '2 × $21.100 c/u = $42.200', alcanzaElStock: true },
+];
+const ITEMS_NADINA = NADINA.map((x) => ({ sku: x.sku, cantidad: x.cantidad }));
+const LISTA_NADINA = 'Te pido:\n1 caja de trumpeter malbec \n2 lucky blancos de 20 box \n2 ketchup hellmans \n2 lasañas (de las que vienen congeladas en caja)\n2 raviolones de salmón masa negra (de los que vienen colegas dos en caja)';
+const RESUMEN_NADINA = NADINA.map((x) => `• ${x.nombre} — ${x.renglon}`).join('\n') + '\nTotal: $181.200\nEnvío sin cargo. Pasame la dirección de entrega. Recibe Nadina St Oeste 509.\n¿Lo confirmo?';
+const HILO_NADINA = [
+  { role: 'user', content: 'Hola buenas tardes\nTe puedo hacer un pedido para Delivery?' },
+  { role: 'assistant', content: 'Buenas tardes. Sí, decime qué necesitás y la dirección de entrega.' },
+  { role: 'user', content: LISTA_NADINA },
+  { role: 'assistant', content: RESUMEN_NADINA },
+];
+const COT_NADINA = { id: 'cot-nadina', items: NADINA, total: 181200, tipo: 'domicilio', direccion: null, nombre: 'Nadina St Oeste 509', notas: null, entrega_fecha: null, entrega_franja: null, resumen: RESUMEN_NADINA, creada_en: hace(1), pedido_id: null, confirmada_en: null, vence_en: new Date(Date.now() + 30 * 60_000).toISOString() };
+const pedirNadina = (extra: any = {}) => tu('p', 'preparar_pedido', { tipo: 'domicilio', nombre: 'Nadina', direccion: 'St Thomas Oeste lote 509', items: ITEMS_NADINA, notas: '', entrega_fecha: '', entrega_franja: '', ya_confirmo: false, ...extra });
+
+describe('CANDADO · antes de confirmar: el envío que pidió sigue siendo envío (12/12/2026)', () => {
+  beforeEach(() => { process.env.ANTHROPIC_API_KEY = 'test'; });
+  beforeEach(() => { jest.useFakeTimers({ now: new Date('2026-12-12T16:03:00-03:00'), doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'hrtime', 'performance'] }); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  it('pidió delivery sin dirección: el resumen dice envío y le pide la dirección (antes: «Retiro en la sucursal»)', async () => {
+    const { s, inserts } = armar(NADINA, { existe: true, nombre: 'Nadina St Oeste 509' }, 'Nadina St Oeste 509');
+    const out = await s.prepararPedido('280628935303233', 'pedidos', { tipo: 'domicilio', nombre: '', direccion: '', items: ITEMS_NADINA });
+    expect(out.resumen).toMatch(/^Envío sin cargo\. Pasame la dirección de entrega\. Recibe Nadina St Oeste 509\.$/m);
+    expect(out.resumen).not.toMatch(/Retiro/);
+    expect(out.resumen.split('\n').pop()).toBe('¿Lo confirmo?');
+    expect(inserts[0]).toMatchObject({ tipo: 'domicilio', direccion: null });
+    expect(out.faltaLaEntrega).toBe(true);
+  });
+
+  it('«Si efectivo» no confirma un envío sin dirección: se la pide en una línea (sin el pedido no sale)', async () => {
+    const { s, db } = botConBase({ vigente: COT_NADINA, renglones: NADINA });
+    const c = enLaCharla('Si efectivo', HILO_NADINA);
+    await s.ejecutarHerramienta(tu('c', 'crear_pedido', { nota: 'Paga en efectivo', respuesta: '' }), '280628935303233', 'pedidos', c);
+    expect(confirmaciones(db)).toHaveLength(0);
+    expect(c.fija.texto).toBe('¿A qué dirección te lo llevamos?');
+  });
+
+  it('la dirección que faltaba lo confirma con el envío, sin otro «¿Lo confirmo?» (con la pregunta en el medio o sin ella)', async () => {
+    for (const hilo of [[...HILO_NADINA, { role: 'assistant', content: '¿A qué dirección te lo llevamos?' }], HILO_NADINA]) {
+      const { s, db } = botConBase({ anterior: COT_NADINA, renglones: NADINA, codigo: 'DOM-85E43F341D9E' });
+      const c = enLaCharla('St Thomas oeste lote 509', hilo);
+      await s.ejecutarHerramienta(pedirNadina(), '280628935303233', 'pedidos', c);
+      expect(confirmaciones(db)).toHaveLength(1);
+      expect(confirmaciones(db)[0][1]).toMatchObject({ p_id: 'cot-nueva', p_modo: 'cambio' });
+      expect(c.fija.texto).toBe('Listo, pedido DOM-85E43F341D9E confirmado. Envío sin cargo a St Thomas Oeste lote 509.');
+    }
+  });
+
+  it('«Sí, a St Thomas Oeste 509» también confirma con el envío', async () => {
+    const { s, db } = botConBase({ anterior: COT_NADINA, renglones: NADINA, codigo: 'DOM-85E43F341D9E' });
+    const c = enLaCharla('Sí, a St Thomas Oeste lote 509', HILO_NADINA);
+    await s.ejecutarHerramienta(pedirNadina({ ya_confirmo: true }), '280628935303233', 'pedidos', c);
+    expect(confirmaciones(db)).toHaveLength(1);
+    expect(c.fija.texto).toMatch(/^Listo, pedido DOM-85E43F341D9E confirmado\. Envío sin cargo a St Thomas Oeste lote 509\./);
+  });
+
+  // sin decir retiro o envío (Juan Pablo, 12/12/2026: «que pregunte antes de generar el ticket»)
+  const RESUMEN_SIN_DECIR = NADINA.map((x) => `• ${x.nombre} — ${x.renglon}`).join('\n') + '\nTotal: $181.200\n¿Lo retirás en la sucursal Saint Thomas o te lo enviamos?';
+  const SIN_DECIR = { ...COT_NADINA, tipo: null, resumen: RESUMEN_SIN_DECIR };
+  const HILO_SIN_DECIR = [{ role: 'user', content: LISTA_NADINA }, { role: 'assistant', content: RESUMEN_SIN_DECIR }];
+
+  it('contesta «Lo retiro yo» o «Mandámelo a…»: queda confirmado con eso, sin otro «¿Lo confirmo?»', async () => {
+    const retiro = botConBase({ anterior: SIN_DECIR, renglones: NADINA, codigo: 'PICKUP-85E43F341D9E' });
+    const c1 = enLaCharla('Lo retiro yo', HILO_SIN_DECIR);
+    await retiro.s.ejecutarHerramienta(pedirNadina({ tipo: 'pickup', direccion: '' }), '280628935303233', 'pedidos', c1);
+    expect(confirmaciones(retiro.db)).toHaveLength(1);
+    expect(confirmaciones(retiro.db)[0][1]).toMatchObject({ p_modo: 'cambio' });
+    expect(c1.fija.texto).toBe('Listo, pedido PICKUP-85E43F341D9E confirmado. Retiro en la sucursal Saint Thomas.');
+    const envio = botConBase({ anterior: SIN_DECIR, renglones: NADINA, codigo: 'DOM-85E43F341D9E' });
+    const c2 = enLaCharla('Mandámelo a St Thomas oeste lote 509', HILO_SIN_DECIR);
+    await envio.s.ejecutarHerramienta(pedirNadina(), '280628935303233', 'pedidos', c2);
+    expect(confirmaciones(envio.db)).toHaveLength(1);
+    expect(c2.fija.texto).toBe('Listo, pedido DOM-85E43F341D9E confirmado. Envío sin cargo a St Thomas Oeste lote 509.');
+  });
+
+  it('un «Sí» pelado a esa pregunta no arma ticket: se le vuelve a preguntar retiro o envío, en una línea', async () => {
+    const { s, db } = botConBase({ vigente: SIN_DECIR, renglones: NADINA });
+    const c = enLaCharla('Si', HILO_SIN_DECIR);
+    await s.ejecutarHerramienta(tu('c', 'crear_pedido', { nota: '', respuesta: '' }), '280628935303233', 'pedidos', c);
+    expect(confirmaciones(db)).toHaveLength(0);
+    expect(c.fija.texto).toBe('¿Lo retirás en la sucursal Saint Thomas o te lo enviamos?');
+  });
+
+  it('el sí con la entrega adentro («Sí, lo paso a buscar») no se vuelve a preguntar: va al modelo para preparar_pedido', async () => {
+    const { s, db } = botConBase({ vigente: SIN_DECIR, renglones: NADINA });
+    const c = enLaCharla('Sí, lo paso a buscar', HILO_SIN_DECIR);
+    const out: any = await s.ejecutarHerramienta(tu('c', 'crear_pedido', { nota: '', respuesta: '' }), '280628935303233', 'pedidos', c);
+    expect(confirmaciones(db)).toHaveLength(0);
+    expect(c.fija.texto).toBeUndefined();
+    expect(String(out?.content)).toMatch(/preparar_pedido con ese tipo/);
+  });
+
+  it('la herramienta deja decir «no lo dijo» (antes obligaba a elegir y salía retiro)', () => {
+    const src = readFileSync(join(__dirname, 'agente-bot.ts'), 'utf8');
+    expect(src).toContain("tipo: { type: 'string', enum: ['pickup','domicilio','']");
+  });
+
+  it('la herramienta se lo dice al modelo: envío sin dirección es domicilio con la dirección vacía', () => {
+    expect(JSON.stringify(require('./agente-bot'))).toBeDefined();
+    const src = readFileSync(join(__dirname, 'agente-bot.ts'), 'utf8');
+    expect(src).toContain('Si pidió envío y no dio la dirección: tipo domicilio y dirección vacía (el resumen se la pide; nunca lo pases a retiro)');
+  });
+});
+
+describe('CANDADO · después de confirmar: lo que se le dice es lo que quedó en el pedido (12/12/2026)', () => {
+  beforeEach(() => { process.env.ANTHROPIC_API_KEY = 'test'; });
+  beforeEach(() => { jest.useFakeTimers({ now: new Date('2026-12-12T16:07:00-03:00'), doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'hrtime', 'performance'] }); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  const PEDIDO_NADINA = { id: 'ped-nadina', qr_retiro: 'PICKUP-85E43F341D9E', estado: 'en_preparacion', canal: 'pickup', destino_direccion: null, entrega_fecha: null, entrega_franja: null, notas: 'Retira: Nadina St Oeste 509', total: 181200 };
+  const CONFIRMADO = [...HILO_NADINA.slice(0, 3), { role: 'assistant', content: RESUMEN_NADINA.replace('Envío sin cargo. Pasame la dirección de entrega. Recibe', 'Retiro en la sucursal Saint Thomas. Retira') }, { role: 'user', content: 'Si efectivo' }, { role: 'assistant', content: 'Listo, pedido PICKUP-85E43F341D9E confirmado.' }];
+  /** La base de verdad, en chico: cambia lo que viene distinto y devuelve cómo QUEDÓ (como editar_pedido). */
+  const comoLaBase = (ped: any) => (args: any) => {
+    const c = args.p_campos ?? {};
+    const antes: any = {}; const despues: any = {};
+    let canal = ped.canal; let dir = ped.destino_direccion;
+    if (c.canal && c.canal !== ped.canal) { antes.canal = ped.canal; despues.canal = c.canal; canal = c.canal; }
+    if ('destino_direccion' in c && c.destino_direccion !== ped.destino_direccion) { antes.destino_direccion = ped.destino_direccion; despues.destino_direccion = c.destino_direccion; dir = c.destino_direccion; }
+    if ('notas' in c && c.notas !== ped.notas) { antes.notas = ped.notas; despues.notas = c.notas; }
+    const cambios = Object.keys(despues).length;
+    return { cambios, productos: [], antes, despues, canal, direccion: dir, totalAntes: ped.total, total: ped.total, estado: ped.estado, asignadoA: null };
+  };
+  function nadina(o: { pedido?: any; edicion?: (args: any) => any; cliente?: any } = {}) {
+    const ped = o.pedido ?? PEDIDO_NADINA;
+    const db = dbPorOperacion({
+      bot_cotizaciones: { select: { data: { id: 'cot-nadina', pedido_id: 'ped-nadina', confirmada_en: hace(3), creada_en: hace(5) } }, insert: { data: { id: 'cot-otra' }, error: null } },
+      pedidos: { select: { data: ped } },
+      pedidos_items: { select: { data: NADINA.map((x, i) => ({ producto_id: `n-${i}`, cantidad: x.cantidad, productos: { sku: x.sku, nombre: x.nombre } })) } },
+      productos: { select: { data: [{ id: 'p-hielo', sku: 'HIELO-5' }] } },
+      bot_pagos_en_confirmacion: { select: { data: [] } },
+    });
+    db.rpc.mockImplementation(async (nombre: string, args: any) => (nombre === 'editar_pedido' ? { data: (o.edicion ?? comoLaBase(ped))(args), error: null } : { data: null, error: null }));
+    const s: any = new BotService(db, { obtener: jest.fn() } as any, {} as any, {} as any, {} as any);
+    s.identificarCliente = jest.fn(async () => o.cliente ?? { existe: true, nombre: 'Nadina St Oeste 509' });
+    s.nombreDeContacto = jest.fn(async () => 'Nadina St Oeste 509');
+    s.cotizarPedido = jest.fn(async () => ({ renglones: NADINA, total: 181200, hayFaltantes: false, sucursalId: 'suc-1' }));
+    return { s, db };
+  }
+  const ediciones = (db: any) => db.rpc.mock.calls.filter((c: any[]) => c[0] === 'editar_pedido');
+  const notaEquipo = (db: any) => db.escrituras.find((e: any) => e.tabla === 'bot_notas_equipo')?.fila.nota ?? '';
+
+  it('Nadina: «Es para St Thomas oeste lote 509 / Olvidé pasarte la dirección» → el pedido PASA A ENVÍO y se le dice eso', async () => {
+    const { s, db } = nadina();
+    const c = enLaCharla('Gracias\nEs para St Thomas oeste lote 509\nOlvidé pasarte la dirección perdón', CONFIRMADO);
+    await s.ejecutarHerramienta(pedirNadina({ notas: 'Paga en efectivo' }), '280628935303233', 'pedidos', c);
+    expect(ediciones(db)).toHaveLength(1);
+    expect(ediciones(db)[0][1]).toMatchObject({ p_pedido: 'ped-nadina', p_renglones: [], p_campos: { canal: 'domicilio', destino_direccion: 'St Thomas Oeste lote 509', notas: 'Retira: Nadina St Oeste 509 · Paga en efectivo' } });
+    expect(c.fija.texto).toBe('Listo, anotado en el pedido PICKUP-85E43F341D9E. Va con envío a St Thomas Oeste lote 509. Paga en efectivo.');
+    expect(notaEquipo(db)).not.toMatch(/cambiá a mano|OJO/);
+    // la nota del pedido no se llena de «Pidió envío… (era para retirar)»: el cambio queda en el historial
+    expect(JSON.stringify(ediciones(db)[0][1].p_campos)).not.toMatch(/era para retirar/);
+  });
+
+  it('«$174.660 en efectivo no?» con el pedido ya con envío: NO se repite «Va con envío…»; la pregunta la contesta el modelo', async () => {
+    const { s, db } = nadina({ pedido: { ...PEDIDO_NADINA, canal: 'domicilio', destino_direccion: 'St Thomas Oeste lote 509', notas: 'Retira: Nadina St Oeste 509 · Paga en efectivo' } });
+    for (const texto of ['Genial gracias\n$174.660 en efectivo no?', 'Es con envío como el msj anterior']) {
+      const c = enLaCharla(texto, CONFIRMADO);
+      const out: any = await s.ejecutarHerramienta(pedirNadina({ notas: 'Paga en efectivo' }), '280628935303233', 'pedidos', c);
+      expect(c.fija.texto).toBeUndefined();
+      expect(String(out?.content)).toMatch(/no cambia nada/);
+      expect(String(out?.content)).toMatch(/Si preguntó algo, contestalo en una línea/);
+    }
+    expect(ediciones(db)).toHaveLength(0);
+  });
+
+  it('lo que se dice sale de lo que devolvió la base: si el canal no cambió, nunca «Va con envío…»', async () => {
+    const { s } = nadina({ edicion: (args) => ({ cambios: 1, productos: [], antes: { notas: 'x' }, despues: { notas: args.p_campos.notas }, canal: 'pickup', direccion: null, totalAntes: 181200, total: 181200, estado: 'listo', asignadoA: null }) });
+    const c = enLaCharla('Es para St Thomas oeste lote 509', CONFIRMADO);
+    await s.ejecutarHerramienta(pedirNadina({ notas: 'Paga en efectivo' }), '280628935303233', 'pedidos', c);
+    expect(c.fija.texto ?? '').not.toMatch(/envío/i);
+  });
+
+  it('pide envío sin dirección y no hay un envío anterior: se la pide, y el pedido sigue para retirar hasta que la pase', async () => {
+    const { s, db } = nadina();
+    const c = enLaCharla('Me lo podés mandar?', CONFIRMADO);
+    await s.ejecutarHerramienta(pedirNadina({ direccion: '' }), '280628935303233', 'pedidos', c);
+    expect(ediciones(db)).toHaveLength(0);
+    expect(c.fija.texto).toBe('¿A qué dirección te lo llevamos?');
+  });
+
+  it('pide envío sin dirección y tiene un envío anterior: va a esa dirección', async () => {
+    const { s, db } = nadina({ cliente: { existe: true, nombre: 'Nadina', ultimoEnvio: { direccion: 'St Thomas Oeste lote 509' } } });
+    const c = enLaCharla('Me lo podés mandar?', CONFIRMADO);
+    await s.ejecutarHerramienta(pedirNadina({ direccion: '' }), '280628935303233', 'pedidos', c);
+    expect(ediciones(db)[0][1].p_campos).toEqual({ canal: 'domicilio', destino_direccion: 'St Thomas Oeste lote 509' });
+    expect(c.fija.texto).toBe('Listo, anotado en el pedido PICKUP-85E43F341D9E. Va con envío a St Thomas Oeste lote 509.');
+  });
+
+  it('si no llega al mínimo del envío, sigue para retirar y se lo dice en una línea', async () => {
+    const { s, db } = nadina({ pedido: { ...PEDIDO_NADINA, total: 57000 } });
+    const c = enLaCharla('Mandámelo a St Thomas oeste lote 509', CONFIRMADO);
+    await s.ejecutarHerramienta(pedirNadina(), '280628935303233', 'pedidos', c);
+    expect(ediciones(db)).toHaveLength(0);
+    expect(c.fija.texto).toBe('El envío es para pedidos desde $70.000: el pedido PICKUP-85E43F341D9E queda para retirar en la sucursal Saint Thomas.');
+  });
+
+  it('envío → retiro solo si ella lo pide: el «pickup» del modelo por costumbre no le saca el envío', async () => {
+    const conEnvio = { ...PEDIDO_NADINA, canal: 'domicilio', destino_direccion: 'St Thomas Oeste lote 509' };
+    const sinPedirlo = nadina({ pedido: conEnvio });
+    await sinPedirlo.s.ejecutarHerramienta(pedirNadina({ tipo: 'pickup', direccion: '', notas: 'Tocar timbre' }), '280628935303233', 'pedidos', enLaCharla('Tocá timbre porfa', CONFIRMADO));
+    expect(ediciones(sinPedirlo.db)[0][1].p_campos).not.toHaveProperty('canal');
+    const pidiendolo = nadina({ pedido: conEnvio });
+    const c = enLaCharla('Mejor lo paso a buscar yo', CONFIRMADO);
+    await pidiendolo.s.ejecutarHerramienta(pedirNadina({ tipo: 'pickup', direccion: '' }), '280628935303233', 'pedidos', c);
+    expect(ediciones(pidiendolo.db)[0][1].p_campos).toEqual({ canal: 'pickup' });
+    expect(c.fija.texto).toBe('Listo, anotado en el pedido PICKUP-85E43F341D9E. Lo retirás en la sucursal Saint Thomas.');
+  });
+
+  it('la base cambia el canal (editar_pedido) y el código ya no deja la nota «OJO: cambiá a mano»', () => {
+    const sql = readFileSync(join(__dirname, '../../../../db/migracion-pedido-retiro-envio.sql'), 'utf8');
+    expect(sql).toContain("canal = case when v_despues_c ? 'canal' then (v_despues_c->>'canal')::canal_venta else canal end");
+    expect(sql).toContain('Para pasarlo a envío falta la dirección');
+    expect(fuente).not.toMatch(/OJO: cambiá a mano/);
+    expect(fuente).not.toMatch(/\(era para retirar\)`/);
+  });
+});
+
+describe('pideRetirar: envío → retiro solo si ella lo pide', () => {
+  it('lo que es pedir retirarlo', () => {
+    for (const t of ['Mejor lo paso a buscar yo', 'Lo retiro a las 6', 'retiramos nosotros', 'Voy al local', 'lo busco a la tarde', 'Paso por el local']) expect([t, pideRetirar(t)]).toEqual([t, true]);
+  });
+  it('lo que no', () => {
+    for (const t of ['Tocá timbre porfa', 'Sumame hielo', 'No lo puedo retirar, mandámelo', 'Es con envío como el msj anterior', 'Gracias!']) expect([t, pideRetirar(t)]).toEqual([t, false]);
   });
 });

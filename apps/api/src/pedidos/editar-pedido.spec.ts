@@ -197,3 +197,18 @@ describe('Editar un pedido: el servicio', () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 });
+
+// RETIRO ↔ ENVÍO (12/12/2026): antes no había cómo; el bot dejaba una nota y el pedido salía como retiro
+describe('retiro ↔ envío en «Editar pedido»', () => {
+  it('manda el canal a la base, y frena lo que no es retiro ni envío', () => {
+    expect(argumentosDeEdicion({ canal: 'domicilio', direccion: 'St Thomas Oeste lote 509' }).p_campos).toEqual({ canal: 'domicilio', destino_direccion: 'St Thomas Oeste lote 509' });
+    expect(argumentosDeEdicion({ canal: 'pickup' }).p_campos).toEqual({ canal: 'pickup' });
+    expect(() => argumentosDeEdicion({ canal: 'camion' as any })).toThrow(/retiro en la sucursal o envío a domicilio/);
+  });
+  it('el historial y quien arma lo leen en una línea', () => {
+    const d = { productos: [], antes: { canal: 'pickup', destino_direccion: null }, despues: { canal: 'domicilio', destino_direccion: 'St Thomas Oeste lote 509' }, total_antes: 181200, total: 181200 };
+    expect(lineasDeEdicion(d).renglones).toEqual(['Pasa a envío a St Thomas Oeste lote 509 (era para retirar)']);
+    expect(lineasDeEdicion({ ...d, despues: { canal: 'pickup', destino_direccion: null } }).renglones).toEqual(['Pasa a retiro en la sucursal (era con envío)']);
+    expect(avisoParaQuienArma({ productos: [], despues: d.despues })).toEqual(['Pasa a envío a St Thomas Oeste lote 509 (era para retirar).', 'Armalo con estos cambios.']);
+  });
+});

@@ -6,6 +6,8 @@
 // podía sumar un producto. Acá se cambia todo junto y se ve antes de guardar: cantidades, sacar y
 // sumar productos, cuándo y adónde se entrega, cómo paga y la nota. La base lo guarda en una sola
 // transacción (editar_pedido) y queda en el historial a nombre de quien lo editó.
+// 12/12/2026: también retiro ↔ envío (antes no había cómo: el bot dejaba «OJO: cambiá a mano» y el
+// pedido salía como retiro aunque el cliente lo hubiera pedido con envío).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AreaTexto, Aviso, Boton, Campo, Chips, Entrada, Modal, unir } from './kit';
 import { pesos } from '../lib/formato';
@@ -31,6 +33,11 @@ export type ResultadoEdicion = {
   despues?: Record<string, unknown>;
   avisado?: string | null; aliasSalio?: boolean;
 };
+
+const CANALES = [
+  { valor: 'pickup', etiqueta: 'Retira en la sucursal' },
+  { valor: 'domicilio', etiqueta: 'Envío a domicilio' },
+];
 
 const FORMAS = [
   { valor: 'efectivo', etiqueta: 'Efectivo' },
@@ -60,6 +67,8 @@ export function queSeEdita(p: PedidoCola) {
     pago: activo && !p.pagado_en && !py,
     entrega: activo && !py,
     direccion: activo && !py && esDomicilio(p),
+    // retiro ↔ envío: mientras no salió (lo mismo que controla la base)
+    canal: activo && !py && ['recibido', 'pagado', 'en_preparacion', 'listo'].includes(p.estado),
   };
 }
 
@@ -86,6 +95,9 @@ export function EditarPedido({ p, onCerrar, onGuardado }: { p: PedidoCola; onCer
   const fechaInicial = p.entrega_fecha ? String(p.entrega_fecha).slice(0, 10) : '';
   const [fecha, setFecha] = useState(fechaInicial);
   const [franja, setFranja] = useState(p.entrega_franja ?? '');
+  const canalInicial = esDomicilio(p) ? 'domicilio' : 'pickup';
+  const [canal, setCanal] = useState(canalInicial);
+  const envio = canal === 'domicilio';
   const [direccion, setDireccion] = useState(p.destino_direccion ?? '');
   const [forma, setForma] = useState(p.forma_pago ?? '');
   const notaInicial = p.notas ?? '';
@@ -120,22 +132,26 @@ export function EditarPedido({ p, onCerrar, onGuardado }: { p: PedidoCola; onCer
   const totalAntes = Number(p.total) || 0;
   const total = Math.round((totalAntes + productos.reduce((a, x) => a + (x.cantidad - x.antes) * x.precio, 0)) * 100) / 100;
 
-  const campos: { entregaFecha?: string | null; entregaFranja?: string | null; direccion?: string; formaPago?: string; notas?: string | null } = {};
+  const campos: { entregaFecha?: string | null; entregaFranja?: string | null; canal?: string; direccion?: string; formaPago?: string; notas?: string | null } = {};
   if (se.entrega && fecha !== fechaInicial) campos.entregaFecha = fecha || null;
   if (se.entrega && (franja || null) !== (p.entrega_franja ?? null)) campos.entregaFranja = franja || null;
-  if (se.direccion && direccion.trim() !== (p.destino_direccion ?? '').trim()) campos.direccion = direccion.trim();
+  const cambiaCanal = se.canal && canal !== canalInicial;
+  if (cambiaCanal) campos.canal = canal;
+  // la dirección va si es envío (el que ya era o el que pasa a serlo) y cambió
+  if ((se.direccion || (cambiaCanal && envio)) && envio && direccion.trim() !== (p.destino_direccion ?? '').trim()) campos.direccion = direccion.trim();
   if (se.pago && forma && forma !== (p.forma_pago ?? '')) campos.formaPago = forma;
   if (nota.trim() !== notaInicial.trim()) campos.notas = nota.trim() || null;
 
   const fechaMal = !!campos.entregaFecha && campos.entregaFecha < hoy;
-  const sinDireccion = se.direccion && 'direccion' in campos && !direccion.trim();
+  const sinDireccion = envio && ((se.direccion && 'direccion' in campos) || cambiaCanal) && !direccion.trim();
   const hayCambios = productos.length > 0 || Object.keys(campos).length > 0;
   const puedeGuardar = hayCambios && !malas.length && quedan > 0 && !fechaMal && !sinDireccion && !enviando;
 
   const resumen: string[] = [
     ...productos.map((x) => (x.antes === 0 ? `Sumás ${cant(x.cantidad)} × ${x.nombre}` : x.cantidad === 0 ? `Sacás ${x.nombre} (eran ${cant(x.antes)})` : `${x.nombre}: de ${cant(x.antes)} a ${cant(x.cantidad)}`)),
     ...('entregaFecha' in campos || 'entregaFranja' in campos ? [`Entrega: ${fecha ? new Date(`${fecha}T12:00:00`).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'numeric' }) : 'lo antes posible'}${franja ? ` a la ${franja}` : ''}`] : []),
-    ...('direccion' in campos ? [`Dirección: ${direccion.trim() || 'sin cargar'}`] : []),
+    ...(cambiaCanal ? [envio ? `Pasa a envío a ${direccion.trim() || '(falta la dirección)'} (era para retirar)` : 'Pasa a retiro en la sucursal (era con envío)'] : []),
+    ...('direccion' in campos && !cambiaCanal ? [`Dirección: ${direccion.trim() || 'sin cargar'}`] : []),
     ...('formaPago' in campos ? [`Pago: ${formaLegible(forma)} (antes: ${formaLegible(p.forma_pago) ?? 'sin decir'})`] : []),
     ...('notas' in campos ? ['Cambia la nota'] : []),
   ];
@@ -249,7 +265,10 @@ export function EditarPedido({ p, onCerrar, onGuardado }: { p: PedidoCola; onCer
         {/* entrega */}
         {se.entrega && (
           <section aria-label="Entrega" className="space-y-3">
-            <h3 className="text-base font-semibold text-tinta">{esDomicilio(p) ? 'Envío' : 'Retiro'}</h3>
+            <h3 className="text-base font-semibold text-tinta">{envio ? 'Envío' : 'Retiro'}</h3>
+            {se.canal && (
+              <Chips etiquetaAccesible="Retiro o envío" valor={canal} onCambiar={setCanal} opciones={CANALES} />
+            )}
             <div className="grid gap-4 sm:grid-cols-2">
               <Campo etiqueta="Qué día" ayuda="Vacío = lo antes posible." error={fechaMal ? 'No puede ser antes de hoy.' : undefined}>
                 <Entrada type="date" min={hoy} value={fecha} onChange={(e) => setFecha(e.target.value)} disabled={enviando} />
@@ -259,8 +278,8 @@ export function EditarPedido({ p, onCerrar, onGuardado }: { p: PedidoCola; onCer
                 <Chips etiquetaAccesible="Franja" valor={franja} onCambiar={setFranja} opciones={FRANJAS} />
               </div>
             </div>
-            {se.direccion && (
-              <Campo etiqueta="Dirección" error={sinDireccion ? 'Falta la dirección.' : undefined} ayuda="Si cambia, el mapa del reparto usa la nueva.">
+            {envio && (se.direccion || cambiaCanal) && (
+              <Campo etiqueta="Dirección" error={sinDireccion ? 'Falta la dirección.' : undefined} ayuda={cambiaCanal ? 'Pasa a Envíos con esta dirección.' : 'Si cambia, el mapa del reparto usa la nueva.'}>
                 <Entrada value={direccion} onChange={(e) => setDireccion(e.target.value)} maxLength={300} autoComplete="off" disabled={enviando} />
               </Campo>
             )}

@@ -66,7 +66,9 @@ describe('las reglas en el prompt', () => {
   test('la lista nunca va sin precios', () => {
     expect(SYSTEM_PEDIDOS).toMatch(/Nunca mandes una lista sin precios/);
   });
-  test('a quien ya compró, su último envío, sin preguntar', () => {
-    expect(SYSTEM_PEDIDOS).toMatch(/Si no dijo nada, el ultimoEnvio de identificar_cliente/);
+  // 12/12/2026 (Juan Pablo y Leandro): retiro o envío no se supone, ni por el último envío; lo pregunta el resumen
+  test('retiro o envío que no dijo: tipo vacío, nunca supuesto', () => {
+    expect(SYSTEM_PEDIDOS).toMatch(/Si no dijo si lo retira o se lo enviamos: tipo vacío, nunca lo supongas \(ni por su último envío ni por retiro\)/);
+    expect(SYSTEM_PEDIDOS).not.toMatch(/Si no dijo nada, el ultimoEnvio de identificar_cliente/);
   });
 });

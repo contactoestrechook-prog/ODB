@@ -18,6 +18,8 @@ export type EdicionPedido = {
   entregaFecha?: string | null;
   entregaFranja?: string | null;
   direccion?: string | null;
+  /** Retiro en la sucursal o envío a domicilio (12/12/2026): pasa de uno al otro de verdad, no en una nota. */
+  canal?: 'pickup' | 'domicilio' | null;
   formaPago?: string | null;
   notas?: string | null;
 };
@@ -72,6 +74,11 @@ export function argumentosDeEdicion(b: EdicionPedido | null | undefined): { p_re
     if (fr && fr !== 'mañana' && fr !== 'tarde') throw new BadRequestException('La franja es «mañana» o «tarde» (o sin franja)');
     campos.entrega_franja = fr;
   }
+  if (d.canal !== undefined) {
+    const c = String(d.canal ?? '').trim();
+    if (c !== 'pickup' && c !== 'domicilio') throw new BadRequestException('Elegí retiro en la sucursal o envío a domicilio');
+    campos.canal = c;
+  }
   if (d.direccion !== undefined) {
     // la misma limpieza que al entrar el pedido
     const dir = sinRestosDeMarcado(d.direccion, { unaLinea: true }).slice(0, 300);
@@ -103,7 +110,9 @@ export type ResultadoEdicion = {
   anulados?: number;
   estado: string;
   asignadoA: string | null;
+  /** El canal y la dirección como QUEDARON (con eso se le contesta al cliente). */
   canal?: string;
+  direccion?: string | null;
 };
 
 /** Un renglón que cambió, contado para quien lo arma: qué tiene que hacer con el carro. */
@@ -121,6 +130,8 @@ export function renglonParaQuienArma(p: { nombre: string; antes: number; despues
  */
 export function avisoParaQuienArma(r: Pick<ResultadoEdicion, 'productos' | 'despues'>): string[] {
   const lineas = (r.productos ?? []).map(renglonParaQuienArma);
+  const entrega = lineaDeRetiroOEnvio(r.despues);
+  if (entrega) lineas.push(`${entrega}.`);
   if (r.despues && 'notas' in r.despues) {
     const nota = String(r.despues.notas ?? '').replace(/\s+/g, ' ').trim();
     lineas.push(nota ? `Cambió la nota del pedido: «${nota.length > 220 ? `${nota.slice(0, 217)}…` : nota}».` : 'Se borró la nota del pedido.');
@@ -131,6 +142,14 @@ export function avisoParaQuienArma(r: Pick<ResultadoEdicion, 'productos' | 'desp
     ? [...lineas.slice(0, TOPE - 1), `Y ${lineas.length - (TOPE - 1)} cambios más: miralos en el pedido.`]
     : lineas;
   return [...mensajes, 'Armalo con estos cambios.'];
+}
+
+/** «Pasa a envío a St Thomas Oeste lote 509 (era para retirar)» / «Pasa a retiro en la sucursal (era con envío)», o null. */
+export function lineaDeRetiroOEnvio(despues: Record<string, unknown> | null | undefined): string | null {
+  if (!despues || !('canal' in despues)) return null;
+  return despues.canal === 'domicilio'
+    ? `Pasa a envío a ${String(despues.destino_direccion ?? '').trim() || 'la dirección del pedido'} (era para retirar)`
+    : 'Pasa a retiro en la sucursal (era con envío)';
 }
 
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -164,7 +183,10 @@ export function lineasDeEdicion(d: any): { que: string; renglones: string[] } {
     else if ('entrega_fecha' in despues) renglones.push(`Día de entrega: ${despues.entrega_fecha ? diaLegible(despues.entrega_fecha) : 'lo antes posible'} (antes: ${fechaAntes ? diaLegible(fechaAntes) : 'lo antes posible'})`);
     else renglones.push(`Franja: ${despues.entrega_franja ?? 'sin franja'} (antes: ${franjaAntes ?? 'sin franja'})`);
   }
-  if ('destino_direccion' in despues) renglones.push(`Dirección: ${despues.destino_direccion ?? 'sin cargar'} (antes: ${antes.destino_direccion ?? 'sin cargar'})`);
+  const entrega = lineaDeRetiroOEnvio(despues);
+  if (entrega) renglones.push(entrega);
+  // con el cambio de retiro a envío la dirección ya va en esa línea
+  else if ('destino_direccion' in despues) renglones.push(`Dirección: ${despues.destino_direccion ?? 'sin cargar'} (antes: ${antes.destino_direccion ?? 'sin cargar'})`);
   if ('forma_pago' in despues) renglones.push(`Pago: ${formaLegible(despues.forma_pago)} (antes: ${formaLegible(antes.forma_pago)})`);
   if ('notas' in despues) {
     const nota = String(despues.notas ?? '').replace(/\s+/g, ' ').trim();

@@ -390,6 +390,7 @@ const ESCRITAS: Seccion[] = [
           'Pedidos › «Editar» en la tarjeta del pedido, o abrí el pedido › «Editar pedido».',
           'Productos: «−» y «+» o escribí la cantidad (1,5 para un kilo y medio). «Sacar» lo saca; «Volver a poner» lo devuelve. «+ Sumar un producto» busca otro: se ve el precio de lista que le corresponde a ese cliente y cuánto hay en la sucursal; lo que no tiene stock no se puede elegir.',
           'Entrega: el día (vacío = lo antes posible), la franja y, si es un envío, la dirección.',
+          'Retiro o envío: «Retira en la sucursal» o «Envío a domicilio». Pasarlo a envío pide la dirección y el pedido pasa a Envíos (si ya estaba listo, sale desde ahí); pasarlo a retiro va a la mesa de retiro. Se puede hasta que sale. El código del pedido no cambia. Si el cliente lo pide por WhatsApp, el bot lo cambia solo.',
           'Cómo paga: efectivo, tarjeta, transferencia, Mercado Pago o cuenta corriente. Si la nota dice «Paga con …», se corrige sola.',
           'La nota del pedido: la ven quien lo arma, la caja y el repartidor.',
           'Abajo, «Lo que cambia» muestra todo junto con el total de antes y el de ahora. «Guardar cambios» lo guarda; «Volver sin cambiar» no toca nada.',

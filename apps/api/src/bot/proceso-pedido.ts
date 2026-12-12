@@ -10,7 +10,10 @@ import { contieneMonto } from './cierre-con-dato';
 //   2) lo que no hay va arriba del resumen, en una línea («De esto no tengo: …»);
 //   3) el resumen va una sola vez: lista con precios, total, entrega y «¿Lo confirmo?»;
 //   4) el OK lo confirma y entra al sistema: «Listo, pedido X confirmado.»
-// Lo que el cliente no dijo (entrega, nombre) no se le pregunta: lo completa entregaPorDefecto.
+// El nombre que el cliente no dijo no se le pregunta: lo completa entregaPorDefecto. Si retira o se
+// lo enviamos SÍ (Juan Pablo y Leandro, 12/12/2026: «debería consultarle si es para envío o pick up,
+// no asumirlo»; «que pregunte antes de generar el ticket»): el resumen lo pregunta en su última línea
+// en vez de «¿Lo confirmo?», y lo que contesta confirma el pedido.
 // Reemplaza la lista sin precios «hasta que el pedido esté completo» (10/10 y 2/12/2026).
 // ============================================================
 
@@ -31,25 +34,35 @@ const nombreUsable = (n: string | null | undefined) => {
 };
 
 /**
- * Retiro o envío, a nombre de quién y a qué dirección, con lo que dijo el cliente y, lo que no dijo,
- * completado: envío pedido sin dirección → la del último envío (si no hay, retiro); nada dicho → el
- * último envío o retiro en la sucursal Saint Thomas; nombre → el dicho, el de la ficha, el del último
- * envío o el de su WhatsApp.
+ * Retiro o envío, a nombre de quién y a qué dirección, con lo que dijo el cliente: envío pedido sin
+ * dirección → la del último envío (si no hay, SIGUE SIENDO ENVÍO y el resumen le pide la dirección);
+ * nada dicho → tipo '' (el resumen le pregunta si retira o se lo enviamos, con su último envío como
+ * sugerida); nombre → el dicho, el de la ficha, el del último envío o el de su WhatsApp.
+ *
+ * LO QUE PIDIÓ NO SE DA VUELTA (12/12/2026, Leandro: «arreglar sin parches, desde la base»). Antes
+ * un envío sin dirección pasaba a retiro sin decir nada: Nadina pidió «para Delivery», el resumen
+ * dijo «Retiro en la sucursal», contestó «Si efectivo» y el pedido entró como PICKUP. Lo mismo el
+ * 10/12 (el colegio de Canning: «Pero ahí dice retiro en saín thomas») y dos veces el 12/12.
  */
-export function entregaPorDefecto(d: EntregaDada): { tipo: 'pickup' | 'domicilio'; nombre: string; direccion: string } {
+export function entregaPorDefecto(d: EntregaDada): { tipo: 'pickup' | 'domicilio' | ''; nombre: string; direccion: string; sugerida: string } {
   const ultimo = d.ultimoEnvio?.direccion ? d.ultimoEnvio : null;
   let tipo: 'pickup' | 'domicilio' | '' = d.tipo === 'domicilio' || d.tipo === 'pickup' ? d.tipo : '';
   let direccion = String(d.direccion ?? '').trim();
   let delEnvio = '';
   if (tipo === 'domicilio' && !direccionValida(direccion)) {
-    if (ultimo) { direccion = ultimo.direccion; delEnvio = String(ultimo.nombre ?? ''); } else tipo = 'pickup';
+    if (ultimo) { direccion = ultimo.direccion; delEnvio = String(ultimo.nombre ?? ''); } else direccion = '';
   }
-  if (!tipo) {
-    if (ultimo) { tipo = 'domicilio'; direccion = ultimo.direccion; delEnvio = String(ultimo.nombre ?? ''); } else tipo = 'pickup';
-  }
+  // NO DIJO SI RETIRA O SE LO ENVIAMOS (12/12/2026): no se supone nada; el resumen se lo pregunta
+  if (!tipo) { direccion = ''; delEnvio = String(ultimo?.nombre ?? ''); }
   if (tipo === 'pickup') direccion = '';
   const nombre = String(d.nombre ?? '').trim() || String(d.nombreFicha ?? '').trim() || delEnvio.trim() || nombreUsable(d.nombreWhatsapp);
-  return { tipo, nombre, direccion };
+  return { tipo, nombre, direccion, sugerida: !tipo && ultimo ? String(ultimo.direccion).trim() : '' };
+}
+
+/** La última línea del resumen cuando no dijo si retira o se lo enviamos (12/12/2026). */
+export function preguntaRetiraOEnvio(sugerida?: string | null): string {
+  const s = String(sugerida ?? '').trim().replace(/\.+$/, '');
+  return `¿Lo retirás en la sucursal Saint Thomas o te lo enviamos${s ? ` a ${s}` : ''}?`;
 }
 
 /** «2 × Medallón Berardi x 500 g», o solo el nombre si no trae cantidad. */
@@ -228,7 +241,8 @@ const PALABRAS_DEL_SI = '(?:s+i+p?|dale+|ok(?:ey|is)?|perfecto|listo+|joya|genia
 const RE_PREGUNTA_DE_LA_ENTREGA = /direcci[oó]n|\bcalle\b|domicilio|ubicaci[oó]n|\bzona\b|\bbarrio\b|\blote\b|\bpiso\b|\bdepto\b|entre calles|a nombre de qui[eé]n|qui[eé]n (?:lo |la |los |las )?(?:retira|recibe|pasa a buscar)|tu nombre|c[oó]mo te llam|qu[eé] d[ií]a|para cu[aá]ndo|a qu[eé] hora|qu[eé] horario|en qu[eé] franja|ma[nñ]ana o (?:a la )?tarde|\bretir\w*\b[^?]*\bo\b|\benv[ií]\w*\b[^?]*\bo\b/i;
 // lo que delata que el bot le ofreció otra cosa: el sí es a eso, no al pedido
 const RE_OFRECE_OTRA_COSA = /\bno (?:tengo|hay|nos queda)\b|sin stock|en lugar de|en vez de|te sirve|prefer[ií]s|\btengo (?:la|el|las|los)\b|quer[eé]s (?:que te (?:pase|anote|sume|cambie)|sumar|agregar|la\b|el\b|las\b|los\b|otr)/i;
-const RE_LO_CONFIRMO_DEL_BOT = /¿\s*lo confirmo\s*\?/i;
+// el resumen abierto termina en «¿Lo confirmo?» o, si no dijo si retira o se lo enviamos, en esa pregunta (12/12/2026)
+const RE_LO_CONFIRMO_DEL_BOT = /¿\s*lo confirmo\s*\?|¿\s*lo retir[aá]s en la sucursal saint thomas o te lo enviamos[^?]*\?/i;
 
 /**
  * ¿El sí de ahora NO contesta al resumen que está a la vista? `delBot`: lo que dijo el bot (no una
@@ -303,8 +317,8 @@ export function cambiosDeProductos(antes: RenglonDelPedido[], despues: RenglonDe
 }
 
 /** El mensaje de un cambio sin el sí: lo que cambió, el total y «¿Lo confirmo?». La lista no se repite. */
-export function resumenDelCambio(lineas: (string | null | undefined | false)[]): string {
-  return [...lineas.filter(Boolean), '¿Lo confirmo?'].join('\n');
+export function resumenDelCambio(lineas: (string | null | undefined | false)[], cierre = '¿Lo confirmo?'): string {
+  return [...lineas.filter(Boolean), cierre].join('\n');
 }
 
 /**
@@ -343,19 +357,36 @@ export function confirmadoConAgregado(base: string, o: { cambio?: string | null;
 // ============================================================
 // CONFIRMADO ES CONFIRMADO (Leandro, 7/12/2026: «si una vez dijo confirmado, ya está confirmado y no
 // hace más preguntas»). Con el pedido ya confirmado, lo que el cliente manda del MISMO pedido (otro
-// día u hora, la dirección, una indicación, sumar o sacar algo) va directo a ese pedido
-// (anotarEnElConfirmado en bot.service.ts, con editar_pedido, la misma de la pantalla) y se le dice
-// qué quedó, sin otro resumen ni «¿Lo confirmo?».
+// día u hora, la dirección, retiro o envío, una indicación, sumar o sacar algo) va directo a ese
+// pedido (anotarEnElConfirmado en bot.service.ts, con editar_pedido, la misma de la pantalla) y se
+// le dice qué QUEDÓ, sin otro resumen ni «¿Lo confirmo?».
+// LO QUE SE LE DICE ES LO QUE QUEDÓ (12/12/2026): la respuesta sale de lo que devolvió la base, nunca
+// de lo que pidió. Antes «Va con envío a St Thomas Oeste lote 509» salía aunque el pedido siguiera
+// siendo de retiro (no había cómo cambiarlo): le llegó «está listo para retirar», y a cada mensaje
+// siguiente («$174.660 en efectivo no?») el bot le repetía «Va con envío…» sin contestarle.
 // ============================================================
+
+/** La pregunta cuando pidió envío y falta la dirección. */
+export const PIDE_LA_DIRECCION = '¿A qué dirección te lo llevamos?';
+
+/**
+ * ¿Pide retirarlo ella? «Lo paso a buscar», «retiro yo», «voy al local». Un pedido con envío pasa a
+ * retiro solo así: el «pickup» que el modelo pone por costumbre no le saca el envío a nadie.
+ */
+export function pideRetirar(texto: string): boolean {
+  const t = sinTildes(String(texto ?? ''));
+  if (/\bno\b[^.,;!?\n]{0,25}\b(?:retir|busc|pas\w*\s+a\s+buscar)/.test(t)) return false;
+  return /\bretir\w*|\b(?:lo|la|los|las)\s+(?:paso|pasamos|pasa|voy|vamos|va)\s+a\s+buscar|\bpaso\s+a\s+buscar|\b(?:lo|la|los|las)\s+busc\w*|\bvoy\s+(?:al|a\s+la)\s+(?:local|sucursal)|\bpaso\s+por\s+(?:el\s+local|la\s+sucursal|ahi)/.test(t);
+}
 const conPunto = (t: string) => { const x = t.trim(); return /[.!?…]$/.test(x) ? x : `${x}.`; };
 
 /** Lo que se le contesta: «Listo, anotado en el pedido X: Sumé 2 × Hielo. Entrega: lunes 7/12. Total: $…». */
 export function respuestaCambioEnElConfirmado(p: {
   codigo: string;
   productos?: { nombre: string; antes: number; despues: number }[];
-  direccion?: string | null; // el envío a otra dirección
-  pasaA?: 'envio' | 'retiro' | null; // retiro ↔ envío: queda anotado (el canal lo cambia el local)
-  direccionPedida?: string | null;
+  /** Lo que devolvió editar_pedido: retiro ↔ envío y la dirección, solo si cambiaron. */
+  canal?: 'domicilio' | 'pickup' | null;
+  direccion?: string | null;
   dia?: string | null; // ya legible: «lunes 7/12»
   franja?: string | null;
   nota?: string | null;
@@ -372,8 +403,8 @@ export function respuestaCambioEnElConfirmado(p: {
     else if (despues === 0) partes.push(`Saqué ${r.nombre}.`);
     else partes.push(`${r.nombre}: ${cant(despues)} en vez de ${cant(antes)}.`);
   }
-  if (p.pasaA === 'envio') partes.push(`Va con envío a ${p.direccionPedida}.`);
-  else if (p.pasaA === 'retiro') partes.push('Lo retirás en la sucursal Saint Thomas.');
+  if (p.canal === 'domicilio') partes.push(`Va con envío a ${String(p.direccion ?? '').trim().replace(/\.+$/, '')}.`);
+  else if (p.canal === 'pickup') partes.push('Lo retirás en la sucursal Saint Thomas.');
   else if (p.direccion) partes.push(`Envío a ${p.direccion}.`);
   if (p.dia || p.franja) partes.push(`Entrega: ${[p.dia, p.franja ? `por la ${p.franja}` : ''].filter(Boolean).join(' ')}.`);
   if (p.nota) partes.push(conPunto(p.nota));

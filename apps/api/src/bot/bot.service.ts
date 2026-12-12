@@ -26,7 +26,7 @@ import { avisoDeLaBusqueda, avisoDeQuesoDeMaquina, comoEstaEnElCatalogo, noVaPor
 import { recortarBusqueda, topeDeBusqueda } from './tope-busqueda';
 import { audioDeclarado, estadoOgg } from './ogg';
 import { separarDelDia } from './dia';
-import { cambiosDeProductos, confirmadoConAgregado, empiezaConSi, entregaPorDefecto, faltantesNuevos, formaDePagoSola, lineaNoTengo, mismoPedido, noContestaAlResumen, noEsUnSi, notaFormaDePago, renglonNoTengo, repiteLaConfirmacion, respuestaFormaDePago, respuestaFormaDePagoConfirmado, respuestaCambioEnElConfirmado, respuestaPedidoConfirmado, resumenDelCambio, sinElCuando } from './proceso-pedido';
+import { cambiosDeProductos, confirmadoConAgregado, empiezaConSi, entregaPorDefecto, faltantesNuevos, formaDePagoSola, lineaNoTengo, mismoPedido, noContestaAlResumen, noEsUnSi, notaFormaDePago, renglonNoTengo, repiteLaConfirmacion, respuestaFormaDePago, respuestaFormaDePagoConfirmado, respuestaCambioEnElConfirmado, respuestaPedidoConfirmado, resumenDelCambio, sinElCuando, PIDE_LA_DIRECCION, pideRetirar, preguntaRetiraOEnvio } from './proceso-pedido';
 import { atiendeUnaPersona, avisoEsperaPorWhatsapp, decisionSesion, esperasParaAvisar, motivoDeSilencio, pideRespuesta } from './pausa';
 import { type ArchivoDelTurno, comprobanteYaRegistrado, conDatosDePago, datosDePagoParaResumen, leerImporteDelComprobante, type MensajeDeCharla, notasSinPagado, pedidoPorComprobante, respuestaAlComprobanteRepetido, respuestaPedidoPorComprobante, RE_LO_CONFIRMO, totalEfectivoDe } from './pago-confirma';
 import { aliasAlListo, bloqueDeAlias, datosParaTransferir, ESTADOS_ANTES_DE_LISTO, ESTADOS_LISTO, formaDePagoDeNotas, totalPorTransferencia } from '../pedidos/alias-al-listo';
@@ -98,6 +98,10 @@ import { cierraLaRafaga, esperaDeRafaga, juntarRafaga, msHastaContestar, msHasta
 
 // pedido mínimo para envío a domicilio (Leandro, 25/9/2026); ENVIO_MINIMO lo cambia sin tocar código
 const envioMinimo = () => Number(process.env.ENVIO_MINIMO ?? 70000) || 70000;
+// el sí a un envío que todavía no tiene dirección (12/12/2026): se le pide la dirección y con ella queda confirmado
+const FALTA_LA_DIRECCION = 'NO se creó el pedido: es con envío y falta la dirección';
+// el sí a un pedido sin saber si lo retira o se lo enviamos (12/12/2026): se le pregunta y lo que contesta lo confirma
+const FALTA_LA_ENTREGA = 'NO se creó el pedido: falta saber si lo retira o se lo enviamos';
 // el «$70.000» del mínimo es un dato de la casa SOLO en la oración que habla del envío o del
 // mínimo (C9). En otra («El Fernet sale $70.000.») es un importe inventado: antes valía en
 // toda la respuesta y un precio falso de justo ese número salía tal cual (10/10/2026)
@@ -2562,7 +2566,7 @@ export class BotService {
           // no hace más preguntas»): lo que manda del mismo pedido ya confirmado va a ese pedido, sin otro
           // resumen ni «¿Lo confirmo?» (con otro resumen, su «sí» armaba un segundo pedido)
           if (!ctx.deLaCaja && !ctx.archivo && !ctx.archivoUrl && !ctx.fija?.datosPago) {
-            const enElConfirmado = await this.anotarEnElConfirmado(telefono, linea, input);
+            const enElConfirmado = await this.anotarEnElConfirmado(telefono, linea, input, ctx.textoCliente ?? '');
             if (enElConfirmado) {
               ctx.fallos?.set('__pedido_creado__', 1);
               out = enElConfirmado.out;
@@ -2586,7 +2590,8 @@ export class BotService {
           // lista con «¿Lo confirmo?». Si contesta que sí al pedido que el bot le pasó y cambia algo,
           // el pedido queda confirmado con el cambio, sin otra vuelta. Lo que no hay, una fecha que no
           // se pudo tomar o un envío que pasa a retiro no se confirman sin que lo vea.
-          const yaConfirmo = input?.ya_confirmo === true || empiezaConSi(ctx.textoCliente ?? '');
+          // contestar lo que el resumen le preguntaba (retiro o envío, o la dirección) completa el pedido como un sí (12/12/2026)
+          const yaConfirmo = input?.ya_confirmo === true || empiezaConSi(ctx.textoCliente ?? '') || prep?.completaLaEntrega === true;
           if (prep?.cotizacionId && prep.anterior && yaConfirmo && !ctx.deLaCaja && !ctx.archivo && !ctx.archivoUrl && !ctx.fija?.datosPago) {
             // contesta al pedido que le pasó el bot (no una persona de la casa): su último «¿Lo confirmo?»
             // con ese total, aunque después le haya contestado algo o pedido la dirección (Caro, 7/12/2026:
@@ -2599,6 +2604,7 @@ export class BotService {
               || (prep.faltaAlgoNuevo ? 'hay algo que no tenemos y no se lo dijimos' : '')
               || (prep.avisoFecha ? 'la fecha no se pudo tomar' : '')
               || (prep.pasoARetiro ? 'no llega al mínimo del envío' : '')
+              || (prep.faltaLaEntrega ? 'falta saber si retira o se lo enviamos, o la dirección' : '')
               || (await this.frenoParaConfirmarSolo(linea, telefono));
             if (motivo) {
               this.log.log(`el sí con un cambio de ${telefono} no confirma solo (${motivo}): va lo que cambió con «¿Lo confirmo?»`);
@@ -2715,6 +2721,17 @@ export class BotService {
                 presentadoEn: ultimoEsLoConfirmo && (ctx.historial ?? []).slice(-1)[0]?.role === 'assistant' ? ctx.convActualizadoEn : undefined,
                 ...(nota || respuestaPregunta ? { agregado: { nota, respuesta: respuestaPregunta } } : {}) });
           } catch (e: any) {
+            const falta = String(e?.message ?? '');
+            if (falta === FALTA_LA_DIRECCION || falta === FALTA_LA_ENTREGA) {
+              // (12/12/2026) un sí pelado («Si efectivo») recibe la pregunta, fija; si con el sí dijo la
+              // entrega («Sí, lo retiro», «Sí, a Lote 509»), la lee el modelo y la pasa a preparar_pedido
+              const pregunta = falta === FALTA_LA_DIRECCION ? PIDE_LA_DIRECCION : preguntaRetiraOEnvio();
+              const loDijo = falta === FALTA_LA_DIRECCION ? /\d/.test(ctx.textoCliente ?? '') : pideRetirar(ctx.textoCliente ?? '') || /\b(?:env[ií]\w*|mand\w*|tra[eé]\w*|llev\w*|domicilio|delivery)\b/i.test(ctx.textoCliente ?? '');
+              if (loDijo) { out = { error: `${falta}. En este mensaje lo dijo: preparar_pedido con ese tipo${falta === FALTA_LA_DIRECCION ? ', domicilio y esa dirección' : ' (y la dirección si es envío)'} y ya_confirmo true: queda confirmado.` }; break; }
+              out = { ok: false, aviso: `${falta}: el sistema se lo pregunta. Cuando conteste, preparar_pedido con eso y ya_confirmo true (queda confirmado). La respuesta la arma el sistema.` };
+              if (ctx.fija) { ctx.fija.texto = pregunta; ctx.fija.operacion = true; }
+              break;
+            }
             if (/cambió algo con su sí/.test(String(e?.message ?? ''))) { out = { error: String(e.message) }; break; }
             if (/falta confirmación inequívoca/.test(String(e?.message ?? ''))) { out = { error: 'NO se creó el pedido: falta confirmación inequívoca al resumen. Usá preparar_pedido y esperá la aceptación del cliente.' }; break; }
             throw e;
@@ -3620,7 +3637,7 @@ export class BotService {
       ultimoEnvio: ident.ultimoEnvio ?? null, nombreFicha: ident.nombre ?? null,
       nombreWhatsapp: await this.nombreDeContacto(telefono).catch(() => ''),
     });
-    let tipo = completo.tipo;
+    let tipo: 'pickup' | 'domicilio' | '' = completo.tipo;
     const nombre = completo.nombre;
     const direccion = completo.direccion;
     const items = agruparItems(input.items ?? []);
@@ -3661,7 +3678,9 @@ export class BotService {
       : todo;
     // PEDIDO MÍNIMO PARA ENVÍO (Leandro, 25/9/2026): $70.000. El retiro no tiene mínimo. (3/12/2026)
     // Sin vueltas: si no llega, el resumen va para retirar y lo dice en una línea.
-    const noLlegaAlEnvio = tipo === 'domicilio' && cot.total < envioMinimo();
+    // (12/12/2026) si no dijo si retira o se lo enviamos y no llega al mínimo, el envío no corre: va
+    // para retirar y se lo dice en la misma línea (el pedido de $43.560 que después pidió con envío)
+    const noLlegaAlEnvio = (tipo === 'domicilio' || !tipo) && cot.total < envioMinimo();
     if (noLlegaAlEnvio) tipo = 'pickup';
     // La fecha NO tumba el pedido (22/9/2026): el modelo no sabe qué día es y
     // llenaba entrega_fecha con una fecha pasada; preparar_pedido fallaba dos
@@ -3680,7 +3699,14 @@ export class BotService {
     const lineaTotal = `Total: $${pesos(cot.total)}`;
     // (3/12/2026) corto: el detalle de los rubros del descuento no va en el pedido
     const lineaEfectivo = (cot as any).totalEfectivo ? `En efectivo o transferencia: $${pesos((cot as any).totalEfectivo)}.` : null;
-    const lineaEntrega = tipo === 'domicilio' ? `Envío sin cargo a ${direccion}.${nombre ? ` Recibe ${nombre}.` : ''}` : `Retiro en la sucursal Saint Thomas.${nombre ? ` Retira ${nombre}.` : ''}`;
+    // pidió envío y no hay dirección: sigue siendo envío y se la pide en la misma línea (12/12/2026)
+    const faltaLaDireccion = tipo === 'domicilio' && !direccion;
+    // no dijo si retira o se lo enviamos: no hay línea de entrega; el resumen termina preguntándoselo (12/12/2026)
+    const sinDecirLaEntrega = !tipo;
+    const cierreDelResumen = sinDecirLaEntrega ? preguntaRetiraOEnvio(completo.sugerida) : '¿Lo confirmo?';
+    const lineaEntrega = sinDecirLaEntrega ? null : tipo === 'domicilio'
+      ? (faltaLaDireccion ? `Envío sin cargo. Pasame la dirección de entrega.${nombre ? ` Recibe ${nombre}.` : ''}` : `Envío sin cargo a ${direccion}.${nombre ? ` Recibe ${nombre}.` : ''}`)
+      : `Retiro en la sucursal Saint Thomas.${nombre ? ` Retira ${nombre}.` : ''}`;
     const lineaMinimo = noLlegaAlEnvio ? `El envío es para pedidos desde $${pesos(envioMinimo())}: queda para retirar.` : null;
     // el día como se dice («lunes 7/12»), nunca «2026-12-07» (Caro, 6/12/2026)
     const lineaFecha = fecha ? `Entrega: ${diaLegible(fecha)}${franja ? ' por la ' + franja : ''}.` : null;
@@ -3711,7 +3737,7 @@ export class BotService {
       const otroTotal = Math.round(Number(anterior.total)) !== Math.round(Number(cot.total));
       lineasDelCambio = [
         lineaProductos,
-        otroLugar || otroNombre || lineaMinimo ? lineaEntrega : null,
+        otroLugar || otroNombre || lineaMinimo || faltaLaDireccion ? lineaEntrega : null,
         lineaMinimo,
         otraFecha && lineaFecha ? lineaFecha : null,
         otrasIndicaciones ? `Indicaciones: ${indicaciones}` : null,
@@ -3727,8 +3753,14 @@ export class BotService {
     // no se le dijo; lo ya dicho no se repite ni frena su sí (proceso-pedido.ts, faltantesNuevos)
     const noTengoNuevo = lineasDelCambio ? faltantesNuevos(noTengo, [anterior?.resumen, ultimoBot, ...(ultimosDichos ?? [])]) : noTengo;
     const faltaAlgoNuevo = noTengoNuevo.length > 0 || afuera.some((n: string) => !noTengo.some((x) => x.includes(n)));
+    // el resumen le preguntaba si retira o se lo enviamos (o le pedía la dirección) y contestó, sin cambiar
+    // los productos: con eso queda confirmado (como el dato que faltaba, 9/10/2026; la base lo vuelve a
+    // controlar en el modo 'cambio'). Juan Pablo, 12/12/2026: «que pregunte antes de generar el ticket».
+    const entregaIncompleta = (t: unknown, d: unknown) => !t || (t === 'domicilio' && !String(d ?? '').trim());
+    const completaLaEntrega = !!anterior && !!lineasDelCambio && !cambio?.frase
+      && entregaIncompleta(anterior.tipo, anterior.direccion) && !entregaIncompleta(tipo, direccion);
     const resumen = lineasDelCambio
-      ? resumenDelCambio([noTengoNuevo.length ? lineaNoTengo(noTengoNuevo) : null, ...lineasDelCambio, lineaTotal, cambio?.frase ? lineaEfectivo : null])
+      ? resumenDelCambio([noTengoNuevo.length ? lineaNoTengo(noTengoNuevo) : null, ...lineasDelCambio, lineaTotal, cambio?.frase ? lineaEfectivo : null], cierreDelResumen)
       : [
         // lo que falta, de entrada (3/12/2026)
         noTengo.length ? lineaNoTengo(noTengo) : null,
@@ -3740,11 +3772,12 @@ export class BotService {
         lineaMinimo,
         lineaFecha,
         indicaciones ? `Indicaciones: ${indicaciones}` : null,
-        '¿Lo confirmo?',
+        cierreDelResumen,
       ].filter(Boolean).join('\n');
     const { data, error } = await this.db.from('bot_cotizaciones').insert({
       linea, telefono, cliente_id: ident.clienteId ?? null, sucursal_id: cot.sucursalId,
-      items: cot.renglones, total: cot.total, tipo, direccion: tipo === 'domicilio' ? direccion : null,
+      // sin decir: tipo vacío (la base no deja confirmarlo así: primero tiene que decir retiro o envío)
+      items: cot.renglones, total: cot.total, tipo: tipo || null, direccion: tipo === 'domicilio' && direccion ? direccion : null,
       // las aclaraciones van primero: las notas se cortan a 300
       nombre: nombre || null, notas: notasConAclaraciones(input.notas, cot.renglones.filter((r: any) => r.aclaracion).map((r: any) => ({ nombre: String(r.nombre), texto: String(r.aclaracion) }))).slice(0,300) || null,
       entrega_fecha: fecha || null, entrega_franja: franja, resumen,
@@ -3760,6 +3793,8 @@ export class BotService {
       // el pedido que el cliente ya había visto y lo que cambió (para confirmar el sí con un cambio, 5/12/2026)
       ...(anterior && lineasDelCambio ? { anterior: { id: anterior.id, total: Number(anterior.total) }, cambio: cambioConfirmado } : {}),
       ...(noLlegaAlEnvio ? { pasoARetiro: true } : {}),
+      ...(faltaLaDireccion || sinDecirLaEntrega ? { faltaLaEntrega: true } : {}),
+      ...(completaLaEntrega ? { completaLaEntrega: true } : {}),
     };
   }
 
@@ -3785,10 +3820,11 @@ export class BotService {
    * lo que manda el cliente es del MISMO pedido (comparte productos), el cambio va directo a ese pedido
    * con editar_pedido (la misma función de la pantalla: stock, precio, total e historial, todo junto) y
    * se le contesta qué quedó. Antes le iba otro resumen con «¿Lo confirmo?» y su «sí» armaba un segundo
-   * pedido. Retiro ↔ envío no se cambia desde acá: queda en las notas del pedido y avisado al equipo.
+   * pedido. Retiro ↔ envío TAMBIÉN (12/12/2026): el pedido cambia de verdad (editar_pedido) y lo que
+   * se le contesta sale de lo que quedó guardado, nunca de lo que pidió.
    * null = no hay pedido confirmado a la vista o es otro pedido: sigue el camino de siempre.
    */
-  private async anotarEnElConfirmado(telefono: string, linea: string, input: any): Promise<{ out: any; respuesta?: string } | null> {
+  private async anotarEnElConfirmado(telefono: string, linea: string, input: any, textoCliente = ''): Promise<{ out: any; respuesta?: string } | null> {
     try {
       const hoyBA = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
       const desde = new Date(Math.max(Date.now() - 6 * 3600_000, Date.parse(`${hoyBA}T00:00:00-03:00`))).toISOString();
@@ -3830,24 +3866,34 @@ export class BotService {
       // la entrega y las indicaciones
       const campos: Record<string, string> = {};
       const tipo = String(input?.tipo ?? '').trim();
-      const direccion = campoLimpio(input?.direccion);
+      let direccion = campoLimpio(input?.direccion);
       const fecha = campoLimpio(input?.entrega_fecha);
       const franja = ['mañana', 'tarde'].includes(input?.entrega_franja) ? String(input.entrega_franja) : '';
       if (/^\d{4}-\d{2}-\d{2}$/.test(fecha) && fecha >= hoyBA && fecha !== String(ped.entrega_fecha ?? '').slice(0, 10)) campos.entrega_fecha = fecha;
       if (franja && franja !== String(ped.entrega_franja ?? '')) campos.entrega_franja = franja;
       const esEnvio = String(ped.canal) === 'domicilio';
       const igual = (a: unknown, b: unknown) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
-      if (tipo === 'domicilio' && direccion && esEnvio && !igual(direccion, ped.destino_direccion)) campos.destino_direccion = direccion;
-      const pasaA: 'envio' | 'retiro' | null = tipo === 'domicilio' && !esEnvio && direccion ? 'envio' : tipo === 'pickup' && esEnvio ? 'retiro' : null;
-      const otraEntrega = pasaA === 'envio' ? `Pidió envío a ${direccion} (era para retirar)` : pasaA === 'retiro' ? 'Pidió retirarlo en la sucursal (era con envío)' : '';
+      const sinCambios = { out: { ok: true, codigo, aviso: `El pedido ${codigo} ya está confirmado y no cambia nada: no armes otro resumen ni repitas la confirmación. Si preguntó algo, contestalo en una línea; si no, no_contestar.` } };
+      // RETIRO ↔ ENVÍO DE VERDAD (12/12/2026, Nadina, PICKUP-85E43F341D9E): el pedido cambia en la base
+      // (editar_pedido) y Envíos lo ve. Antes quedaba una nota al equipo para cambiarlo a mano, que nadie
+      // podía hacer, y al cliente le llegaba «está listo para retirar».
+      if (tipo === 'domicilio' && !esEnvio) {
+        // sin dirección: la de su último envío; si no hay, se le pide (sigue para retirar hasta que la pase)
+        if (!/[a-záéíóúñ]/i.test(direccion) || !/\d/.test(direccion)) direccion = String((await this.identificarCliente(telefono).catch(() => null as any))?.ultimoEnvio?.direccion ?? '').trim();
+        if (!direccion) return { out: { ok: true, codigo, aviso: `Pidió envío y falta la dirección: el pedido ${codigo} sigue para retirar hasta que la pase. La respuesta la arma el sistema.` }, respuesta: PIDE_LA_DIRECCION };
+        // el mínimo del envío, como en el resumen (25/9/2026)
+        if (Number(ped.total) < envioMinimo()) return { out: { ok: true, codigo, aviso: 'No llega al mínimo del envío: sigue para retirar. La respuesta la arma el sistema.' }, respuesta: `El envío es para pedidos desde $${pesos(envioMinimo())}: el pedido ${codigo} queda para retirar en la sucursal Saint Thomas.` };
+        campos.canal = 'domicilio';
+        campos.destino_direccion = direccion;
+      } else if (tipo === 'pickup' && esEnvio) {
+        // a retiro solo si ELLA lo pide: un «pickup» del modelo por costumbre no le saca el envío
+        if (pideRetirar(textoCliente)) campos.canal = 'pickup';
+      } else if (tipo === 'domicilio' && direccion && esEnvio && !igual(direccion, ped.destino_direccion)) campos.destino_direccion = direccion;
       const nota = notasSinPagado(campoLimpio(input?.notas));
       const notaNueva = nota && !String(ped.notas ?? '').toLowerCase().includes(nota.toLowerCase()) ? nota : '';
-      const agregar = [otraEntrega, notaNueva].filter(Boolean);
-      if (agregar.length) campos.notas = [String(ped.notas ?? '').trim(), ...agregar].filter(Boolean).join(' · ').slice(0, 2000);
+      if (notaNueva) campos.notas = [String(ped.notas ?? '').trim(), notaNueva].filter(Boolean).join(' · ').slice(0, 2000);
 
-      if (!renglones.length && !Object.keys(campos).length) {
-        return { out: { ok: true, codigo, aviso: `El pedido ${codigo} ya está confirmado y no cambia nada: no armes otro resumen ni repitas la confirmación. Si preguntó algo, contestalo en una línea; si no, no_contestar.` } };
-      }
+      if (!renglones.length && !Object.keys(campos).length) return sinCambios;
       const { data, error } = await this.db.rpc('editar_pedido', { p_pedido: ped.id, p_renglones: renglones, p_campos: campos, p_usuario: null });
       if (error || !data) {
         const msg = String(error?.message ?? 'sin respuesta');
@@ -3860,14 +3906,20 @@ export class BotService {
         return { out: { ok: true, codigo, aviso: 'El cambio quedó avisado al local. La respuesta la arma el sistema.' }, respuesta: `Listo, lo anoté para el pedido ${codigo}: lo ve el local.` };
       }
       const r: any = data;
+      // la base dice que no cambió nada: no se le repite nada (si preguntó algo, lo contesta el modelo)
+      if (!Number(r.cambios)) return sinCambios;
+      // LO QUE SE LE DICE ES LO QUE QUEDÓ (12/12/2026): canal, dirección y total, de lo que devolvió la base
+      const despues: Record<string, unknown> = r.despues && typeof r.despues === 'object' ? r.despues : {};
+      const canal = 'canal' in despues ? (despues.canal === 'domicilio' ? 'domicilio' : 'pickup') : null;
+      const direccionQuedo = 'destino_direccion' in despues || canal === 'domicilio' ? String(r.direccion ?? despues.destino_direccion ?? '').trim() : '';
       const respuesta = respuestaCambioEnElConfirmado({
         codigo, productos: (Array.isArray(r.productos) ? r.productos : []).map((x: any) => ({ nombre: String(x?.nombre ?? ''), antes: Number(x?.antes), despues: Number(x?.despues) })),
-        direccion: campos.destino_direccion ?? null, pasaA, direccionPedida: direccion,
+        canal, direccion: canal === 'pickup' ? null : direccionQuedo || null,
         dia: campos.entrega_fecha ? diaLegible(campos.entrega_fecha) : null, franja: campos.entrega_franja ?? null,
         nota: notaNueva || null, total: Number(r.total), totalAntes: Number(r.totalAntes), pesos,
       });
       this.log.log(`pedido ${codigo} (ya confirmado) cambiado por lo que mandó ${telefono}: ${respuesta}`);
-      await this.db.from('bot_notas_equipo').insert({ linea, telefono, nota: `Pedido ${codigo}: el cliente lo cambió por WhatsApp después de confirmarlo. ${respuesta.replace(/^Listo, anotado en el pedido \S+\.\s*/, '')}${pasaA ? ' OJO: cambiá a mano retiro/envío.' : ''}`.slice(0, 500) }).then(() => null, () => null);
+      await this.db.from('bot_notas_equipo').insert({ linea, telefono, nota: `Pedido ${codigo}: el cliente lo cambió por WhatsApp después de confirmarlo. ${respuesta.replace(/^Listo, anotado en el pedido \S+\.\s*/, '')}`.slice(0, 500) }).then(() => null, () => null);
       return { out: { ok: true, codigo, total: Number(r.total), aviso: `El pedido ${codigo} ya estaba confirmado: el cambio quedó en ese pedido. No prepares otro ni pidas confirmación. La respuesta la arma el sistema.` }, respuesta };
     } catch (e: any) {
       this.log.warn(`anotarEnElConfirmado ${telefono}: ${e?.message ?? e}`);
@@ -3975,6 +4027,11 @@ export class BotService {
       if (aceptaConAgregado && (siConAgregado(sinCuando) || cambiaLaModalidad(sinCuando, q?.tipo))) {
         throw new BadRequestException('NO se creó el pedido: el cliente cambió algo con su sí (productos, cantidades o la entrega). Llamá preparar_pedido con el pedido cambiado y ya_confirmo true: queda confirmado con el cambio, sin volver a preguntar.');
       }
+      // ENVÍO SIN DIRECCIÓN (12/12/2026): el sí no alcanza, sin dirección no sale. Se le pide (una
+      // línea) y con la dirección queda confirmado. Antes el envío pasaba solo a retiro.
+      if (q && q.tipo === 'domicilio' && !/\d/.test(String(q.direccion ?? ''))) throw new BadRequestException(FALTA_LA_DIRECCION);
+      // NO DIJO SI RETIRA O SE LO ENVIAMOS (12/12/2026): sin eso no hay ticket de retiro ni de envío
+      if (q && q.tipo !== 'pickup' && q.tipo !== 'domicilio') throw new BadRequestException(FALTA_LA_ENTREGA);
       // a la base le llega lo que escribió el cliente («dale · Joya, sí» si no empieza con un sí que ella conozca)
       if (acepta.modo === 'si') confirmacionParaLaBase = acepta.paraLaBase;
       if (q && !error) {
