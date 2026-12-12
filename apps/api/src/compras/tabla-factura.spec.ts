@@ -12,6 +12,15 @@ describe('papelDeLectura: el renglón como está impreso', () => {
     expect(cuentaDelPapel(p)).toMatchObject({ unidades: 36, cierra: true });
   });
 
+  // 12/12/2026, Marina Mapaca 0001-00287345: el lector vio «1 bulto | 1 suelta» de los Doritos ×14 y puso
+  // como precio el total del renglón. Se registraron 15 ($5.076,74 c/u, igual que el 19/11); la cuenta
+  // del renglón los abría como una caja de 14 y perdía la suelta.
+  it('bultos Y sueltas leídos juntos no se tiran aunque la cuenta no cierre (Doritos 200g ×14 de Marina Mapaca)', () => {
+    const p = papelDeLectura(lectura(1, 76151.1, 76151.1, { bultos: 1, unidadesSueltas: 1, unidadesPorBulto: 14, interpretado: { decision: 'bulto_pendiente', cantidad: 1, unidadesPorBulto: 14 } }));
+    expect(p).toMatchObject({ bultos: 1, uxb: 14, sueltas: 1 });
+    expect(cuentaDelPapel(p)).toMatchObject({ unidades: 15, cierra: false });
+  });
+
   it('si los bultos leídos no cierran, sigue mirando la cantidad como antes', () => {
     const p = papelDeLectura(lectura(5, 1439.61, 51825.82, { bultos: 2, unidadesPorBulto: 8, bonificacionPct: 10 }));
     expect(p).toMatchObject({ bultos: 5, uxb: 8, sueltas: 0 });
