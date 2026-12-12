@@ -27,7 +27,7 @@ export type VentasLeidas = {
   otrasSucursales: string[];
 };
 
-const llave = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+export const llave = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
 export function numeroDelLocal(s: string | undefined): number {
   const t = String(s ?? '').trim();
@@ -50,11 +50,22 @@ export function corteDelLocal(s: string | undefined): string | null {
   return `${dia}T${(h?.[1] ?? '00').padStart(2, '0')}:${h?.[2] ?? '00'}:${h?.[3] ?? '00'}-03:00`;
 }
 
+// El sistema del local exporta en Windows-1252. Si un día sale en UTF-8 (o alguien lo
+// convirtió antes de subirlo), se lee igual: un Windows-1252 con una sola tilde no es
+// UTF-8 válido, así que no hay forma de confundirlos (12/12/2026; antes, un archivo ya
+// convertido «no traía las columnas»).
 export function textoDelArchivo(datos: ArrayBuffer | Uint8Array): string {
-  return new TextDecoder('windows-1252').decode(datos).replace(/^﻿/, '');
+  const bytes = datos instanceof Uint8Array ? datos : new Uint8Array(datos);
+  let texto: string;
+  try {
+    texto = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    texto = new TextDecoder('windows-1252').decode(bytes);
+  }
+  return texto.replace(/^\uFEFF/, '');
 }
 
-function columnas(encabezado: string, buscadas: Record<string, string[]>): Record<string, number> | null {
+export function columnas(encabezado: string, buscadas: Record<string, string[]>): Record<string, number> | null {
   const nombres = encabezado.split(';').map(llave);
   const salida: Record<string, number> = {};
   for (const [clave, opciones] of Object.entries(buscadas)) {

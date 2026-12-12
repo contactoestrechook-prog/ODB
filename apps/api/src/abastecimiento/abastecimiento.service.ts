@@ -12,8 +12,9 @@ import { enLotes, traerTodo } from '../comun/lotes';
 import { armarPropuestas, cantidadPedible, type Propuesta } from './propuesta';
 import { invalidarAbastecimiento, leerAbastecimiento } from './motor';
 import { claveNecesidad, contextoDeNecesidad, necesidadEnUnaLinea, ordenDeNivel, parteDeNecesidad, resumenDeNecesidad, sinTraspasos, type Necesidad, type ResumenNecesidad } from './necesidad';
-import { frenoDeTraspasos, leerFrescura, olvidarFrescura, type Frescura } from './frescura';
+import { frenoDeTraspasos, leerFrescura, nombreDeLocal, olvidarFrescura, type Frescura } from './frescura';
 import { controlContraElLocal, planDePuestaAlDia, type BasePuestaAlDia, type EntradaPuestaAlDia } from './puesta-al-dia';
+import { cuerpoParaLaBase, esElLocalDeLaLista, hayCambios, planDeCarga, type BaseArticulos, type BaseCarga, type Decision, type EntradaCarga, type PlanDeCarga } from './carga-del-local';
 import { esfuerzo, MODELO_PRINCIPAL, RAZONAMIENTO } from '../comun/modelos';
 import { unirConLoDicho } from '../comun/sin-repetir';
 
@@ -459,6 +460,165 @@ export class AbastecimientoService {
       this.log.error(`puesta al día ${plan.referencia}: ${control.sinExplicar.length} productos distintos al archivo del local sin motivo (${control.sinExplicar.slice(0, 5).map((d) => `${d.sku} ${d.nucleo}≠${d.esperado}`).join(', ')})`);
     }
     return { ...(data as any), resumen: plan.resumen, avisos: plan.avisos, control: { ...control, sinExplicar: control.sinExplicar.slice(0, 30), cantidadSinExplicar: control.sinExplicar.length } };
+  }
+
+  // ---------- actualizar stock y precios con los archivos del local (carga-del-local.ts) ----------
+  // 12/12/2026: la carga que hacía MetoGroup en una sesión la hace un dueño desde
+  // «Actualizar stock y precios». Mismas reglas, una por una (ver carga-del-local.ts).
+
+  // Lo que llega de la pantalla, revisado: el navegador ya leyó los archivos del sistema
+  // del local y manda los artículos, el stock, las barras y las ventas resumidas por día.
+  private entradaCarga(b: any): EntradaCarga {
+    const sucursalId = String(b?.sucursalId ?? '').trim();
+    if (!/^[0-9a-f-]{36}$/i.test(sucursalId)) throw new BadRequestException('Falta el local');
+    if (!Array.isArray(b?.stock) || !Array.isArray(b?.articulos)) throw new BadRequestException('Faltan el archivo de stock o el de artículos');
+    const ventas = b?.ventas ?? null;
+    const barras = b?.barras ?? null;
+    if ((ventas && !Array.isArray(ventas)) || (barras && !Array.isArray(barras))) throw new BadRequestException('No se entendieron los archivos');
+    if (b.stock.length > 50_000 || b.articulos.length > 50_000 || (ventas?.length ?? 0) > 300_000 || (barras?.length ?? 0) > 150_000) {
+      throw new BadRequestException('Los archivos traen más renglones de los que se esperan de un local');
+    }
+    const texto = (v: unknown, largo = 200) => String(v ?? '').trim().slice(0, largo);
+    const numero = (v: unknown) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+    const decisiones: Record<string, Decision> = {};
+    for (const [codigo, d] of Object.entries(b?.decisiones ?? {})) if (d === 'mismo' || d === 'otro') decisiones[texto(codigo, 40)] = d;
+    return {
+      sucursalId,
+      corte: String(b?.corte ?? ''),
+      stock: b.stock.map((f: any) => ({ codigo: texto(f?.codigo, 40), cantidad: Number(f?.cantidad) })).filter((f: any) => f.codigo && Number.isFinite(f.cantidad)),
+      ventas: ventas && ventas.map((v: any) => ({ fecha: String(v?.fecha ?? '').slice(0, 10), codigo: texto(v?.codigo, 40), unidades: Number(v?.unidades) })).filter((v: any) => v.codigo && Number.isFinite(v.unidades)),
+      articulos: b.articulos.map((a: any) => ({ codigo: texto(a?.codigo, 40), nombre: texto(a?.nombre), rubro: texto(a?.rubro, 120), iva: numero(a?.iva), costo: numero(a?.costo), precio: numero(a?.precio), plu: texto(a?.plu, 40) })).filter((a: any) => a.codigo),
+      barras: barras && barras.map((x: any) => ({ codigo: texto(x?.codigo, 40), barra: texto(x?.barra, 40), unidades: Number(x?.unidades) || 0 })).filter((x: any) => x.codigo && x.barra),
+      decisiones,
+    };
+  }
+
+  // Productos, precio vigente y barras, en una sola lectura (carga_del_local_base).
+  private async baseArticulos(): Promise<BaseArticulos> {
+    const { data, error } = await this.db.rpc('carga_del_local_base');
+    if (error) throw new BadRequestException(error.message);
+    const d = (data ?? {}) as { productos?: any[][]; precios?: Record<string, unknown>; a_mano?: string[]; barras?: Record<string, string> };
+    if (!Array.isArray(d.productos) || !d.productos.length) throw new BadRequestException('No pude leer el catálogo: probá de nuevo');
+    return {
+      productos: d.productos.map((p) => ({ id: p[0], sku: p[1], nombre: p[2], codigo_legacy: p[3], activo: !!p[4], costo: p[5] == null ? null : Number(p[5]), categoria_id: p[6], plu: p[7] })),
+      precios: new Map(Object.entries(d.precios ?? {}).map(([id, v]) => [id, Number(v)])),
+      preciosAMano: new Set(d.a_mano ?? []),
+      barras: new Map(Object.entries(d.barras ?? {})),
+    };
+  }
+
+  // Cómo está la base para ese local. El catálogo y los precios solo se leen si ese local
+  // manda la lista (Sant Thomas).
+  private async baseCarga(sucursalId: string, movidoDesde?: string) {
+    const { data: suc, error } = await this.db.from('sucursales').select('id, nombre, activa').eq('id', sucursalId).maybeSingle();
+    if (error) throw new BadRequestException(error.message);
+    if (!suc || !(suc as any).activa) throw new BadRequestException('No existe ese local');
+    const mandaLaLista = esElLocalDeLaLista((suc as any).nombre);
+    const [puesta, articulos] = await Promise.all([this.basePuestaAlDia(sucursalId, movidoDesde), mandaLaLista ? this.baseArticulos() : Promise.resolve(null)]);
+    const base: BaseCarga = { puesta, articulos };
+    return { base, local: { sucursalId, nombre: nombreDeLocal((suc as any).nombre) } };
+  }
+
+  // Lo que ve el dueño antes de aplicar: cada número con su lista entera atrás.
+  private vistaDeCarga(plan: PlanDeCarga, local: { sucursalId: string; nombre: string }, sinVentas: boolean) {
+    const producto = new Map(plan.productos.map((p) => [p.id, p]));
+    const a = plan.articulos;
+    const { mayores: _mayores, ...stock } = plan.puesta.resumen.stock;
+    return {
+      local, mandaLaLista: !!a, referencia: plan.puesta.referencia, corte: plan.puesta.corte,
+      frenos: plan.frenos, avisos: plan.avisos, hayCambios: hayCambios(plan),
+      stock: {
+        ...stock,
+        cambios: [...plan.puesta.stock]
+          .sort((x, y) => Math.abs(y.objetivo - y.antes) - Math.abs(x.objetivo - x.antes))
+          .map((s) => ({ sku: producto.get(s.producto_id)?.sku ?? '', nombre: producto.get(s.producto_id)?.nombre ?? '', antes: s.antes, queda: s.objetivo, local: s.crack, reservado: s.reservado })),
+      },
+      ventas: { ...plan.puesta.resumen.ventas, sinArchivo: sinVentas },
+      precios: a ? a.precios.map(({ sku, nombre, antes, precio, costo, ojo, aMano }) => ({ sku, nombre, antes, precio, costo, ojo, aMano })) : null,
+      nuevos: a ? a.altas.map(({ codigo, nombre, precio, stock: cuanto, barras, categoria_id }) => ({ codigo, nombre, precio, stock: cuanto, barras: barras.length, sinCategoria: !categoria_id })) : null,
+      unidos: a ? a.unidos.map(({ codigo, nombreLocal, sku, nombreNucleo, motivo }) => ({ codigo, nombreLocal, sku, nombreNucleo, motivo })) : [],
+      dudas: a ? a.dudas.map(({ codigo, nombreLocal, precio, sku, nombreNucleo, ocupado }) => ({ codigo, nombreLocal, precio, sku, nombreNucleo, ocupado })) : [],
+      barras: a ? { nuevas: a.barrasNuevas.length, deCaja: a.barrasDeCaja.length } : null,
+      costos: a ? a.costos.length : 0,
+      fuera: a ? a.fuera : null,
+      repetidos: plan.repetidos,
+      soloEnEsteLocal: plan.soloEnEsteLocal,
+    };
+  }
+
+  // De cuándo es lo cargado en cada local y las últimas cargas, con quién las hizo.
+  async estadoDeCarga() {
+    const [locales, cargas] = await Promise.all([
+      leerFrescura(this.db),
+      this.db.from('auditoria')
+        .select('id, creado_en, accion, entidad_id, usuario_id, sucursal_id:datos_despues->>sucursal_id, corte:datos_despues->>corte, stock_ajustes:datos_despues->stock_ajustes, ventas_renglones:datos_despues->ventas_renglones, precios:datos_despues->precios, altas:datos_despues->altas, unidos:datos_despues->unidos')
+        .in('accion', ['puesta_al_dia_aplicada', 'carga_del_local_aplicada']).order('id', { ascending: false }).limit(60),
+    ]);
+    if (cargas.error) throw new BadRequestException(cargas.error.message);
+    const filas = (cargas.data ?? []) as any[];
+    const puestas = filas.filter((f) => f.accion === 'puesta_al_dia_aplicada');
+    const articulosDe = new Map(filas.filter((f) => f.accion === 'carga_del_local_aplicada').map((f) => [`${f.sucursal_id}|${f.entidad_id}`, f]));
+    const ids = [...new Set(puestas.map((f) => f.usuario_id).filter(Boolean))];
+    const { data: usuarios } = ids.length ? await this.db.from('usuarios').select('id, nombre').in('id', ids) : { data: [] as any[] };
+    const quien = new Map(((usuarios ?? []) as any[]).map((u) => [u.id, String(u.nombre ?? '').replace(/\s*\(.*\)\s*$/, '')]));
+    const localDe = new Map(locales.map((l) => [l.sucursalId, l.sucursal]));
+    return {
+      locales: locales.map((l) => {
+        const ultima = puestas.find((f) => f.sucursal_id === l.sucursalId);
+        return {
+          sucursalId: l.sucursalId, nombre: l.nombre, sucursal: l.sucursal, ventasHasta: l.ventasHasta, mandaLaLista: esElLocalDeLaLista(l.nombre),
+          ultimoCorte: (ultima?.corte as string | undefined) ?? null, cargadoEn: (ultima?.creado_en as string | undefined) ?? null,
+        };
+      }),
+      ultimas: puestas.slice(0, 10).map((f) => {
+        const art = articulosDe.get(`${f.sucursal_id}|${f.entidad_id}`);
+        return {
+          id: f.id, cuando: f.creado_en, quien: quien.get(f.usuario_id) ?? null, local: localDe.get(f.sucursal_id) ?? '', corte: f.corte ?? null,
+          stock: Number(f.stock_ajustes ?? 0), ventas: Number(f.ventas_renglones ?? 0),
+          precios: art ? Number(art.precios ?? 0) : null, nuevos: art ? Number(art.altas ?? 0) + Number(art.unidos ?? 0) : null,
+        };
+      }),
+    };
+  }
+
+  // Solo lee: qué cambiaría.
+  async simularCarga(b: any) {
+    const entrada = this.entradaCarga(b);
+    const { base, local } = await this.baseCarga(entrada.sucursalId);
+    return this.vistaDeCarga(planDeCarga(entrada, base), local, !entrada.ventas);
+  }
+
+  // Vuelve a armar el plan con lo que hay en ese momento y lo aplica, todo o nada
+  // (función aplicar_carga_del_local de la base). Después lo controla contra los archivos.
+  async aplicarCarga(b: any, usuarioId?: string) {
+    const entrada = this.entradaCarga(b);
+    const leidoEn = new Date().toISOString();
+    const { base, local } = await this.baseCarga(entrada.sucursalId);
+    const plan = planDeCarga(entrada, base);
+    if (plan.frenos.length) throw new BadRequestException(plan.frenos.join(' '));
+    if (plan.articulos?.dudas.length) throw new BadRequestException('Antes de aplicar hay que contestar si los productos parecidos son el mismo o son otro.');
+    if (!hayCambios(plan)) throw new BadRequestException('Con estos archivos no hay nada para cambiar.');
+    const { data, error } = await this.db.rpc('aplicar_carga_del_local', { p_plan: cuerpoParaLaBase(plan), p_usuario: usuarioId ?? null });
+    if (error) throw new BadRequestException(error.message);
+    // cambiaron el stock, las ventas y los precios: la próxima lectura va a la base
+    invalidarAbastecimiento();
+    olvidarFrescura();
+    const hecho = (data ?? {}) as Record<string, unknown>;
+    this.log.log(`carga del local ${plan.puesta.referencia} (${local.nombre}): ${hecho.stock_ajustes ?? 0} ajustes de stock, ${hecho.ventas_renglones ?? 0} renglones de venta, ${hecho.precios ?? 0} precios, ${hecho.altas ?? 0} altas, ${hecho.unidos ?? 0} unidos`);
+    // La carga no se da por buena hasta compararla con los archivos: el stock, producto por
+    // producto, y los artículos volviendo a armar el plan (no tiene que quedar nada).
+    const despues = await this.baseCarga(entrada.sucursalId, leidoEn);
+    const otraVez = planDeCarga(entrada, despues.base);
+    const control = controlContraElLocal(otraVez.entradaPuesta, { ...despues.base.puesta, productos: otraVez.productos });
+    const a = otraVez.articulos;
+    const quedo = a ? { precios: a.precios.length, nuevos: a.altas.length + a.unidos.length + a.dudas.length, barras: a.barrasNuevas.length + a.barrasDeCaja.length } : null;
+    if (control.sinExplicar.length || (quedo && (quedo.precios || quedo.nuevos || quedo.barras))) {
+      this.log.error(`carga del local ${plan.puesta.referencia}: no quedó igual a los archivos (${control.sinExplicar.length} de stock sin explicar; ${JSON.stringify(quedo)})`);
+    }
+    return {
+      ...hecho, local, corte: plan.puesta.corte,
+      control: { comparados: control.comparados, iguales: control.iguales, explicados: control.explicados, sinExplicar: control.sinExplicar.slice(0, 30), cantidadSinExplicar: control.sinExplicar.length, quedo },
+    };
   }
 
   // La lista de la pantalla y del agente: la fila de siempre más su contexto.

@@ -156,3 +156,34 @@ Trampas del día:
   proveedor a Domain Bousquet y a Gin Bombay Sunset.
 - Desde la Mac, si `simular-csv.py` corta con `IncompleteRead` aunque reintente, es el
   proxy del sandbox: correrlo fuera del sandbox.
+
+## Desde el 12/12/2026 la carga la hacen los dueños: «Actualizar stock y precios»
+
+Leandro, 12/12/2026: «un módulo para que puedan subir ellos archivos como los que subo por acá y se
+actualice stock y lista de precios, solo dueños lo pueden hacer, tiene que funcionar a la perfección».
+
+- Pantalla: Productos › «Actualizar stock y precios» (`/actualizar-stock`, solo rol dueño). Se eligen
+  todos los archivos de la bajada juntos; cada uno se reconoce por sus columnas
+  (`apps/admin/app/lib/carga-del-local.ts`). Se usan stock, artículos, ventas y códigos de barras.
+- Reglas: `apps/api/src/abastecimiento/carga-del-local.ts` y `vincular.ts`. Son las secciones 1 a 5
+  de `simular-csv.py` (productos nuevos, unir en vez de duplicar, precios, barras) más
+  `puesta-al-dia.ts` (stock y ventas), con la regla de precios del 7/12 ya adentro: el Crack manda sin
+  interpretar; solo quedan afuera los $0 / $0,01 y los códigos que el Crack repite.
+- Base: `db/migracion-carga-del-local.sql` (`carga_del_local_base` y `aplicar_carga_del_local`, que
+  primero llama a `aplicar_puesta_al_dia`). Queda en auditoría `puesta_al_dia_aplicada` (stock y
+  ventas, como siempre) y `carga_del_local_aplicada` (precios, altas, unidos y barras, con el detalle
+  para deshacer). Con `p_ensayo = true` hace todo y lo vuelve atrás.
+- Lo que cambia respecto de los scripts:
+  - el posible duplicado no se da de alta «y a la planilla»: se le pregunta al dueño si es el mismo;
+  - un precio cambiado a mano en NÚCLEO después de la última carga se le muestra antes de aplicar;
+  - la barra que el Crack tiene en dos artículos no se le da al primero: no se carga;
+  - se controla que los archivos sean de la misma bajada (artículos y stock traen los mismos códigos)
+    y del mismo local (stock y ventas);
+  - los archivos se leen en Windows-1252 o en UTF-8, indistinto.
+- Probado el 12/12 contra las cargas reales del 3/12, el 7/12 y el 11/12 (planes en auditoría 1789,
+  1827 y 1855), con la base como estaba antes de cada una: mismas altas, mismos productos unidos,
+  mismos precios y mismas barras.
+- **Siguen yendo por estos scripts** (MetoGroup): clientes, saldos e historiales de cuenta corriente,
+  compras por cliente y el espejo de proveedores. La pantalla no los toca. Para esa parte,
+  `simular-csv.py` se sigue usando igual; si el stock y los precios ya los cargó un dueño, del plan
+  se usan solo las secciones 6 a 9.

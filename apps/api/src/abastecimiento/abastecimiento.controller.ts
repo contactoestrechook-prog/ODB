@@ -41,18 +41,24 @@ export class AbastecimientoController {
     });
   }
 
-  // Poner al día el stock y las ventas de un local con los archivos de su
-  // sistema (11/11/2026). Cambia el stock de miles de productos: solo el dueño.
+  // Actualizar stock y precios con los archivos del sistema del local (12/12/2026).
+  // Cambia el stock de miles de productos y la lista de precios: solo el dueño.
   @Roles('dueno')
-  @Post('puesta-al-dia/simular')
-  simularPuestaAlDia(@Body() b: unknown) {
-    return this.abastecimiento.simularPuestaAlDia(b);
+  @Get('carga/estado')
+  estadoDeCarga() {
+    return this.abastecimiento.estadoDeCarga();
   }
 
   @Roles('dueno')
-  @Post('puesta-al-dia/aplicar')
-  aplicarPuestaAlDia(@Body() b: unknown, @Req() req: any) {
-    return this.abastecimiento.aplicarPuestaAlDia(b, req.usuario?.sub);
+  @Post('carga/simular')
+  simularCarga(@Body() b: unknown) {
+    return this.abastecimiento.simularCarga(b);
+  }
+
+  @Roles('dueno')
+  @Post('carga/aplicar')
+  aplicarCarga(@Body() b: unknown, @Req() req: any) {
+    return this.abastecimiento.aplicarCarga(b, req.usuario?.sub);
   }
 
   @Roles('comprador', 'gerente', 'dueno')

@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BotonMicrofono } from './BotonMicrofono';
 import { NotaDePedido, type Armada, type EstadoNota, type Propuesta } from './NotaDePedido';
-import { PuestaAlDia } from './PuestaAlDia';
 import { Aviso, Boton, BotonLink, Cargando, Chips, CLASES_ENTRADA, type DetallePlaca, Entrada, Etiqueta, FOCO, PlacaRoja, Tarjeta, TarjetaCabecera, TextoClaro, unir, Vacio } from './kit';
 import { fecha as fechaFmt, numero } from '../lib/formato';
 import { filtrarPorBusqueda } from '../lib/busqueda';
@@ -257,9 +256,17 @@ export function AbastecimientoPanel({ esDueno = false }: { esDueno?: boolean }) 
         )}
       </Tarjeta>
 
-      {/* cambia el stock de miles de productos: solo el dueño */}
+      {/* el stock y las ventas se ponen al día desde «Actualizar stock y precios» (12/12/2026): solo el dueño */}
       {esDueno && resumen?.frescura && resumen.frescura.length > 0 && (
-        <PuestaAlDia locales={resumen.frescura} onAplicada={() => { setRecargarResumen((n) => n + 1); setRecargar((n) => n + 1); }} />
+        <Tarjeta className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="mr-auto min-w-0">
+            <p className="text-sm font-semibold text-tinta">De cuándo son el stock y las ventas</p>
+            <p className="mt-0.5 text-xs text-tinta/70">
+              {resumen.frescura.map((l) => `${l.sucursal}: stock al ${l.stockAl ? fechaFmt(l.stockAl, 'completa') : '—'}, ventas hasta el ${l.ventasHasta ? fechaFmt(l.ventasHasta, 'completa') : '—'}`).join(' · ')}
+            </p>
+          </div>
+          <BotonLink href="/actualizar-stock" variante="secundario" tamano="chico">Actualizar stock y precios</BotonLink>
+        </Tarjeta>
       )}
 
       {resumen?.frenoTraspasos && (

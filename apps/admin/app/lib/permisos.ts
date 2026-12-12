@@ -192,7 +192,8 @@ export function landingDe(rol?: Roles): string {
 // RESPONDE (el monitor del bot de WhatsApp) es de los dueños: ahí están las
 // conversaciones completas de los clientes.
 // /caja-dueno: además, el permiso propio caja_dueno (lo decide la API, 25/11/2026)
-const RUTAS_SOLO_DUENO = ['/whatsapp', '/responde', '/caja-dueno'];
+// '/actualizar-stock' (12/12/2026): cambia el stock y la lista de precios de todo el catálogo
+const RUTAS_SOLO_DUENO = ['/whatsapp', '/responde', '/caja-dueno', '/actualizar-stock'];
 
 // La cola de firmas la mira dirección. Un comprador que la viera solo se
 // llevaría un 403 del API al entrar: el menú tiene que ofrecer lo que se puede

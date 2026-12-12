@@ -108,7 +108,12 @@ function sumarPorCodigo(filas: EntradaPuestaAlDia['stock']) {
   return vistos;
 }
 
-export function planDePuestaAlDia(entrada: EntradaPuestaAlDia, base: BasePuestaAlDia, ahora = new Date()): PlanPuestaAlDia {
+/**
+ * `sinAvisosDeCodigos`: la carga del dueño (carga-del-local.ts) ya resolvió antes los
+ * códigos repetidos y los productos nuevos, y los explica ella con nombre y apellido:
+ * acá no se avisan de nuevo.
+ */
+export function planDePuestaAlDia(entrada: EntradaPuestaAlDia, base: BasePuestaAlDia, ahora = new Date(), opciones: { sinAvisosDeCodigos?: boolean } = {}): PlanPuestaAlDia {
   const frenos: string[] = [];
   const avisos: string[] = [];
   const corteMs = Date.parse(entrada.corte);
@@ -144,7 +149,7 @@ export function planDePuestaAlDia(entrada: EntradaPuestaAlDia, base: BasePuestaA
   let igualAlLocal = 0, conReservas = 0, negativosACero = 0;
   const vistos = sumarPorCodigo(entrada.stock);
   repetidos = entrada.stock.filter((f) => String(f.codigo ?? '').trim()).length - vistos.size;
-  if (repetidos) avisos.push(`${repetidos} código${repetidos === 1 ? ' viene' : 's vienen'} más de una vez en el archivo de stock: se suman sus cantidades.`);
+  if (repetidos && !opciones.sinAvisosDeCodigos) avisos.push(`${repetidos} código${repetidos === 1 ? ' viene' : 's vienen'} más de una vez en el archivo de stock: se suman sus cantidades.`);
   for (const [codigo, cantidad] of vistos) {
     const p = unico(codigo);
     if (!p) { sinProducto++; continue; }
@@ -196,7 +201,7 @@ export function planDePuestaAlDia(entrada: EntradaPuestaAlDia, base: BasePuestaA
     if (faltan.length) avisos.push(`El archivo de ventas no trae nada del ${faltan.join(', ')}. Si ese día el local abrió, el archivo está incompleto: no lo apliques.`);
   }
   if (ventasSinProducto) avisos.push(`${ventasSinProducto} renglones de venta son de códigos que NÚCLEO no tiene: no se cargan.`);
-  if (sinProducto) avisos.push(`${sinProducto} códigos del stock no son productos de NÚCLEO: entran con la carga completa del sistema del local (altas).`);
+  if (sinProducto && !opciones.sinAvisosDeCodigos) avisos.push(`${sinProducto} códigos del stock no son productos de NÚCLEO: entran con la carga completa del sistema del local (altas).`);
 
   return {
     sucursalId: entrada.sucursalId, referencia, corte: entrada.corte, stock, ventas,

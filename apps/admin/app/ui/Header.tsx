@@ -110,6 +110,8 @@ export const GRUPOS: Grupo[] = [
       { href: '/productos', label: 'Productos', icono: 'productos' },
       // el botón quedaba debajo de cientos de fotos y no se veía (Leandro, 1/12/2026)
       { href: '/productos/nuevo', label: 'Nuevo producto', icono: 'productos', soloRoles: ROLES_ALTA_PRODUCTO },
+      // los archivos del sistema del local: stock, precios y productos nuevos, de una (12/12/2026); solo dueños
+      { href: '/actualizar-stock', label: 'Actualizar stock y precios', icono: 'stock', soloRoles: ['dueno'] },
       { href: '/stock', label: 'Stock', icono: 'stock', familia: 'Stock' },
       { href: '/inventario', label: 'Inventario de producto', icono: 'analista', familia: 'Stock' },
       { href: '/arqueo', label: 'Arqueo de stock', icono: 'stock', familia: 'Stock' },
@@ -222,6 +224,7 @@ export const TITULOS: Record<string, { titulo: string; bajada: string }> = {
   '/precios': { titulo: 'Precios', bajada: 'Escaneá y mirá el precio de góndola · imprimí la etiqueta' },
   '/balanzas': { titulo: 'Balanzas', bajada: 'La lista de PLU con el precio de la caja, lista para cargar en las balanzas Kretz con iTegra' },
   '/stock': { titulo: 'Stock', bajada: 'Quiebres, reposición y vencimientos por sucursal' },
+  '/actualizar-stock': { titulo: 'Actualizar stock y precios', bajada: 'Subí los archivos del sistema del local y NÚCLEO queda con su stock y su lista de precios' },
   '/inventario': { titulo: 'Inventario de producto', bajada: 'Buscá un producto y mirá cuánto hay, cómo se movió, cuánto se vende y a cuánto se compra' },
   '/retiros-socios': { titulo: 'Retiros de socios', bajada: 'La mercadería que se lleva cada socio: sale del stock y queda a su nombre, al costo' },
   '/conteo': { titulo: 'Conteo de inventario', bajada: 'Contá el depósito y ajustá diferencias con autorización' },
