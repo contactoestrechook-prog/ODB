@@ -153,6 +153,12 @@ function papelLeido(raw: any, desc: number | null): Papel {
   if (uxb != null && bultosLeidos != null && bultosLeidos > 0) {
     const leido = { bultos: bultosLeidos, uxb, sueltas: sueltasLeidas, ...base };
     if (cuentaDelPapel(leido).cierra) return leido;
+    // BULTOS Y SUELTAS LEÍDOS JUNTOS NO SE TIRAN (12/12/2026, Marina Mapaca 0001-00287345, «DORITOS
+    // QUESO 200GX14»: el lector vio «1 bulto | 1 suelta» y puso como precio el total del renglón).
+    // Con las dos columnas a la vista, el papel es ese aunque la cuenta no cierre: lo decide una
+    // persona. Antes caía a «1 suelta» —que con el precio igual al importe cierra siempre— y la
+    // cuenta del renglón lo abría como una caja de 14: se perdía la suelta (se registró 15, bien).
+    if (sueltasLeidas > 0) return leido;
   }
   if (uxb != null && cant > 0) {
     const comoBulto = cuentaDelPapel({ bultos: cant, uxb, sueltas: 0, ...base });
