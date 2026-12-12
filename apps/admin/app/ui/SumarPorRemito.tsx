@@ -14,6 +14,7 @@ import { fecha, pesos } from '../lib/formato';
 import { conPuntos, montoParaCampo, numeroEscrito } from '../lib/montos';
 import { guardarSucursal } from '../lib/sucursal-habitual';
 import { cuantos } from '../lib/texto-claro';
+import { VenceMercaderia } from './VenceMercaderia';
 
 type Renglon = { sku: string; nombre: string; plu?: string | null; codigo_legacy?: string | null; cantidad: string; costo: string; margen: string; vencimiento: string };
 type Remarca = { margenPct: number | null; margenRubro: number | null; ultimoCosto: number | null };
@@ -348,7 +349,7 @@ export function SumarPorRemito({ proveedores, sucursales, sucursalInicial, onCer
           {renglones.length > 0 && (
             <div className={unir('hidden items-center gap-2 pr-11 text-xs font-semibold uppercase tracking-[0.08em] text-tinta/60 md:flex')}>
               <span className="flex-1">Producto</span><span className="w-20 text-right">Cant.</span><span className="w-28 text-right">Costo $</span>
-              {!sinProveedor && <span className="w-24 text-right">Remarc. %</span>}<span className="w-36">Vence</span>
+              {!sinProveedor && <span className="w-24 text-right">Remarc. %</span>}<span className="w-44">Vence</span>
             </div>
           )}
           {renglones.map((r, i) => {
@@ -384,9 +385,11 @@ export function SumarPorRemito({ proveedores, sucursales, sucursalInicial, onCer
                       title={info?.margenPct != null ? `La última vez se remarcó ${info.margenPct}%` : 'Sin remarcación previa con este proveedor: se usa la del rubro'} aria-label={`Remarcación de ${r.nombre}`} className={CAMPO_FILA} />
                   </label>
                 )}
-                <label className="md:w-36"><span className={ROTULO_FILA}>Vence (opcional)</span>
-                  <input type="date" value={r.vencimiento} onChange={(e) => cambiarRenglon(i, { vencimiento: e.target.value })} aria-label={`Vencimiento de ${r.nombre} (opcional)`} className={unir(CAMPO_FILA, 'text-left')} />
-                </label>
+                {/* el calendario o un toque: 15, 30, 45, 60 o 90 días (Leandro, 12/12/2026) */}
+                <div className="col-span-2 md:col-span-1 md:w-44">
+                  <VenceMercaderia valor={r.vencimiento} onCambiar={(v) => cambiarRenglon(i, { vencimiento: v })} nombre={r.nombre} campoClassName={CAMPO_FILA}
+                    rotulo={<span className={ROTULO_FILA}>Vence (opcional)</span>} />
+                </div>
                 <button type="button" onClick={() => setRenglones((rs) => rs.filter((_, j) => j !== i))} aria-label={`Quitar ${r.nombre}`} title="Quitar"
                   className={unir('hidden size-9 shrink-0 place-items-center rounded-full text-tinta/60 transition-colors hover:bg-marca-suave hover:text-marca-hondo md:grid', FOCO)}>
                   <IconoCerrar className="size-4" />
