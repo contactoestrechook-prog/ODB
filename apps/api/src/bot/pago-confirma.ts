@@ -118,7 +118,8 @@ export function conDatosDePago(resumen: string, datosPago?: string | null): stri
   const r = String(resumen ?? '').trimEnd();
   const datos = String(datosPago ?? '').trim();
   if (!datos || !r) return resumen;
-  const m = /¿\s*lo confirmo\?\s*$/i.exec(r);
+  // la última línea del resumen: «¿Lo confirmo?» o, si falta saberlo, a nombre de quién (13/12/2026)
+  const m = /(?:¿\s*lo confirmo\?|¿\s*a nombre de qui[eé]n lo anoto\?)\s*$/i.exec(r);
   if (!m) return resumen;
   if (r.includes(datos)) return resumen;
   return `${r.slice(0, m.index).trimEnd()}\n${datos}\n${r.slice(m.index)}`;

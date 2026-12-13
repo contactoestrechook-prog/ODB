@@ -278,6 +278,8 @@ export function textoDeAsignado(p: PedidoParaAviso, opciones: { nombre?: string 
     `${nombre ? `${nombre}, te` : 'Te'} asignaron este pedido para armar.`,
     entregaDe(p),
     `${ficha.rotuloQuien}: ${ficha.quien}${ficha.telefono ? ` · ${ficha.telefono}` : ''}`,
+    // el cliente como figura en su ficha, si quien retira es otro nombre (13/12/2026)
+    ficha.cliente ? `Cliente: ${ficha.cliente}` : null,
     `Pago: ${ficha.pago}`,
     ...(opciones.conRenglones ? renglones : []),
     ficha.notas ? `Notas: ${ficha.notas.slice(0, 300)}` : null,

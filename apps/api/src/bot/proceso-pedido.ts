@@ -1,4 +1,7 @@
-import { contieneMonto } from './cierre-con-dato';
+import { aceptaElResumen, contieneMonto, nombreDeQuienRetira } from './cierre-con-dato';
+import { esNombreDePersona } from '../comun/nombre-persona';
+
+export { esNombreDePersona };
 // ============================================================
 // EL PEDIDO POR WHATSAPP EN CUATRO PASOS (Leandro, 3/12/2026, con CANDADO: proceso-pedido.spec.ts
 // frena la publicación si se rompe).
@@ -10,10 +13,18 @@ import { contieneMonto } from './cierre-con-dato';
 //   2) lo que no hay va arriba del resumen, en una línea («De esto no tengo: …»);
 //   3) el resumen va una sola vez: lista con precios, total, entrega y «¿Lo confirmo?»;
 //   4) el OK lo confirma y entra al sistema: «Listo, pedido X confirmado.»
-// El nombre que el cliente no dijo no se le pregunta: lo completa entregaPorDefecto. Si retira o se
-// lo enviamos SÍ (Juan Pablo y Leandro, 12/12/2026: «debería consultarle si es para envío o pick up,
-// no asumirlo»; «que pregunte antes de generar el ticket»): el resumen lo pregunta en su última línea
-// en vez de «¿Lo confirmo?», y lo que contesta confirma el pedido.
+// El nombre que el cliente no dijo lo completa entregaPorDefecto (su ficha, su último envío o su
+// WhatsApp). Si retira o se lo enviamos NO se supone (Juan Pablo y Leandro, 12/12/2026: «debería
+// consultarle si es para envío o pick up, no asumirlo»; «que pregunte antes de generar el ticket»):
+// el resumen lo pregunta en su última línea en vez de «¿Lo confirmo?», y lo que contesta confirma el
+// pedido.
+// EL NOMBRE, SI NO SE SABE, TAMBIÉN (Leandro, 13/12/2026: «necesito que les aparezca el nombre del
+// cliente y además el número de teléfono, porque si no se nos complica mucho al momento de tomar y de
+// entregar los pedidos»). Cuando no había ninguno, el sistema anotaba el teléfono como si fuera el
+// nombre: 6 de las últimas 10 picadas le llegaron a fiambrería como «Retira: 11 5782-0991». Un
+// teléfono no es un nombre (esNombreDePersona); sin nombre, el resumen termina en «¿A nombre de quién
+// lo anoto?» en vez de «¿Lo confirmo?», y lo que contesta confirma el pedido. Se pregunta una sola
+// vez por cliente: el nombre queda en su ficha. Sigue sin sumar vueltas: es la misma única pregunta.
 // Reemplaza la lista sin precios «hasta que el pedido esté completo» (10/10 y 2/12/2026).
 // ============================================================
 
@@ -27,11 +38,12 @@ export type EntregaDada = {
 };
 
 const direccionValida = (d: string) => /[a-záéíóúñ]/i.test(d) && /\d/.test(d);
-/** El nombre de WhatsApp sirve si es un nombre: no un teléfono ni «Cliente sin identificar». */
-const nombreUsable = (n: string | null | undefined) => {
-  const t = String(n ?? '').trim();
-  return t && !/\d{6,}/.test(t) && !/sin identificar/i.test(t) ? t : '';
-};
+const nombreUsable = (n: string | null | undefined) => (esNombreDePersona(n) ? String(n).trim() : '');
+// el de WhatsApp, además, sin un teléfono adentro («Cliente 1155554444»): como hasta ahora
+const nombreDeWhatsappUsable = (n: string | null | undefined) => (/\d{6,}/.test(String(n ?? '')) ? '' : nombreUsable(n));
+
+/** La pregunta cuando no se sabe a nombre de quién va el pedido (13/12/2026). */
+export const PREGUNTA_EL_NOMBRE = '¿A nombre de quién lo anoto?';
 
 /**
  * Retiro o envío, a nombre de quién y a qué dirección, con lo que dijo el cliente: envío pedido sin
@@ -55,7 +67,9 @@ export function entregaPorDefecto(d: EntregaDada): { tipo: 'pickup' | 'domicilio
   // NO DIJO SI RETIRA O SE LO ENVIAMOS (12/12/2026): no se supone nada; el resumen se lo pregunta
   if (!tipo) { direccion = ''; delEnvio = String(ultimo?.nombre ?? ''); }
   if (tipo === 'pickup') direccion = '';
-  const nombre = String(d.nombre ?? '').trim() || String(d.nombreFicha ?? '').trim() || delEnvio.trim() || nombreUsable(d.nombreWhatsapp);
+  // (13/12/2026) de cada fuente, solo lo que es un nombre: la ficha de quien compró sin decirlo quedó
+  // con su teléfono por nombre, y eso no se vuelve a usar. Sin ninguno queda vacío: el resumen lo pregunta.
+  const nombre = nombreUsable(d.nombre) || nombreUsable(d.nombreFicha) || nombreUsable(delEnvio) || nombreDeWhatsappUsable(d.nombreWhatsapp);
   return { tipo, nombre, direccion, sugerida: !tipo && ultimo ? String(ultimo.direccion).trim() : '' };
 }
 
@@ -63,6 +77,33 @@ export function entregaPorDefecto(d: EntregaDada): { tipo: 'pickup' | 'domicilio
 export function preguntaRetiraOEnvio(sugerida?: string | null): string {
   const s = String(sugerida ?? '').trim().replace(/\.+$/, '');
   return `¿Lo retirás en la sucursal Saint Thomas o te lo enviamos${s ? ` a ${s}` : ''}?`;
+}
+
+/**
+ * El nombre que el cliente contesta a «¿A nombre de quién lo anoto?» cuando esa es la última línea
+ * del último mensaje del bot: «Marcela», «A nombre de Marcela Gómez», «Soy Juan, gracias». null si el
+ * bot no preguntó eso o si lo que escribió no es un nombre y nada más (un «sí», una pregunta, un
+ * cambio del pedido, «mi marido»): eso lo lee el modelo. Con el nombre, el pedido se confirma sin
+ * pasar por el modelo (bot.service.ts), como el «sí» al «¿Lo confirmo?».
+ */
+export function nombreQueFaltaba(textoCliente: string, ultimoBot: string): string | null {
+  const ultimaLinea = String(ultimoBot ?? '').trim().split('\n').pop()?.trim() ?? '';
+  if (ultimaLinea !== PREGUNTA_EL_NOMBRE) return null;
+  const t = String(textoCliente ?? '').trim().replace(/[\s,.!]+(?:muchas gracias|gracias|por favor|porfa)[\s.!]*$/i, '').trim();
+  if (!t || t.length > 60 || t.includes('\n')) return null;
+  if (aceptaElResumen(t).modo === 'si') return null;
+  return nombreDeQuienRetira(t);
+}
+
+/**
+ * La última línea del resumen: «¿Lo confirmo?», o lo que falta saber para armar el ticket. Siempre
+ * UNA pregunta: si faltan las dos cosas, van juntas («¿Lo retirás… o te lo enviamos, y a nombre de
+ * quién lo anoto?»).
+ */
+export function ultimaLineaDelResumen(p: { sinEntrega?: boolean; sinNombre?: boolean; sugerida?: string | null }): string {
+  if (p.sinEntrega && p.sinNombre) return `${preguntaRetiraOEnvio(p.sugerida).replace(/\?$/, '')}, y a nombre de quién lo anoto?`;
+  if (p.sinEntrega) return preguntaRetiraOEnvio(p.sugerida);
+  return p.sinNombre ? PREGUNTA_EL_NOMBRE : '¿Lo confirmo?';
 }
 
 /** «2 × Medallón Berardi x 500 g», o solo el nombre si no trae cantidad. */
@@ -241,8 +282,12 @@ const PALABRAS_DEL_SI = '(?:s+i+p?|dale+|ok(?:ey|is)?|perfecto|listo+|joya|genia
 const RE_PREGUNTA_DE_LA_ENTREGA = /direcci[oó]n|\bcalle\b|domicilio|ubicaci[oó]n|\bzona\b|\bbarrio\b|\blote\b|\bpiso\b|\bdepto\b|entre calles|a nombre de qui[eé]n|qui[eé]n (?:lo |la |los |las )?(?:retira|recibe|pasa a buscar)|tu nombre|c[oó]mo te llam|qu[eé] d[ií]a|para cu[aá]ndo|a qu[eé] hora|qu[eé] horario|en qu[eé] franja|ma[nñ]ana o (?:a la )?tarde|\bretir\w*\b[^?]*\bo\b|\benv[ií]\w*\b[^?]*\bo\b/i;
 // lo que delata que el bot le ofreció otra cosa: el sí es a eso, no al pedido
 const RE_OFRECE_OTRA_COSA = /\bno (?:tengo|hay|nos queda)\b|sin stock|en lugar de|en vez de|te sirve|prefer[ií]s|\btengo (?:la|el|las|los)\b|quer[eé]s (?:que te (?:pase|anote|sume|cambie)|sumar|agregar|la\b|el\b|las\b|los\b|otr)/i;
-// el resumen abierto termina en «¿Lo confirmo?» o, si no dijo si retira o se lo enviamos, en esa pregunta (12/12/2026)
-const RE_LO_CONFIRMO_DEL_BOT = /¿\s*lo confirmo\s*\?|¿\s*lo retir[aá]s en la sucursal saint thomas o te lo enviamos[^?]*\?/i;
+// el resumen abierto termina en «¿Lo confirmo?» o, si no dijo si retira o se lo enviamos, en esa pregunta
+// (12/12/2026), o en «¿A nombre de quién lo anoto?» si no se sabe el nombre (13/12/2026)
+const RE_LO_CONFIRMO_DEL_BOT = /¿\s*lo confirmo\s*\?|¿\s*lo retir[aá]s en la sucursal saint thomas o te lo enviamos[^?]*\?|¿\s*a nombre de qui[eé]n lo anoto\s*\?/i;
+// esas mismas preguntas SOLAS (las que se le repiten a un «sí» pelado) no son el resumen: el resumen es
+// el de antes, con su total
+const esLaPreguntaSola = (m: string) => { const t = m.trim(); return t === PREGUNTA_EL_NOMBRE || t === preguntaRetiraOEnvio(); };
 
 /**
  * ¿El sí de ahora NO contesta al resumen que está a la vista? `delBot`: lo que dijo el bot (no una
@@ -252,7 +297,7 @@ const RE_LO_CONFIRMO_DEL_BOT = /¿\s*lo confirmo\s*\?|¿\s*lo retir[aá]s en la 
 export function noContestaAlResumen(delBot: string[], total: number): string {
   const msgs = (delBot ?? []).map((m) => String(m ?? ''));
   let i = -1;
-  for (let k = msgs.length - 1; k >= 0; k--) if (RE_LO_CONFIRMO_DEL_BOT.test(msgs[k])) { i = k; break; }
+  for (let k = msgs.length - 1; k >= 0; k--) if (RE_LO_CONFIRMO_DEL_BOT.test(msgs[k]) && !esLaPreguntaSola(msgs[k])) { i = k; break; }
   if (i < 0) return 'el bot no le pasó ese pedido';
   if (!contieneMonto(msgs[i], total)) return 'el último «¿Lo confirmo?» no es ese pedido';
   for (const m of msgs.slice(i + 1)) {

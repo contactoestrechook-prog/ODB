@@ -26,22 +26,27 @@ function armar() {
 }
 
 describe('retiro: el nombre de quien lo pasa a buscar', () => {
-  // (3/12/2026, el pedido en cuatro pasos: proceso-pedido.ts) el nombre ya no se pregunta: va el de su
-  // ficha, el de su último envío o el de su WhatsApp; si no hay ninguno, el resumen va sin nombre
-  it('sin nombre no se pregunta: va el de su WhatsApp', async () => {
+  // (3/12/2026, el pedido en cuatro pasos: proceso-pedido.ts) el nombre no se pregunta si se sabe: va
+  // el de su ficha, el de su último envío o el de su WhatsApp
+  it('sin nombre dicho no se pregunta si se sabe: va el de su WhatsApp', async () => {
     const { s, inserts } = armar();
     s.nombreDeContacto = jest.fn(async () => 'Vany Providencia');
     const out = await s.prepararPedido('111', 'pedidos', { tipo: 'pickup', nombre: '', items: [{ sku: 'picada', cantidad: 3 }] });
     expect(out.resumen).toMatch(/^Retiro en la sucursal Saint Thomas\. Retira Vany Providencia\.$/m);
+    expect(out.resumen.split('\n').pop()).toBe('¿Lo confirmo?');
     expect(inserts[0].nombre).toBe('Vany Providencia');
   });
 
-  it('el relleno del modelo no cuenta como nombre, y sin ninguno el resumen va igual, sin nombre', async () => {
-    const { s } = armar();
+  // (13/12/2026, Leandro: «necesito que les aparezca el nombre del cliente y además el número de
+  // teléfono») si no hay ninguno, el resumen se lo pregunta en su última línea, en vez de «¿Lo
+  // confirmo?». Del 3/12 al 13/12 iba sin nombre o, peor, con el teléfono como nombre.
+  it('el relleno del modelo no cuenta como nombre, y sin ninguno el resumen se lo pregunta', async () => {
+    const { s, inserts } = armar();
     s.nombreDeContacto = jest.fn(async () => 'Cliente sin identificar');
     const out = await s.prepararPedido('111', 'pedidos', { tipo: 'pickup', nombre: 'N/A', items: [{ sku: 'picada', cantidad: 3 }] });
-    expect(out.resumen).toMatch(/^Retiro en la sucursal Saint Thomas\.\n¿Lo confirmo\?$/m);
-    expect(out.resumen).not.toMatch(/N\/A|¿A nombre/);
+    expect(out.resumen).toMatch(/^Retiro en la sucursal Saint Thomas\.\n¿A nombre de quién lo anoto\?$/m);
+    expect(out.resumen).not.toMatch(/N\/A|¿Lo confirmo/);
+    expect(inserts[0].nombre).toBeNull();
   });
 
   it('con nombre, el resumen dice quién retira y la cotización lo guarda', async () => {

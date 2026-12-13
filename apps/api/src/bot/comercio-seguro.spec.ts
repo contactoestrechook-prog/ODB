@@ -28,7 +28,7 @@ describe('Regresiones de auditoría: contrato comercial', () => {
     expect(db.rpc).not.toHaveBeenCalled();
   });
   it('A02: la creación usa solamente la cotización guardada; ningún renglón del modelo', async () => {
-    const db=dbSimulada({bot_cotizaciones:{data:{id:'q',resumen:'RESUMEN',tipo:'pickup'}}});
+    const db=dbSimulada({bot_cotizaciones:{data:{id:'q',resumen:'RESUMEN',tipo:'pickup',nombre:'Ana'}}});
     db.rpc.mockResolvedValue({data:'pedido',error:null});
     const s=servicio(db);(s as any).pedidos={obtener:jest.fn(async()=>({qr_retiro:'PICKUP-1',total:100,estado:'recibido'}))};
     await s.crearPedido({telefono:'111',confirmacion:'sí',resumenPresentado:'RESUMEN',items:[{sku:'OTRO',cantidad:40}]});

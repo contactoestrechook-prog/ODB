@@ -10,7 +10,8 @@ function cumple(fila: any, filtros: any[]): boolean {
   return filtros.every(([k, col, val]) => {
     if (k === 'eq') return !(col in fila) || String(fila[col]) === String(val);
     if (k === 'is') return (fila[col] ?? null) === val;
-    if (k === 'gte') return !(col in fila) || String(fila[col]) >= String(val);
+    // como la base: una fecha vacía (null) no es «desde» ninguna fecha
+    if (k === 'gte') return !(col in fila) || (fila[col] != null && String(fila[col]) >= String(val));
     if (k === 'in') return !(col in fila) || (val as any[]).map(String).includes(String(fila[col]));
     return true;
   });
@@ -108,6 +109,7 @@ function armar(o: { cotizaciones?: any[]; totalNuevo?: number; hist?: any[]; act
     lineas_whatsapp: { select: { data: { derivar_pagos_a: null, avisar_proveedores_a: null, bot_activo: true }, error: null } },
     ...(o.tablas ?? {}),
   });
+  (db as any).__filas = filas;
   const pedidos = { obtener: jest.fn(async () => ({ qr_retiro: 'PICKUP-E9D52964B0BA', total: 128200, estado: 'recibido' })) };
   const s: any = new BotService(db, pedidos as any, {} as any, {} as any, {} as any);
   s.identificarCliente = jest.fn(async () => ({ existe: false }));
@@ -531,5 +533,88 @@ describe('segunda revisión: cuando el modelo pide crear el pedido (herramienta 
       expect([t, confirmaciones(db).length]).toEqual([t, 0]);
       expect(String(r.content)).toMatch(/NO se creó el pedido/);
     }
+  });
+});
+
+// ============================================================
+// EL NOMBRE QUE FALTABA CONFIRMA EL PEDIDO, SIN EL MODELO (Leandro, 13/12/2026: «necesito que les
+// aparezca el nombre del cliente y además el número de teléfono»). El resumen de quien no tiene
+// nombre termina en «¿A nombre de quién lo anoto?»; si contesta solo el nombre, lo confirma el
+// servidor (como el «sí» al «¿Lo confirmo?»). Las reglas del resumen están en proceso-pedido.spec.ts.
+// ============================================================
+describe('el nombre que faltaba (13/12/2026): sin el modelo', () => {
+  const { nombreQueFaltaba } = require('./proceso-pedido');
+  const RESUMEN_SIN_NOMBRE = RESUMEN.replace('¿Lo confirmo?', '¿A nombre de quién lo anoto?');
+  const SIN_NOMBRE = { ...FRESCA, id: 'cot-sin-nombre', nombre: null, resumen: RESUMEN_SIN_NOMBRE };
+  const HILO = [{ role: 'user', content: 'Te paso el pedido, lo retiro a la tarde' }, { role: 'assistant', content: RESUMEN_SIN_NOMBRE }];
+  /** Como armar(), y preparar_pedido devuelve lo que devuelve el de verdad cuando el nombre completa el pedido. */
+  const armarSinNombre = (o: { hist?: any[]; completa?: boolean } = {}) => {
+    const a = armar({ cotizaciones: [SIN_NOMBRE], hist: o.hist ?? HILO });
+    const filas: any[] = (a.db as any).__filas ?? [];
+    a.preparar.mockImplementation(async (_tel: any, _linea: any, input: any) => {
+      const nueva = { ...SIN_NOMBRE, id: 'cot-nueva', nombre: input.nombre, creada_en: new Date().toISOString(), vence_en: new Date(Date.now() + 30 * 60_000).toISOString(), resumen: `Retiro en la sucursal Saint Thomas. Retira ${input.nombre}.\nTotal: $128.200\n¿Lo confirmo?` };
+      filas.push(nueva);
+      return { cotizacionId: 'cot-nueva', total: 128200, resumen: nueva.resumen, renglones, anterior: { id: SIN_NOMBRE.id, total: 128200 }, cambio: `A nombre de ${input.nombre}.`, ...(o.completa === false ? {} : { completaElNombre: true }) };
+    });
+    return a;
+  };
+
+  it('qué es «solo el nombre»: lo que contesta a esa pregunta, y nada más', () => {
+    const P = RESUMEN_SIN_NOMBRE;
+    expect(nombreQueFaltaba('Marcela', P)).toBe('Marcela');
+    expect(nombreQueFaltaba('marcela gómez', P)).toBe('Marcela Gómez');
+    expect(nombreQueFaltaba('A nombre de Marcela', P)).toBe('Marcela');
+    expect(nombreQueFaltaba('Soy Juan, gracias', P)).toBe('Juan');
+    expect(nombreQueFaltaba('Lo retira Carlos Pérez', P)).toBe('Carlos Pérez');
+    expect(nombreQueFaltaba('Sí, a nombre de Marcela', P)).toBe('Marcela');
+    // a la pregunta suelta también
+    expect(nombreQueFaltaba('Marcela', '¿A nombre de quién lo anoto?')).toBe('Marcela');
+    // un sí, una pregunta, un cambio, una hora o «mi marido» no son el nombre: los lee el modelo
+    for (const t of ['Sí', 'Dale', 'Ok, gracias', 'Joya', 'Confirmo', 'Perfecto', '¿Tienen hielo?', 'Marcela y sumame una coca', 'A las 5', 'Mi marido', 'Yo', 'El mismo', 'Efectivo', 'Cualquiera', 'Buenas tardes', 'No sé todavía', 'Cancelalo', '11 5782-0991', '']) {
+      expect([t, nombreQueFaltaba(t, P)]).toEqual([t, null]);
+    }
+    // si el bot no preguntó eso (o preguntó las dos cosas juntas), no es este camino
+    expect(nombreQueFaltaba('Marcela', RESUMEN)).toBeNull();
+    expect(nombreQueFaltaba('Marcela', RESUMEN.replace('¿Lo confirmo?', '¿Lo retirás en la sucursal Saint Thomas o te lo enviamos, y a nombre de quién lo anoto?'))).toBeNull();
+    expect(nombreQueFaltaba('Marcela', '')).toBeNull();
+  });
+
+  it('«Marcela» al resumen que pregunta a nombre de quién: el pedido queda confirmado con ese nombre', async () => {
+    for (const texto of ['Marcela', 'A nombre de Marcela', 'Marcela, gracias']) {
+      const { s, db, create, preparar } = armarSinNombre();
+      const r = await s.charla({ linea: 'pedidos', telefono: TEL, mensaje: texto });
+      expect(create).not.toHaveBeenCalled();
+      expect(preparar).toHaveBeenCalledTimes(1);
+      // el MISMO pedido, con el nombre: los productos, la entrega y las notas salen del resumen guardado
+      expect(preparar.mock.calls[0][2]).toMatchObject({ tipo: 'pickup', nombre: 'Marcela', items: renglones.map((x) => ({ sku: x.sku, cantidad: x.cantidad })), ya_confirmo: true });
+      expect(confirmaciones(db)).toHaveLength(1);
+      expect(confirmaciones(db)[0]).toMatchObject({ p_id: 'cot-nueva', p_modo: 'cambio', p_confirmacion: texto });
+      expect(r.respuesta).toBe('Listo, pedido PICKUP-E9D52964B0BA confirmado. A nombre de Marcela.');
+      // queda en la charla, para el turno que sigue
+      const guardado = db.escrituras.filter((e: any) => e.tabla === 'bot_conversaciones' && e.op === 'upsert').pop().fila.mensajes.slice(-2);
+      expect(guardado).toEqual([{ role: 'user', content: texto }, { role: 'assistant', content: r.respuesta }]);
+    }
+  });
+
+  it('con la pregunta suelta en el medio («Sí» → «¿A nombre de quién lo anoto?» → «Marcela») también', async () => {
+    const { s, db, create } = armarSinNombre({ hist: [...HILO, { role: 'user', content: 'Si' }, { role: 'assistant', content: '¿A nombre de quién lo anoto?' }] });
+    const r = await s.charla({ linea: 'pedidos', telefono: TEL, mensaje: 'Marcela' });
+    expect(create).not.toHaveBeenCalled();
+    expect(confirmaciones(db)).toHaveLength(1);
+    expect(r.respuesta).toBe('Listo, pedido PICKUP-E9D52964B0BA confirmado. A nombre de Marcela.');
+  });
+
+  it('un «Sí» a esa pregunta no es el nombre: lo lee el modelo (que recibe la pregunta de nuevo), sin confirmar nada', async () => {
+    const { s, db, create, preparar } = armarSinNombre();
+    await s.charla({ linea: 'pedidos', telefono: TEL, mensaje: 'Sí' });
+    expect(preparar).not.toHaveBeenCalled();
+    expect(create).toHaveBeenCalled();
+    expect(confirmaciones(db)).toHaveLength(0);
+  });
+
+  it('si el pedido a la vista ya tiene nombre, este camino no se mete («Marcela» al «¿Lo confirmo?» sigue como siempre)', async () => {
+    const { s, preparar } = armar({ cotizaciones: [FRESCA], hist: HIST_FRESCA });
+    await s.charla({ linea: 'pedidos', telefono: TEL, mensaje: 'Marcela' });
+    expect(preparar).not.toHaveBeenCalled();
   });
 });

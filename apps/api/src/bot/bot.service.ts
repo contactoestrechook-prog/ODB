@@ -26,7 +26,7 @@ import { avisoDeLaBusqueda, avisoDeQuesoDeMaquina, comoEstaEnElCatalogo, noVaPor
 import { recortarBusqueda, topeDeBusqueda } from './tope-busqueda';
 import { audioDeclarado, estadoOgg } from './ogg';
 import { separarDelDia } from './dia';
-import { cambiosDeProductos, confirmadoConAgregado, empiezaConSi, entregaPorDefecto, faltantesNuevos, formaDePagoSola, lineaNoTengo, mismoPedido, noContestaAlResumen, noEsUnSi, notaFormaDePago, renglonNoTengo, repiteLaConfirmacion, respuestaFormaDePago, respuestaFormaDePagoConfirmado, respuestaCambioEnElConfirmado, respuestaPedidoConfirmado, resumenDelCambio, sinElCuando, PIDE_LA_DIRECCION, pideRetirar, preguntaRetiraOEnvio } from './proceso-pedido';
+import { cambiosDeProductos, confirmadoConAgregado, empiezaConSi, entregaPorDefecto, faltantesNuevos, formaDePagoSola, lineaNoTengo, mismoPedido, noContestaAlResumen, noEsUnSi, notaFormaDePago, renglonNoTengo, repiteLaConfirmacion, respuestaFormaDePago, respuestaFormaDePagoConfirmado, respuestaCambioEnElConfirmado, respuestaPedidoConfirmado, resumenDelCambio, sinElCuando, PIDE_LA_DIRECCION, pideRetirar, preguntaRetiraOEnvio, esNombreDePersona, nombreQueFaltaba, PREGUNTA_EL_NOMBRE, ultimaLineaDelResumen } from './proceso-pedido';
 import { atiendeUnaPersona, avisoEsperaPorWhatsapp, decisionSesion, esperasParaAvisar, motivoDeSilencio, pideRespuesta } from './pausa';
 import { type ArchivoDelTurno, comprobanteYaRegistrado, conDatosDePago, datosDePagoParaResumen, leerImporteDelComprobante, type MensajeDeCharla, notasSinPagado, pedidoPorComprobante, respuestaAlComprobanteRepetido, respuestaPedidoPorComprobante, RE_LO_CONFIRMO, totalEfectivoDe } from './pago-confirma';
 import { aliasAlListo, bloqueDeAlias, datosParaTransferir, ESTADOS_ANTES_DE_LISTO, ESTADOS_LISTO, formaDePagoDeNotas, totalPorTransferencia } from '../pedidos/alias-al-listo';
@@ -102,6 +102,8 @@ const envioMinimo = () => Number(process.env.ENVIO_MINIMO ?? 70000) || 70000;
 const FALTA_LA_DIRECCION = 'NO se creó el pedido: es con envío y falta la dirección';
 // el sí a un pedido sin saber si lo retira o se lo enviamos (12/12/2026): se le pregunta y lo que contesta lo confirma
 const FALTA_LA_ENTREGA = 'NO se creó el pedido: falta saber si lo retira o se lo enviamos';
+// (13/12/2026, Leandro: «necesito que les aparezca el nombre del cliente y además el número de teléfono»)
+const FALTA_EL_NOMBRE = 'NO se creó el pedido: falta saber a nombre de quién va';
 // el «$70.000» del mínimo es un dato de la casa SOLO en la oración que habla del envío o del
 // mínimo (C9). En otra («El Fernet sale $70.000.») es un importe inventado: antes valía en
 // toda la respuesta y un precio falso de justo ese número salía tal cual (10/10/2026)
@@ -997,6 +999,61 @@ export class BotService {
           }, { onConflict: 'linea,telefono' });
           if (mensajeId) await this.db.from('bot_mensajes').upsert({ linea, mensaje_id: mensajeId, telefono, respuesta: resp }).then(() => null, () => null);
           return { respuesta: resp };
+        }
+      }
+    }
+
+    // EL NOMBRE QUE FALTABA CONFIRMA EL PEDIDO, SIN EL MODELO (13/12/2026; Leandro: «necesito que les
+    // aparezca el nombre del cliente y además el número de teléfono»). El resumen de quien no tiene
+    // nombre termina en «¿A nombre de quién lo anoto?». Si contesta solo el nombre («Marcela», «A
+    // nombre de Marcela Gómez»), el servidor hace lo que haría el modelo, siempre igual: el mismo
+    // pedido con ese nombre (preparar_pedido con ya_confirmo, con todas sus guardas) y queda
+    // confirmado. Cualquier otra respuesta (un «sí», una pregunta, un cambio) la lee el modelo.
+    {
+      const nombreDicho = !deLaCaja && !traeArchivo && !unaPersonaCorrigioElResumen(historial as MensajeDelHilo[]) ? nombreQueFaltaba(texto, String(ultimoMsgBot)) : null;
+      if (nombreDicho) {
+        try {
+          const q = await this.pedidoEnCurso(telefono, linea);
+          const items = Array.isArray(q?.items) ? (q.items as any[]) : [];
+          if (q && !esNombreDePersona(q.nombre) && items.length) {
+            const delBot = [...historial].reverse().filter((m) => m.role === 'assistant').slice(0, 3).map((m) => String(m.content));
+            const delCliente = [...[...historial].reverse().filter((m) => m.role === 'user').slice(0, 6).map((m) => String(m.content)).reverse(), texto];
+            const ctxNombre: any = {
+              textoCliente: texto, historial, ultimoBot: String(ultimoMsgBot), ultimosBot: delBot, ultimosCliente: delCliente,
+              fallos: new Map<string, number>(), fija: {}, salidas: [] as string[], charlaViva,
+              convActualizadoEn: conv?.actualizado_en ? String(conv.actualizado_en) : undefined,
+            };
+            const salida = await this.ejecutarHerramienta({
+              type: 'tool_use', id: 'nombre-que-faltaba', name: 'preparar_pedido',
+              input: {
+                tipo: q.tipo ?? '', nombre: nombreDicho, direccion: q.direccion ?? '', notas: q.notas ?? '',
+                entrega_fecha: q.entrega_fecha ?? '', entrega_franja: q.entrega_franja ?? '',
+                items: items.map((r) => ({ sku: String(r.sku), cantidad: Number(r.cantidad), ...(r.aclaracion ? { aclaracion: String(r.aclaracion) } : {}) })),
+                ya_confirmo: true,
+              },
+            } as any, telefono, linea, ctxNombre);
+            const resp = String(ctxNombre.fija?.texto ?? '').trim();
+            if (resp && ctxNombre.fija?.operacion) {
+              const confirmado = ctxNombre.fallos.get('__pedido_creado__') === 1;
+              this.log.log(confirmado
+                ? `pedido de ${telefono} confirmado con el nombre que faltaba («${nombreDicho}», sin modelo)`
+                : `${telefono} dio el nombre que faltaba («${nombreDicho}») y el pedido no se confirma solo: va lo que cambió (sin modelo)`);
+              let importes: number[] = [];
+              try { importes = importesDeHerramienta(JSON.parse(String((salida as any)?.content ?? '{}'))); } catch { /* sin importes */ }
+              await this.db.from('bot_conversaciones').upsert({
+                linea, telefono,
+                mensajes: [...anteriores, ...historial, { role: 'user', content: texto }, { role: 'assistant', content: resp }].slice(-MAX_HISTORIAL),
+                actualizado_en: new Date().toISOString(),
+                ...(confirmado ? { esperando_desde: null, esperando_texto: null, esperando_aviso_en: null, esperando_avisos: 0 } : {}),
+                // los precios salieron del sistema: quedan como verificados
+                ...(importes.length ? { importes_verificados: [...new Set([...(Array.isArray(conv?.importes_verificados) ? conv!.importes_verificados : []), ...importes])].slice(-400) } : {}),
+              }, { onConflict: 'linea,telefono' });
+              if (mensajeId) await this.db.from('bot_mensajes').upsert({ linea, mensaje_id: mensajeId, telefono, respuesta: resp }).then(() => null, () => null);
+              return { respuesta: resp };
+            }
+          }
+        } catch (e: any) {
+          this.log.warn(`el nombre que dio ${telefono} no alcanzó para confirmar directo (${e?.message ?? e}); decide el modelo`);
         }
       }
     }
@@ -2590,8 +2647,8 @@ export class BotService {
           // lista con «¿Lo confirmo?». Si contesta que sí al pedido que el bot le pasó y cambia algo,
           // el pedido queda confirmado con el cambio, sin otra vuelta. Lo que no hay, una fecha que no
           // se pudo tomar o un envío que pasa a retiro no se confirman sin que lo vea.
-          // contestar lo que el resumen le preguntaba (retiro o envío, o la dirección) completa el pedido como un sí (12/12/2026)
-          const yaConfirmo = input?.ya_confirmo === true || empiezaConSi(ctx.textoCliente ?? '') || prep?.completaLaEntrega === true;
+          // contestar lo que el resumen le preguntaba (retiro o envío, la dirección, o a nombre de quién) completa el pedido como un sí (12/12 y 13/12/2026)
+          const yaConfirmo = input?.ya_confirmo === true || empiezaConSi(ctx.textoCliente ?? '') || prep?.completaLaEntrega === true || prep?.completaElNombre === true;
           if (prep?.cotizacionId && prep.anterior && yaConfirmo && !ctx.deLaCaja && !ctx.archivo && !ctx.archivoUrl && !ctx.fija?.datosPago) {
             // contesta al pedido que le pasó el bot (no una persona de la casa): su último «¿Lo confirmo?»
             // con ese total, aunque después le haya contestado algo o pedido la dirección (Caro, 7/12/2026:
@@ -2605,6 +2662,7 @@ export class BotService {
               || (prep.avisoFecha ? 'la fecha no se pudo tomar' : '')
               || (prep.pasoARetiro ? 'no llega al mínimo del envío' : '')
               || (prep.faltaLaEntrega ? 'falta saber si retira o se lo enviamos, o la dirección' : '')
+              || (prep.faltaElNombre ? 'falta saber a nombre de quién va' : '')
               || (await this.frenoParaConfirmarSolo(linea, telefono));
             if (motivo) {
               this.log.log(`el sí con un cambio de ${telefono} no confirma solo (${motivo}): va lo que cambió con «¿Lo confirmo?»`);
@@ -2722,6 +2780,14 @@ export class BotService {
                 ...(nota || respuestaPregunta ? { agregado: { nota, respuesta: respuestaPregunta } } : {}) });
           } catch (e: any) {
             const falta = String(e?.message ?? '');
+            if (falta === FALTA_EL_NOMBRE) {
+              // (13/12/2026) un sí pelado («Sí», «Dale») a un pedido sin nombre recibe la pregunta, fija; si
+              // con el sí dijo algo más («Sí, a nombre de Marcela»), lo lee el modelo y lo pasa a preparar_pedido
+              if (aceptaElResumen(ctx.textoCliente ?? '').modo !== 'si') { out = { error: `${falta}. Si en este mensaje dijo a nombre de quién: preparar_pedido con ese nombre y ya_confirmo true (queda confirmado). Si no lo dijo, contestale solo «${PREGUNTA_EL_NOMBRE}».` }; break; }
+              out = { ok: false, aviso: `${falta}: el sistema se lo pregunta. Cuando conteste, preparar_pedido con ese nombre y ya_confirmo true (queda confirmado). La respuesta la arma el sistema.` };
+              if (ctx.fija) { ctx.fija.texto = PREGUNTA_EL_NOMBRE; ctx.fija.operacion = true; }
+              break;
+            }
             if (falta === FALTA_LA_DIRECCION || falta === FALTA_LA_ENTREGA) {
               // (12/12/2026) un sí pelado («Si efectivo») recibe la pregunta, fija; si con el sí dijo la
               // entrega («Sí, lo retiro», «Sí, a Lote 509»), la lee el modelo y la pasa a preparar_pedido
@@ -3626,10 +3692,11 @@ export class BotService {
     // EL PEDIDO EN CUATRO PASOS (Leandro, 3/12/2026, con candado: «llega el pedido, lo analiza, si
     // hay un faltante lo dice de entrada, después pasa el pedido, y con el OK lo pasa adentro; basta
     // de tanta charla»). Al cliente no se le pregunta nada antes del resumen: lo que no dijo lo
-    // completa el sistema. Entrega: la que pidió; si no, la de su último envío; si no, retiro en la
-    // sucursal Saint Thomas. Nombre: el que dijo, el de su ficha, el del último envío o el de su
-    // WhatsApp. Si lo quiere distinto, lo corrige al contestar el resumen. (Antes se preguntaba
-    // retiro o envío, el nombre y la dirección, uno por uno: proceso-pedido.spec.ts.)
+    // completa el sistema. Entrega: la que pidió; si no dijo, el resumen se lo pregunta (12/12/2026).
+    // Nombre: el que dijo, el de su ficha, el del último envío o el de su WhatsApp; si no hay ninguno
+    // (un teléfono no es un nombre), el resumen se lo pregunta (13/12/2026). Siempre UNA pregunta al
+    // final, y lo que contesta confirma el pedido. (Antes se preguntaba retiro o envío, el nombre y la
+    // dirección, uno por uno: proceso-pedido.spec.ts.)
     for (const k of ['nombre', 'direccion', 'notas', 'entrega_fecha', 'entrega_franja']) input[k] = campoLimpio(input[k]);
     const ident = await this.identificarCliente(telefono);
     const completo = entregaPorDefecto({
@@ -3703,7 +3770,10 @@ export class BotService {
     const faltaLaDireccion = tipo === 'domicilio' && !direccion;
     // no dijo si retira o se lo enviamos: no hay línea de entrega; el resumen termina preguntándoselo (12/12/2026)
     const sinDecirLaEntrega = !tipo;
-    const cierreDelResumen = sinDecirLaEntrega ? preguntaRetiraOEnvio(completo.sugerida) : '¿Lo confirmo?';
+    // no se sabe a nombre de quién va: el resumen termina preguntándoselo (13/12/2026: a fiambrería le
+    // llegaba «Retira: 11 5782-0991», el teléfono anotado como nombre)
+    const sinNombre = !nombre;
+    const cierreDelResumen = ultimaLineaDelResumen({ sinEntrega: sinDecirLaEntrega, sinNombre, sugerida: completo.sugerida });
     const lineaEntrega = sinDecirLaEntrega ? null : tipo === 'domicilio'
       ? (faltaLaDireccion ? `Envío sin cargo. Pasame la dirección de entrega.${nombre ? ` Recibe ${nombre}.` : ''}` : `Envío sin cargo a ${direccion}.${nombre ? ` Recibe ${nombre}.` : ''}`)
       : `Retiro en la sucursal Saint Thomas.${nombre ? ` Retira ${nombre}.` : ''}`;
@@ -3745,6 +3815,8 @@ export class BotService {
       cambioConfirmado = [
         lineaProductos,
         otroLugar ? (tipo === 'domicilio' ? `Envío sin cargo a ${direccion}.` : 'Retiro en la sucursal Saint Thomas.') : null,
+        // el nombre que faltaba: se le dice cómo quedó anotado (13/12/2026)
+        nombre && !esNombreDePersona(anterior.nombre) ? `A nombre de ${nombre}.` : null,
         otraFecha && lineaFecha ? lineaFecha : null,
         lineaProductos || otroTotal ? `${lineaTotal}.` : null,
       ].filter(Boolean).join(' ');
@@ -3759,6 +3831,9 @@ export class BotService {
     const entregaIncompleta = (t: unknown, d: unknown) => !t || (t === 'domicilio' && !String(d ?? '').trim());
     const completaLaEntrega = !!anterior && !!lineasDelCambio && !cambio?.frase
       && entregaIncompleta(anterior.tipo, anterior.direccion) && !entregaIncompleta(tipo, direccion);
+    // lo mismo con el nombre: el resumen le preguntaba a nombre de quién y lo dijo (13/12/2026)
+    const completaElNombre = !!anterior && !!lineasDelCambio && !cambio?.frase
+      && !esNombreDePersona(anterior.nombre) && !sinNombre && !entregaIncompleta(tipo, direccion);
     const resumen = lineasDelCambio
       ? resumenDelCambio([noTengoNuevo.length ? lineaNoTengo(noTengoNuevo) : null, ...lineasDelCambio, lineaTotal, cambio?.frase ? lineaEfectivo : null], cierreDelResumen)
       : [
@@ -3795,6 +3870,8 @@ export class BotService {
       ...(noLlegaAlEnvio ? { pasoARetiro: true } : {}),
       ...(faltaLaDireccion || sinDecirLaEntrega ? { faltaLaEntrega: true } : {}),
       ...(completaLaEntrega ? { completaLaEntrega: true } : {}),
+      ...(sinNombre ? { faltaElNombre: true } : {}),
+      ...(completaElNombre ? { completaElNombre: true } : {}),
     };
   }
 
@@ -4032,6 +4109,9 @@ export class BotService {
       if (q && q.tipo === 'domicilio' && !/\d/.test(String(q.direccion ?? ''))) throw new BadRequestException(FALTA_LA_DIRECCION);
       // NO DIJO SI RETIRA O SE LO ENVIAMOS (12/12/2026): sin eso no hay ticket de retiro ni de envío
       if (q && q.tipo !== 'pickup' && q.tipo !== 'domicilio') throw new BadRequestException(FALTA_LA_ENTREGA);
+      // NO SE SABE A NOMBRE DE QUIÉN (13/12/2026): el ticket no sale con un teléfono por nombre; se le
+      // pregunta (una línea) y con el nombre queda confirmado
+      if (q && !esNombreDePersona(q.nombre)) throw new BadRequestException(FALTA_EL_NOMBRE);
       // a la base le llega lo que escribió el cliente («dale · Joya, sí» si no empieza con un sí que ella conozca)
       if (acepta.modo === 'si') confirmacionParaLaBase = acepta.paraLaBase;
       if (q && !error) {
@@ -4124,6 +4204,21 @@ export class BotService {
     const ultimo = o.ultimo;
     const dto = { telefono };
     const ped: any = await this.pedidos.obtener(id);
+    // EL NOMBRE QUEDA EN SU FICHA (13/12/2026): a quien compró sin decirlo se le anotaba el teléfono
+    // como nombre («11 5782-0991»). Si la ficha no tiene un nombre de verdad, toma el de este pedido:
+    // la próxima vez no se le pregunta. Una ficha con nombre no se toca (quien retira puede ser otro).
+    if (esNombreDePersona(q.nombre)) {
+      try {
+        const { data: fila } = await this.db.from('pedidos').select('cliente_id, cliente:clientes(nombre)').eq('id', id).maybeSingle();
+        const clienteId = (fila as any)?.cliente_id;
+        if (clienteId && !esNombreDePersona((fila as any)?.cliente?.nombre)) {
+          const { error: eNombre } = await this.db.from('clientes').update({ nombre: String(q.nombre).trim() }).eq('id', clienteId);
+          if (eNombre) this.log.warn(`pedido ${ped.qr_retiro}: no pude anotar el nombre en la ficha del cliente: ${eNombre.message}`);
+        }
+      } catch (e: any) {
+        this.log.warn(`pedido ${ped.qr_retiro}: no pude mirar la ficha del cliente para anotarle el nombre: ${e?.message ?? e}`);
+      }
+    }
     // si ya dijo cómo paga, se repite eso y no "efectivo o tarjeta" (25/9/2026)
     // con el descuento en efectivo o transferencia (30/9/2026), los dos totales
     const totalLista = Number(ped.total);

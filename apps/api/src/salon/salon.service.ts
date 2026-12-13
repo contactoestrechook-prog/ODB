@@ -16,6 +16,7 @@ import { argumentosDeEdicion, avisoParaQuienArma, type EdicionPedido, type Resul
 import { pasarAliasPendiente } from '../pedidos/alias-pendiente';
 import { ordenQuienLoArma, sistemaDe } from './quien-lo-arma';
 import { fichaParaQuienArma } from '../pedidos/ficha-armado';
+import { nombreOnada } from '../comun/nombre-persona';
 import { armado, cobroAlEntregar, COBRADO_PARA_ENTREGAR_MS, diaBA, entregada, esDeFiambreriaParaRetirar, HORAS_ARMADOS, leTocaAFiambreria, limitesDelDia, loArmoFiambreria, ordenarArmados, paraEntregar, yaPagado } from './fiambreria-entrega';
 import type { FilaConexion } from '../conexiones/conexiones';
 
@@ -65,7 +66,8 @@ export function parteDeFiambreria(p: any) {
     estado: p.estado,
     canal: p.canal,
     origen: p.origen ?? null,
-    cliente: p.cliente?.nombre || p.contacto_nombre || null,
+    // un teléfono no es un nombre (13/12/2026)
+    cliente: nombreOnada(p.cliente?.nombre) ?? nombreOnada(p.contacto_nombre),
     envio: p.canal === 'domicilio' ? (p.destino_direccion || 'dirección sin cargar') : null,
     // la nota sin lo que ya dice la ficha («Retira: …», la transferencia)
     notas: ficha.notas,
@@ -785,7 +787,7 @@ export class SalonService {
         canal: p.canal,
         origen: p.origen,
         codigo: p.qr_retiro ?? p.id.slice(0, 6).toUpperCase(),
-        cliente: p.cliente?.nombre?.trim() || p.contacto_nombre?.trim() || null,
+        cliente: nombreOnada(p.cliente?.nombre) ?? nombreOnada(p.contacto_nombre),
         // las aclaraciones ya van en su renglón y quién retira y la transferencia, en la ficha: en la nota no se repiten
         notas: ficha.notas,
         // quién retira, cuándo, el domicilio y el pago (Leandro, 5/12/2026, pedidos/ficha-armado.ts)

@@ -44,7 +44,9 @@ const NO_ES_NOMBRE = new Set(('a al la el los las lo le con de del en por para m
   // 9/10/2026: lo que NO es un nombre aunque sean letras sueltas
   'cancelalo cancela cancelar cancelo anulalo anula espera esperame mas tambien otro otra hielo hielos sumame agregame sacame cambialo ' +
   // revisión del 9/10/2026: lo que convertía «Juan te aviso» o «Juan y una coca» en un nombre
-  'y e sin menos quiero queres dejalo deja dejame olvidate olvida nah nop ni ninguno nadie tampoco chau frena aguarda aviso digo veo ver hay tenes tienen cuanto una uno dos tres coca te').split(' ').map(norm));
+  'y e sin menos quiero queres dejalo deja dejame olvidate olvida nah nop ni ninguno nadie tampoco chau frena aguarda aviso digo veo ver hay tenes tienen cuanto una uno dos tres coca te ' +
+  // 13/12/2026: lo que se contesta a «¿A nombre de quién lo anoto?» sin decir un nombre
+  'tardes dias noches cualquiera igual da nada alguien vecino vecina novio novia senora senor chofer remis cadete').split(' ').map(norm));
 
 /**
  * El nombre en la respuesta a «¿A nombre de quién lo preparo?»: «Juan Pérez»,

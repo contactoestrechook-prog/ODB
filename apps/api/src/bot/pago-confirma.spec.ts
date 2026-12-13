@@ -52,7 +52,7 @@ const ARCHIVO = { base64: 'JVBERi0xLjQKJcTl', mime: 'application/pdf' };
 const PREP = { cotizacionId: 'cot-1', resumen: M18, total: 317100, renglones: [] };
 // la cotización 00d16356 de las 16:34 (la del resumen M18)
 const COT = {
-  id: '00d16356-6def-445c-8169-c7f07b9cdf08', total: 317100, tipo: 'pickup', direccion: null, notas: 'Retira en un rato. Paga por transferencia.',
+  id: '00d16356-6def-445c-8169-c7f07b9cdf08', total: 317100, tipo: 'pickup', direccion: null, nombre: 'Pablo', notas: 'Retira en un rato. Paga por transferencia.',
   resumen: M18, creada_en: new Date(Date.now() - 31 * 60_000).toISOString(), confirmada_en: null, pedido_id: null,
   items: [
     { sku: 'JUDAS', cantidad: 2, subtotal: 159800, subtotalEfectivo: 143820 },

@@ -21,6 +21,8 @@ describe('la ficha de quien arma: quién retira, cuándo, el domicilio y el pago
     const f = fichaParaQuienArma(FABIANA, { ahora: AHORA });
     expect(f).toEqual({
       rotuloQuien: 'Retira', quien: 'Fabiana', telefono: '11 3281-9239',
+      // (13/12/2026) el cliente como figura en su ficha, porque quien retira es otro nombre
+      cliente: 'Fabiana Degustación Lista St Este 72',
       entrega: 'Retiro en Sant Thomas, hoy por la tarde',
       pago: 'No dijo cómo paga: se cobra al retirar.', pagado: false,
       // «Retira: Fabiana» ya está arriba: en la nota no se repite
@@ -28,15 +30,46 @@ describe('la ficha de quien arma: quién retira, cuándo, el domicilio y el pago
     });
   });
 
-  it('11 5384-6427 (PICKUP-91C016AEDF4A): para mañana a la mañana; el teléfono no se repite si es el nombre', () => {
+  // (13/12/2026, Leandro: «necesito que les aparezca el nombre del cliente y además el número de
+  // teléfono») hasta ese día la ficha de este pedido decía «Retira: 11 5384-6427»: el teléfono en el
+  // lugar del nombre. Un teléfono no es un nombre: dice «sin nombre» y el teléfono va al lado.
+  it('11 5384-6427 (PICKUP-91C016AEDF4A): para mañana a la mañana; el teléfono no pasa por nombre', () => {
     const f = fichaParaQuienArma({
       ...FABIANA, qr_retiro: 'PICKUP-91C016AEDF4A', notas: 'Retira: 11 5384-6427 · Retira mañana domingo a las 9 hs',
       entrega_fecha: '2026-12-06', entrega_franja: 'mañana', cliente: { nombre: '11 5384-6427', telefono: '5491153846427' },
     }, { ahora: AHORA });
-    expect(f.quien).toBe('11 5384-6427');
-    expect(f.telefono).toBeNull();
+    expect(f.quien).toBe('sin nombre');
+    expect(f.telefono).toBe('11 5384-6427');
+    expect(f.cliente).toBeNull();
     expect(f.entrega).toBe('Retiro en Sant Thomas, mañana (domingo 6/12) por la mañana');
     expect(f.notas).toBe('Retira mañana domingo a las 9 hs');
+    expect(fichaEnTexto(f)[0]).toBe('Retira: sin nombre · 11 5384-6427');
+  });
+
+  it('el nombre y el teléfono, los dos: lo que dijo el cliente en el bot y su número al lado', () => {
+    // la picada del 12/12 (PICKUP-6552BF342041) como entra ahora: el bot le preguntó a nombre de quién
+    const f = fichaParaQuienArma({
+      ...FABIANA, qr_retiro: 'PICKUP-6552BF342041', notas: 'Retira: Marcela · Aclaraciones: Picada ODB XXL «sin mortadela» · Retira hoy a las 20:30',
+      cliente: { nombre: 'Marcela', telefono: '5491157820991' },
+    }, { ahora: AHORA });
+    expect(f).toMatchObject({ rotuloQuien: 'Retira', quien: 'Marcela', telefono: '11 5782-0991', cliente: null });
+    expect(fichaEnTexto(f)[0]).toBe('Retira: Marcela · 11 5782-0991');
+  });
+
+  it('retira otra persona: van quien retira, el teléfono y el cliente como figura en su ficha', () => {
+    const f = fichaParaQuienArma({ ...FABIANA, notas: 'Retira: Carola · Retira hoy a las 17 hs', cliente: { nombre: 'Carolina Erculiani', telefono: '1164562779' } }, { ahora: AHORA });
+    expect(f).toMatchObject({ quien: 'Carola', telefono: '11 6456-2779', cliente: 'Carolina Erculiani' });
+    expect(fichaEnTexto(f).slice(0, 2)).toEqual(['Retira: Carola · 11 6456-2779', 'Cliente: Carolina Erculiani']);
+    // el mismo nombre (con otra mayúscula o tilde) no se repite
+    expect(fichaParaQuienArma({ ...FABIANA, notas: 'Retira: maria elina', cliente: { nombre: 'María Elina', telefono: '5491121883945' } }, { ahora: AHORA }).cliente).toBeNull();
+    // el nombre de una casa con su lote es un nombre; con el teléfono escrito adentro, no se repite el teléfono
+    expect(fichaParaQuienArma({ ...FABIANA, notas: null, cliente: { nombre: 'St Thomas 684/685', telefono: '1131397275' } }, { ahora: AHORA })).toMatchObject({ quien: 'St Thomas 684/685', telefono: '11 3139-7275', cliente: null });
+    expect(fichaParaQuienArma({ ...FABIANA, notas: null, cliente: { nombre: 'Facu Barman Ayudantes 11 5804-1459', telefono: '5491158041459' } }, { ahora: AHORA })).toMatchObject({ quien: 'Facu Barman Ayudantes 11 5804-1459', telefono: null });
+  });
+
+  it('un envío de quien no dijo su nombre: «Recibe: sin nombre» con el teléfono, nunca el teléfono de nombre', () => {
+    const f = fichaParaQuienArma({ ...FABIANA, canal: 'domicilio', qr_retiro: 'DOM-E3FEB494ACD5', destino_direccion: 'Lote 509', notas: 'Contacto 11 6981-7781. Paga por transferencia.', cliente: { nombre: '11 6981-7781', telefono: '5491169817781' } }, { ahora: AHORA });
+    expect(f).toMatchObject({ rotuloQuien: 'Recibe', quien: 'sin nombre', telefono: '11 6981-7781', cliente: null });
   });
 
   it('cómo paga: tarjeta, efectivo, transferencia, cuenta corriente, Mercado Pago, PedidosYa', () => {
@@ -87,11 +120,13 @@ describe('la ficha de quien arma: quién retira, cuándo, el domicilio y el pago
     };
     const texto = textoDeAsignado(p, { nombre: 'Fiambre ODB', conRenglones: false });
     expect(texto).toContain('Retira: Fabiana · 11 3281-9239');
+    // (13/12/2026) y el cliente como figura en su ficha
+    expect(texto).toContain('Cliente: Fabiana Degustación Lista St Este 72');
     expect(texto).toContain('Pago: Paga con tarjeta al retirar.');
     expect(texto).toContain('Notas: Retira a la tarde');
     expect(texto).not.toMatch(/Notas: Retira: Fabiana/);
     expect(fichaEnTexto(fichaParaQuienArma(FABIANA, { ahora: AHORA }))).toEqual([
-      'Retira: Fabiana · 11 3281-9239', 'Retiro en Sant Thomas, hoy por la tarde.', 'Pago: No dijo cómo paga: se cobra al retirar.',
+      'Retira: Fabiana · 11 3281-9239', 'Cliente: Fabiana Degustación Lista St Este 72', 'Retiro en Sant Thomas, hoy por la tarde.', 'Pago: No dijo cómo paga: se cobra al retirar.',
     ]);
   });
 });

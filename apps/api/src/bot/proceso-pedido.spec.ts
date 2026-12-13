@@ -12,7 +12,7 @@ import { RE_PEDIDO_CONFIRMADO } from './bot.service';
 import { BotService } from './bot.service';
 import { aceptaElResumen, cambiaLaModalidad, siConAgregado } from './cierre-con-dato';
 import { packDelProveedor, presentacionProducto } from './comercio';
-import { cambiosDeProductos, confirmadoConAgregado, empiezaConSi, entregaPorDefecto, faltantesNuevos, lineaNoTengo, noContestaAlResumen, noEsUnSi, pideRetirar, renglonNoTengo, repiteLaConfirmacion, respuestaPedidoConfirmado, sinElCuando } from './proceso-pedido';
+import { cambiosDeProductos, confirmadoConAgregado, empiezaConSi, entregaPorDefecto, esNombreDePersona, faltantesNuevos, lineaNoTengo, noContestaAlResumen, noEsUnSi, pideRetirar, PREGUNTA_EL_NOMBRE, renglonNoTengo, repiteLaConfirmacion, respuestaPedidoConfirmado, sinElCuando, ultimaLineaDelResumen } from './proceso-pedido';
 
 process.env.ANTHROPIC_API_KEY ??= 'test';
 
@@ -36,7 +36,8 @@ describe('CANDADO · el pedido por WhatsApp en cuatro pasos (3/12/2026)', () => 
   describe('1) llega el pedido: se cotiza entero, sin preguntarle nada', () => {
     it('el prompt manda los cuatro pasos y prohíbe la lista sin precios y las preguntas de más', () => {
       expect(SYSTEM_PEDIDOS).toContain('## El pedido: cuatro pasos y nada más');
-      expect(SYSTEM_PEDIDOS).toMatch(/Nunca mandes una lista sin precios, ni preguntes si está completo, si quiere sumar algo, cómo paga o a nombre de quién\. Si retira o se lo enviamos no lo preguntes vos: lo pregunta el resumen\./);
+      // (13/12/2026) a nombre de quién tampoco lo pregunta el modelo: si no se sabe, lo pregunta el resumen
+      expect(SYSTEM_PEDIDOS).toMatch(/Nunca mandes una lista sin precios, ni preguntes si está completo, si quiere sumar algo o cómo paga\. Si retira o se lo enviamos, y a nombre de quién, no lo preguntes vos: lo pregunta el resumen\./);
       // 12/12/2026 (Juan Pablo y Leandro): la entrega que no dijo no se supone
       expect(SYSTEM_PEDIDOS).toContain('Si no dijo si lo retira o se lo enviamos: tipo vacío, nunca lo supongas');
       expect(SYSTEM_PEDIDOS).not.toMatch(/si no hay, retiro en la sucursal Saint Thomas/);
@@ -189,7 +190,7 @@ const ANTERIOR = { id: 'cot-xxl', items: [XXL], total: 115000, tipo: 'pickup', d
 const tu = (id: string, name: string, input: any) => ({ type: 'tool_use', id, name, input });
 
 /** El bot con la base falsa: `anterior` es el pedido a la vista; `vigente`, la última cotización (la que confirma crearPedido). */
-function botConBase(o: { anterior?: any; vigente?: any; renglones?: any[]; codigo?: string } = {}) {
+function botConBase(o: { anterior?: any; vigente?: any; renglones?: any[]; codigo?: string; tablas?: Record<string, any> } = {}) {
   let creada: any = null;
   const db = dbPorOperacion({
     bot_cotizaciones: {
@@ -203,6 +204,7 @@ function botConBase(o: { anterior?: any; vigente?: any; renglones?: any[]; codig
     },
     bot_pagos_en_confirmacion: { select: { data: [] } },
     bot_envios: { select: { data: [] } },
+    ...(o.tablas ?? {}),
   });
   // lo que se inserta en bot_cotizaciones es lo que después lee crearPedido
   const insertar = db.from.bind(db);
@@ -995,5 +997,198 @@ describe('pideRetirar: envío → retiro solo si ella lo pide', () => {
   });
   it('lo que no', () => {
     for (const t of ['Tocá timbre porfa', 'Sumame hielo', 'No lo puedo retirar, mandámelo', 'Es con envío como el msj anterior', 'Gracias!']) expect([t, pideRetirar(t)]).toEqual([t, false]);
+  });
+});
+
+// ============================================================
+// CANDADO · EL NOMBRE DEL CLIENTE, SIEMPRE (Leandro, 13/12/2026: «con respecto al tema de las picadas…
+// necesito que les aparezca el nombre del cliente y además el número de teléfono, porque si no se
+// nos complica mucho al momento de tomar y de entregar los pedidos»). Ya lo había pedido el
+// 12/10/2026 («siempre que piden picadas o pedidos a retirar por el local necesitamos el nombre de
+// quien retira») y se perdió el 3/12 con los cuatro pasos: «el nombre lo completa el sistema», y
+// cuando el sistema no tenía ninguno anotaba el TELÉFONO como nombre. 6 de las últimas 10 picadas le
+// llegaron a fiambrería como «Retira: 11 5782-0991» (PICKUP-6552BF342041, 12/12; PICKUP-33224D76C541,
+// 11/12…), y el cliente quedaba en el sistema con ese «nombre».
+// Ahora: un teléfono no es un nombre; si no se sabe, el resumen termina en «¿A nombre de quién lo
+// anoto?» (la misma única pregunta, en vez de «¿Lo confirmo?») y lo que contesta confirma el pedido.
+// ============================================================
+describe('CANDADO · el nombre del cliente, siempre (Leandro, 13/12/2026)', () => {
+  beforeEach(() => { process.env.ANTHROPIC_API_KEY = 'test'; });
+  const TEL = '265935902498998';
+  const SIN_NOMBRE = { existe: true, clienteId: 'cli-1', nombre: '11 5782-0991' };
+  const RESUMEN_SIN_NOMBRE = '• Picada ODB XL (pican 6 personas) — 1 × $79.500 c/u = $79.500\nTotal: $79.500\nRetiro en la sucursal Saint Thomas.\n¿A nombre de quién lo anoto?';
+  const COT_SIN_NOMBRE = { id: 'cot-sin-nombre', items: [XL], total: 79500, tipo: 'pickup', direccion: null, nombre: null, notas: null, entrega_fecha: null, entrega_franja: null, resumen: RESUMEN_SIN_NOMBRE, creada_en: hace(1), pedido_id: null, confirmada_en: null, vence_en: new Date(Date.now() + 30 * 60_000).toISOString() };
+  const HILO = [{ role: 'user', content: 'Hola, quiero una picada XL para retirar hoy a las 20:30' }, { role: 'assistant', content: RESUMEN_SIN_NOMBRE }];
+  const pedirPicada = (extra: any = {}) => tu('p', 'preparar_pedido', { tipo: 'pickup', nombre: '', direccion: '', items: [{ sku: 'PIC-XL', cantidad: 1 }], notas: '', entrega_fecha: '', entrega_franja: '', ya_confirmo: false, ...extra });
+  /** El bot de las pruebas, con un cliente del que no se sabe el nombre (su ficha y su WhatsApp son el teléfono). */
+  const sinNombre = (o: any = {}) => {
+    const b = botConBase({ renglones: [XL], codigo: 'PICKUP-6552BF342041', ...o });
+    b.s.identificarCliente = jest.fn(async () => SIN_NOMBRE);
+    b.s.nombreDeContacto = jest.fn(async () => '11 5782-0991');
+    return b;
+  };
+
+  it('un teléfono no es un nombre, se escriba como se escriba; un nombre con número de lote o de evento sí', () => {
+    for (const t of ['11 5782-0991', '5491157820991', '+54 9 11 5782-0991', '1158047504', '', '   ', 'Cliente sin identificar', null, undefined]) expect(esNombreDePersona(t as any)).toBe(false);
+    for (const n of ['Marcela', 'Juan Pérez', 'Nadina St Oeste 509', 'St Thomas 684/685', 'Micaela Evento 02/2019', 'Fabiana Degustación Lista St Este 72', 'Li']) expect(esNombreDePersona(n)).toBe(true);
+  });
+
+  it('de cada fuente, solo lo que es un nombre: la ficha o el WhatsApp con el teléfono no completan nada', () => {
+    expect(entregaPorDefecto({ tipo: 'pickup', nombre: '', nombreFicha: '11 5782-0991', nombreWhatsapp: '11 5782-0991' }).nombre).toBe('');
+    expect(entregaPorDefecto({ tipo: 'pickup', nombre: '', nombreFicha: '11 5782-0991', nombreWhatsapp: 'Marce' }).nombre).toBe('Marce');
+    expect(entregaPorDefecto({ tipo: 'pickup', nombre: 'Marcela', nombreFicha: '11 5782-0991' }).nombre).toBe('Marcela');
+    expect(entregaPorDefecto({ tipo: 'pickup', nombre: '', nombreFicha: 'St Thomas 684/685' }).nombre).toBe('St Thomas 684/685');
+    // el de WhatsApp con un teléfono adentro sigue sin servir, como antes
+    expect(entregaPorDefecto({ tipo: 'pickup', nombreWhatsapp: 'Cliente 1155554444' }).nombre).toBe('');
+  });
+
+  it('la última línea del resumen es UNA pregunta: «¿Lo confirmo?» o lo que falta saber', () => {
+    expect(ultimaLineaDelResumen({})).toBe('¿Lo confirmo?');
+    expect(ultimaLineaDelResumen({ sinNombre: true })).toBe('¿A nombre de quién lo anoto?');
+    expect(PREGUNTA_EL_NOMBRE).toBe('¿A nombre de quién lo anoto?');
+    expect(ultimaLineaDelResumen({ sinEntrega: true })).toBe('¿Lo retirás en la sucursal Saint Thomas o te lo enviamos?');
+    expect(ultimaLineaDelResumen({ sinEntrega: true, sinNombre: true })).toBe('¿Lo retirás en la sucursal Saint Thomas o te lo enviamos, y a nombre de quién lo anoto?');
+    expect(ultimaLineaDelResumen({ sinEntrega: true, sinNombre: true, sugerida: 'Lote 509.' })).toBe('¿Lo retirás en la sucursal Saint Thomas o te lo enviamos a Lote 509, y a nombre de quién lo anoto?');
+    for (const p of [{}, { sinNombre: true }, { sinEntrega: true }, { sinEntrega: true, sinNombre: true }]) expect((ultimaLineaDelResumen(p).match(/\?/g) ?? []).length).toBe(1);
+  });
+
+  it('la picada del 12/12: sin nombre, el resumen NO dice «Retira 11 5782-0991»: termina preguntando a nombre de quién', async () => {
+    const { s, inserts } = armar([XL], SIN_NOMBRE, '11 5782-0991');
+    const out = await s.prepararPedido(TEL, 'pedidos', { tipo: 'pickup', nombre: '', direccion: '', items: [{ sku: 'PIC-XL', cantidad: 1 }] });
+    expect(out.resumen).toBe(RESUMEN_SIN_NOMBRE);
+    expect(out.resumen).not.toMatch(/Retira |5782|¿Lo confirmo\?/);
+    expect(inserts[0]).toMatchObject({ tipo: 'pickup', nombre: null });
+    expect(out.faltaElNombre).toBe(true);
+  });
+
+  it('si el modelo pasa el teléfono como nombre, tampoco vale', async () => {
+    const { s, inserts } = armar([XL], SIN_NOMBRE, '11 5782-0991');
+    const out = await s.prepararPedido(TEL, 'pedidos', { tipo: 'pickup', nombre: '11 5782-0991', direccion: '', items: [{ sku: 'PIC-XL', cantidad: 1 }] });
+    expect(out.resumen.split('\n').pop()).toBe('¿A nombre de quién lo anoto?');
+    expect(inserts[0].nombre).toBeNull();
+  });
+
+  it('con el nombre a la vista (el que dijo, su ficha o su WhatsApp) no se pregunta nada: «¿Lo confirmo?», como siempre', async () => {
+    for (const [cliente, wa, nombre, queda] of [
+      [SIN_NOMBRE, '11 5782-0991', 'Marcela', 'Marcela'],
+      [{ existe: true, nombre: 'María Elina' }, '11 2188-3945', '', 'María Elina'],
+      [SIN_NOMBRE, 'Marce', '', 'Marce'],
+    ] as const) {
+      const { s, inserts } = armar([XL], cliente, wa);
+      const out = await s.prepararPedido(TEL, 'pedidos', { tipo: 'pickup', nombre, direccion: '', items: [{ sku: 'PIC-XL', cantidad: 1 }] });
+      expect(out.resumen).toMatch(new RegExp(`^Retiro en la sucursal Saint Thomas\\. Retira ${queda}\\.$`, 'm'));
+      expect(out.resumen.split('\n').pop()).toBe('¿Lo confirmo?');
+      expect(out.faltaElNombre).toBeUndefined();
+      expect(inserts[0].nombre).toBe(queda);
+    }
+  });
+
+  it('sin decir retiro o envío y sin nombre: las dos cosas en UNA pregunta', async () => {
+    const { s, inserts } = armar([r('Milanesa Pane de Peceto x 1 kg', 2, 42200)], SIN_NOMBRE, '11 5782-0991');
+    const out = await s.prepararPedido(TEL, 'pedidos', { tipo: '', nombre: '', direccion: '', items: [{ sku: 'x', cantidad: 2 }] });
+    expect(out.resumen.split('\n').pop()).toBe('¿Lo retirás en la sucursal Saint Thomas o te lo enviamos, y a nombre de quién lo anoto?');
+    expect(inserts[0]).toMatchObject({ tipo: null, nombre: null });
+    expect(out).toMatchObject({ faltaLaEntrega: true, faltaElNombre: true });
+  });
+
+  it('contesta «Marcela» (o «A nombre de Marcela»): queda confirmado con el nombre, sin otro «¿Lo confirmo?»', async () => {
+    for (const texto of ['Marcela', 'A nombre de Marcela', 'Marcela, gracias']) {
+      const { s, db } = sinNombre({ anterior: COT_SIN_NOMBRE });
+      const c = enLaCharla(texto, HILO);
+      await s.ejecutarHerramienta(pedirPicada({ nombre: 'Marcela' }), TEL, 'pedidos', c);
+      expect(confirmaciones(db)).toHaveLength(1);
+      expect(confirmaciones(db)[0][1]).toMatchObject({ p_id: 'cot-nueva', p_modo: 'cambio' });
+      expect(db.escrituras.find((e: any) => e.tabla === 'bot_cotizaciones' && e.op === 'insert').fila).toMatchObject({ tipo: 'pickup', nombre: 'Marcela' });
+      expect(c.fija.texto).toBe('Listo, pedido PICKUP-6552BF342041 confirmado. A nombre de Marcela.');
+      expect(RE_PEDIDO_CONFIRMADO.test(c.fija.texto)).toBe(true);
+    }
+  });
+
+  it('un «Sí» pelado a un pedido sin nombre no arma el ticket: se le pregunta a nombre de quién, en una línea', async () => {
+    for (const texto of ['Si', 'Dale', 'Ok, gracias', 'Confirmo']) {
+      const { s, db } = sinNombre({ vigente: COT_SIN_NOMBRE });
+      const c = enLaCharla(texto, HILO);
+      await s.ejecutarHerramienta(tu('c', 'crear_pedido', { nota: '', respuesta: '' }), TEL, 'pedidos', c);
+      expect(confirmaciones(db)).toHaveLength(0);
+      expect(c.fija.texto).toBe('¿A nombre de quién lo anoto?');
+    }
+  });
+
+  it('y después de esa pregunta suelta, el nombre lo confirma igual (el resumen es el de antes, con su total)', async () => {
+    const hilo = [...HILO, { role: 'user', content: 'Si' }, { role: 'assistant', content: '¿A nombre de quién lo anoto?' }];
+    expect(noContestaAlResumen(hilo.filter((m) => m.role === 'assistant').map((m) => m.content), 79500)).toBe('');
+    const { s, db } = sinNombre({ anterior: COT_SIN_NOMBRE });
+    const c = enLaCharla('Marcela Gómez', hilo);
+    await s.ejecutarHerramienta(pedirPicada({ nombre: 'Marcela Gómez' }), TEL, 'pedidos', c);
+    expect(confirmaciones(db)).toHaveLength(1);
+    expect(c.fija.texto).toBe('Listo, pedido PICKUP-6552BF342041 confirmado. A nombre de Marcela Gómez.');
+    // lo mismo con la pregunta suelta de retiro o envío (12/12): no es «otro pedido»
+    expect(noContestaAlResumen([RESUMEN_SIN_NOMBRE.replace('¿A nombre de quién lo anoto?', '¿Lo retirás en la sucursal Saint Thomas o te lo enviamos?'), '¿Lo retirás en la sucursal Saint Thomas o te lo enviamos?'], 79500)).toBe('');
+  });
+
+  it('«Sí, a nombre de Marcela» no recibe la pregunta: va al modelo para preparar_pedido con ese nombre', async () => {
+    const { s, db } = sinNombre({ vigente: COT_SIN_NOMBRE });
+    const c = enLaCharla('Sí, a nombre de Marcela', HILO);
+    const out: any = await s.ejecutarHerramienta(tu('c', 'crear_pedido', { nota: '', respuesta: '' }), TEL, 'pedidos', c);
+    expect(confirmaciones(db)).toHaveLength(0);
+    expect(c.fija.texto).toBeUndefined();
+    expect(String(out?.content)).toMatch(/preparar_pedido con ese nombre y ya_confirmo true/);
+    // y con preparar_pedido queda confirmado
+    const otra = sinNombre({ anterior: COT_SIN_NOMBRE });
+    const c2 = enLaCharla('Sí, a nombre de Marcela', HILO);
+    await otra.s.ejecutarHerramienta(pedirPicada({ nombre: 'Marcela', ya_confirmo: true }), TEL, 'pedidos', c2);
+    expect(confirmaciones(otra.db)).toHaveLength(1);
+    expect(c2.fija.texto).toBe('Listo, pedido PICKUP-6552BF342041 confirmado. A nombre de Marcela.');
+  });
+
+  it('a la pregunta doble contesta solo «Lo retiro»: no se confirma sin el nombre; va lo que cambió y se lo pregunta', async () => {
+    const DOBLE = { ...COT_SIN_NOMBRE, tipo: null, resumen: RESUMEN_SIN_NOMBRE.replace('Retiro en la sucursal Saint Thomas.\n¿A nombre de quién lo anoto?', '¿Lo retirás en la sucursal Saint Thomas o te lo enviamos, y a nombre de quién lo anoto?') };
+    const hilo = [HILO[0], { role: 'assistant', content: DOBLE.resumen }];
+    const { s, db } = sinNombre({ anterior: DOBLE });
+    const c = enLaCharla('Lo retiro', hilo);
+    await s.ejecutarHerramienta(pedirPicada(), TEL, 'pedidos', c);
+    expect(confirmaciones(db)).toHaveLength(0);
+    expect(c.fija.texto).toBe('Retiro en la sucursal Saint Thomas.\nTotal: $79.500\n¿A nombre de quién lo anoto?');
+    // con las dos cosas («Lo retiro, soy Marcela») queda confirmado
+    const otra = sinNombre({ anterior: DOBLE });
+    const c2 = enLaCharla('Lo retiro, soy Marcela', hilo);
+    await otra.s.ejecutarHerramienta(pedirPicada({ nombre: 'Marcela' }), TEL, 'pedidos', c2);
+    expect(confirmaciones(otra.db)).toHaveLength(1);
+    expect(c2.fija.texto).toBe('Listo, pedido PICKUP-6552BF342041 confirmado. Retiro en la sucursal Saint Thomas. A nombre de Marcela.');
+  });
+
+  it('el nombre queda en la ficha del cliente que tenía el teléfono por nombre; una ficha con nombre no se toca', async () => {
+    const conFicha = (nombreFicha: string | null) => sinNombre({ anterior: COT_SIN_NOMBRE, tablas: {
+      pedidos: { select: { data: { cliente_id: 'cli-1', cliente: { nombre: nombreFicha } } } },
+      clientes: { update: { data: null, error: null } },
+    } });
+    for (const [ficha, seAnota] of [['11 5782-0991', true], [null, true], ['Cliente sin identificar', true], ['St Thomas 684/685', false], ['Carolina Erculiani', false]] as const) {
+      const { s, db } = conFicha(ficha);
+      await s.ejecutarHerramienta(pedirPicada({ nombre: 'Marcela' }), TEL, 'pedidos', enLaCharla('Marcela', HILO));
+      expect(confirmaciones(db)).toHaveLength(1);
+      const cambios = db.escrituras.filter((e: any) => e.tabla === 'clientes' && e.op === 'update');
+      expect(cambios.map((e: any) => e.fila)).toEqual(seAnota ? [{ nombre: 'Marcela' }] : []);
+    }
+  });
+
+  it('el prompt y la herramienta lo dicen: el nombre no lo pregunta el modelo, lo pregunta el resumen, y un teléfono no es un nombre', () => {
+    expect(SYSTEM_PEDIDOS).toContain('Un teléfono nunca es un nombre. Si el sistema tampoco lo sabe, el resumen se lo pregunta («¿A nombre de quién lo anoto?»');
+    expect(SYSTEM_PEDIDOS).toContain('lo que conteste confirma el pedido: preparar_pedido con ese nombre y ya_confirmo true');
+    const src = readFileSync(join(__dirname, 'agente-bot.ts'), 'utf8');
+    expect(src).toContain('Nunca un teléfono, y nunca lo preguntes vos.');
+    expect(src).toContain('o si contestó lo que el resumen le preguntaba (retiro o envío, la dirección, a nombre de quién)');
+  });
+
+  it('el freno del nombre está en un solo lugar, el camino del «sí»: el comprobante, el dato y el cambio tienen su propio control', () => {
+    const crear = fuente.slice(fuente.indexOf('  async crearPedido('), fuente.indexOf('private async cierreDelPedido('));
+    const bloque = crear.slice(crear.indexOf('if (!porComprobante && !porDato && !porCambio) {'), crear.indexOf('// EL BUCLE DEL "¿LO CONFIRMO?"'));
+    expect(bloque).toContain('throw new BadRequestException(FALTA_EL_NOMBRE)');
+    expect(crear.split('FALTA_EL_NOMBRE').length - 1).toBe(1);
+  });
+
+  it('el alias pedido en el mismo turno va dentro del resumen, antes de la pregunta del nombre (como antes de «¿Lo confirmo?»)', () => {
+    const { conDatosDePago } = require('./pago-confirma');
+    expect(conDatosDePago('• Picada — 1 × $79.500 c/u = $79.500\nTotal: $79.500\nRetiro en la sucursal Saint Thomas.\n¿A nombre de quién lo anoto?', 'Alias: odb.premium'))
+      .toBe('• Picada — 1 × $79.500 c/u = $79.500\nTotal: $79.500\nRetiro en la sucursal Saint Thomas.\nAlias: odb.premium\n¿A nombre de quién lo anoto?');
   });
 });

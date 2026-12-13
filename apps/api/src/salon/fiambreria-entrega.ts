@@ -16,6 +16,7 @@
 // ============================================================
 
 import { fichaParaQuienArma, type FichaParaQuienArma } from '../pedidos/ficha-armado';
+import { nombreOnada } from '../comun/nombre-persona';
 import { renglonesParaCobrar, textoDelCobro, totalContado } from '../pedidos/cobro-contado';
 
 /** Lo que la caja ya cobró se le sigue mostrando a fiambrería este rato (pagó antes de retirar). */
@@ -181,7 +182,8 @@ export function entregada(
     retiradoEn: String(p.retirado_en),
     entregoNombre: quien(p.retirado_por) ?? quien(p.entregado_por),
     cliente: {
-      nombre: String(p.cliente?.nombre ?? p.contacto_nombre ?? '').trim() || null,
+      // un teléfono no es un nombre (13/12/2026): la pantalla dice «Sin nombre» y el teléfono al lado
+      nombre: nombreOnada(p.cliente?.nombre) ?? nombreOnada(p.contacto_nombre),
       telefono: tel && tel.length < 14 ? (base.ficha.telefono ?? telefonoCorto(tel)) : null,
     },
     ficha: base.ficha,
@@ -293,7 +295,8 @@ export function armado(
     armoNombre: quien(p.fiambreria_por) ?? quien(p.asignado_a),
     entregoNombre: p.retirado_en || cerrado ? quien(p.retirado_por) ?? quien(p.entregado_por) : null,
     cliente: {
-      nombre: String(p.cliente?.nombre ?? p.contacto_nombre ?? '').trim() || null,
+      // un teléfono no es un nombre (13/12/2026): la pantalla dice «Sin nombre» y el teléfono al lado
+      nombre: nombreOnada(p.cliente?.nombre) ?? nombreOnada(p.contacto_nombre),
       telefono: tel && tel.length < 14 ? (base.ficha.telefono ?? telefonoCorto(tel)) : null,
     },
     ficha: base.ficha,

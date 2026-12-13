@@ -69,6 +69,9 @@ function comoPaga(p: PedidoCola): string {
   }
 }
 
+/** Un teléfono no es un nombre (13/12/2026): el cliente «11 5782-0991» sale «Cliente sin nombre», y su teléfono abajo. */
+const nombreDelCliente = (n: string | null | undefined) => ((String(n ?? '').match(/\p{L}/gu) ?? []).length >= 2 ? String(n).trim() : 'Cliente sin nombre');
+
 /**
  * La comanda en 80 mm (72 mm de impresión). Márgenes de página en 0: así
  * Chrome no agrega su encabezado con la fecha y la dirección del panel.
@@ -107,7 +110,7 @@ body { width: 72mm; padding: 3mm 2mm 8mm; font: 12px/1.35 ui-monospace, Menlo, C
 <div class="sep"></div>
 <div class="entrega">${esc(entregaDe(p))}</div>
 ${p.asignadoNombre ? `<div class="entrega">ARMA: ${esc(p.asignadoNombre)}</div>` : ''}
-<div>${esc(p.clienteNombre || 'Cliente sin nombre')}</div>
+<div>${esc(nombreDelCliente(p.clienteNombre))}</div>
 ${tel ? `<div>${esc(tel)}</div>` : ''}
 <div class="sep"></div>
 ${renglones || '<div>Sin productos cargados</div>'}

@@ -7,11 +7,18 @@
 // «PEDIDO PARA ARMAR», la entrega y el cliente, sin el pago.
 // Una sola ficha para los tres lugares, armada siempre igual con los datos del pedido:
 //   quién retira o recibe (y su teléfono), cuándo y dónde, y el pago (si ya está pago, o cómo paga).
+// EL NOMBRE Y EL TELÉFONO, LOS DOS (Leandro, 13/12/2026: «necesito que les aparezca el nombre del
+// cliente y además el número de teléfono, porque si no se nos complica mucho al momento de tomar y de
+// entregar los pedidos»). A quien no dijo su nombre el sistema le anotaba el teléfono como nombre y la
+// ficha decía «Retira: 11 5782-0991», sin nombre. Un teléfono no es un nombre: si no hay nombre dice
+// «sin nombre» y el teléfono va siempre al lado; y si quien retira no es quien figura como cliente
+// («Retira: Carola», cliente «Carolina Erculiani»), van los dos.
 // ============================================================
 
 import { cuandoLegible } from '../comun/cuando';
 import { sinAclaraciones } from '../comun/aclaraciones';
 import { sinRestosDeMarcado } from '../comun/texto-limpio';
+import { nombreOnada } from '../comun/nombre-persona';
 
 export type DatosParaLaFicha = {
   canal?: string | null;
@@ -36,6 +43,8 @@ export type FichaParaQuienArma = {
   quien: string;
   /** el teléfono para llamarlo, si no está ya en el nombre */
   telefono: string | null;
+  /** el cliente como figura en su ficha, cuando no es el mismo nombre de quien retira o recibe (13/12/2026) */
+  cliente: string | null;
   /** «Retiro en Sant Thomas, hoy por la tarde» / «Envío a Mitre 1234, mañana (domingo 6/12) por la mañana» */
   entrega: string;
 
@@ -106,8 +115,9 @@ export function pagoParaQuienArma(p: DatosParaLaFicha): { texto: string; pagado:
 export function fichaParaQuienArma(p: DatosParaLaFicha, o: { ahora?: Date; sinAclaraciones?: boolean } = {}): FichaParaQuienArma {
   const ahora = o.ahora ?? new Date();
   const partes = tramos(p.notas, !o.sinAclaraciones);
-  const retiraNota = partes.map((t) => RE_RETIRA.exec(t)?.[1]?.trim()).find(Boolean) ?? null;
-  const cliente = p.cliente?.nombre?.trim() || p.contacto_nombre?.trim() || null;
+  // (13/12/2026) un teléfono no es un nombre: «Retira: 11 5782-0991» y el cliente «11 5782-0991» no cuentan
+  const retiraNota = nombreOnada(partes.map((t) => RE_RETIRA.exec(t)?.[1]?.trim()).find(Boolean));
+  const cliente = nombreOnada(p.cliente?.nombre) || nombreOnada(p.contacto_nombre);
   const domicilio = p.canal === 'domicilio';
   const cuando = cuandoParaQuienArma(p.entrega_fecha, p.entrega_franja, ahora);
   const telefono = telefonoParaLlamar(p.cliente?.telefono || p.contacto_telefono);
@@ -127,17 +137,21 @@ export function fichaParaQuienArma(p: DatosParaLaFicha, o: { ahora?: Date; sinAc
     const local = String(p.sucursal?.nombre ?? '').trim().replace(/^suc(?:ursal)?\.?\s+/i, '');
     entrega = `Retiro en ${local || 'el local'}${cuando ? `, ${cuando}` : ', lo antes posible'}`;
   }
-  // el teléfono, si el nombre no es ya el teléfono («Retira: 11 5384-6427»); PedidosYa no
+  // el teléfono, siempre que no esté ya escrito en el nombre («Facu Barman 11 5804-1459»); PedidosYa no
   const telAparte = telefono && !esPedidosYa(p) && !soloDigitos(quien).includes(soloDigitos(telefono).slice(-8)) ? telefono : null;
+  // el cliente como figura en su ficha, si quien retira o recibe es otro nombre («Retira: Carola», cliente «Carolina Erculiani»)
+  const llano = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const clienteAparte = cliente && !esPedidosYa(p) && llano(cliente) !== llano(quien) ? cliente : null;
   const pago = pagoParaQuienArma(p);
   const notas = partes.filter((t) => !RE_RETIRA.test(t) && !RE_TRANSFIRIO.test(t)).join(' · ') || null;
-  return { rotuloQuien, quien, telefono: telAparte, entrega, pago: pago.texto, pagado: pago.pagado, notas };
+  return { rotuloQuien, quien, telefono: telAparte, cliente: clienteAparte, entrega, pago: pago.texto, pagado: pago.pagado, notas };
 }
 
 /** La ficha en renglones de texto, para el WhatsApp de quien arma. */
 export function fichaEnTexto(f: FichaParaQuienArma): string[] {
   return [
     `${f.rotuloQuien}: ${f.quien}${f.telefono ? ` · ${f.telefono}` : ''}`,
+    ...(f.cliente ? [`Cliente: ${f.cliente}`] : []),
     `${f.entrega}.`,
     `Pago: ${f.pago}`,
   ];
