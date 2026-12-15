@@ -1033,6 +1033,7 @@ const ESCRITAS: Seccion[] = [
         pasos: [
           'Abrí Precios en el equipo de mano.',
           'Pasá el código: aparece el precio en grande.',
+          'Abajo del precio aparece la etiqueta tal cual va a salir impresa: nombre, precio, la promo si tiene, código de barras, el logo de ODB y la fecha de hoy.',
           'Si hace falta etiqueta, elegí cuántas copias e imprimí. La impresora se conecta por Bluetooth.',
         ],
       },

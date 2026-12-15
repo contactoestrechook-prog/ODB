@@ -6,29 +6,16 @@
 //    diciembre de 2026, y cualquier Zebra de antes de la serie ZQ500. Chrome lo
 //    maneja con Web Serial (en Android desde 2025; en la PC desde Chrome 117).
 //    La impresora se empareja UNA vez en los Ajustes de Bluetooth del equipo y
-//    después se elige en el panel. A la Zebra se le manda ZPL, su idioma: con
-//    acentos de verdad, letra que se agranda sin pixelarse y código de barras
-//    dibujado por la impresora.
+//    después se elige en el panel. A la Zebra se le habla en ZPL, su idioma.
 //
 // 2. Bluetooth LE: la Urovo K419 (CPCL) y las Zebra que traen LE (ZQ500 en
 //    adelante: ZPL por su «Parser Service»). Chrome lo maneja con Web Bluetooth.
 //
-// El código de barras lo dibuja LA IMPRESORA a partir del número: un código mal
-// dibujado no escanea, o peor, escanea otro producto.
+// La etiqueta en sí (letra, lugar de cada cosa, código de barras) la dibuja
+// `etiqueta-dibujo.ts`: a la impresora le llega una imagen, la misma que se ve
+// en pantalla. Acá solo se conecta y se manda.
 
-// ------------------------------------------------------------------ la etiqueta
-
-export type Etiqueta = {
-  nombre: string;
-  marca?: string | null;
-  precio: number | null;
-  promo?: string | null;
-  codigo?: string | null; // código de barras a imprimir
-  sku?: string | null;
-  anchoMm?: number; // ancho de la etiqueta (por defecto 50)
-  altoMm?: number; // alto de la etiqueta (por defecto 30)
-  copias?: number;
-};
+import { mapaCPCL, mapaZPL, type Mapa } from './etiqueta-dibujo';
 
 /** Las medidas de etiqueta troquelada que se pueden elegir en el equipo. */
 export const MEDIDAS = [
@@ -40,184 +27,6 @@ export const MEDIDAS = [
 export type IdMedida = (typeof MEDIDAS)[number]['id'];
 export const MEDIDA_POR_DEFECTO: IdMedida = '50x30';
 export const medidaPorId = (id: string | null | undefined) => MEDIDAS.find((m) => m.id === id) ?? MEDIDAS[1];
-
-const pesos = (n: number | null) => (n == null ? '' : '$' + Math.round(n).toLocaleString('es-AR'));
-
-const PPM = 8; // puntos por mm a 203 dpi (la QLn320 y la K419)
-const CABEZAL_QLN320 = 576; // 72 mm de cabezal: una etiqueta más ancha se imprime en estos 72 mm
-
-const entre = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
-
-// Las térmicas en CPCL no imprimen acentos salvo que se les configure la tabla
-// de caracteres. "LIMON" se lee; "LIM?N" es un cartel roto. Se sacan y listo.
-const sinAcentos = (s: string) =>
-  String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\x20-\x7E]/g, ' ').trim();
-
-// En ZPL los acentos van (^CI28 = UTF-8). Lo único que rompe el formato son ^ y ~,
-// que abren comandos, y los caracteres de control.
-const textoZPL = (s: string | null | undefined) =>
-  String(s ?? '').replace(/[\^~]/g, ' ').replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim();
-
-// Dígito verificador de EAN/UPC: si el número trae el suyo bien, se imprime en
-// su simbología de góndola; si no, va en CODE128 tal cual, para que el lector
-// lea exactamente el número que tiene el producto en el sistema.
-function verificadorEAN(d: string): boolean {
-  const n = d.length;
-  let suma = 0;
-  for (let i = 0; i < n - 1; i++) suma += Number(d[i]) * ((n - 1 - i) % 2 === 1 ? 3 : 1);
-  return (10 - (suma % 10)) % 10 === Number(d[n - 1]);
-}
-
-type Barras = { zpl: (alto: number) => string; modulos: number };
-
-function codigoDeBarras(codigo: string): Barras {
-  const d = codigo.replace(/\D/g, '');
-  if (d.length === 13 && verificadorEAN(d)) {
-    // ^BE pone solo el verificador: se le pasan los 12 primeros
-    return { modulos: 95 + 9, zpl: (h) => `^BEN,${h},Y,N^FD${d.slice(0, 12)}^FS` };
-  }
-  if (d.length === 8 && verificadorEAN(d)) {
-    return { modulos: 67, zpl: (h) => `^B8N,${h},Y,N^FD${d.slice(0, 7)}^FS` };
-  }
-  if (d.length === 12 && verificadorEAN(d)) {
-    return { modulos: 95 + 18, zpl: (h) => `^BUN,${h},Y,N,Y^FD${d.slice(0, 11)}^FS` };
-  }
-  // CODE128 en modo automático: los dígitos van de a pares (subconjunto C)
-  const soloDigitos = /^\d+$/.test(codigo);
-  const simbolos = soloDigitos ? Math.ceil(codigo.length / 2) + (codigo.length % 2) : codigo.length;
-  return { modulos: 35 + 11 * simbolos, zpl: (h) => `^BCN,${h},Y,N,N,A^FD${codigo}^FS` };
-}
-
-/**
- * Arma la etiqueta en ZPL (Zebra). 203 dpi = 8 puntos por mm.
- * Arriba el nombre (hasta dos renglones), en el medio el precio lo más grande
- * que entre, abajo la promo y el código de barras.
- */
-export function etiquetaZPL(e: Etiqueta): string {
-  const W = Math.min(Math.round((e.anchoMm ?? 50) * PPM), CABEZAL_QLN320);
-  const H = Math.round((e.altoMm ?? 30) * PPM);
-  const copias = Math.max(1, Math.min(e.copias ?? 1, 20));
-  const M = 12; // 1,5 mm de margen
-  const util = W - 2 * M;
-
-  const nombre = textoZPL(e.nombre);
-  const marcaSuelta = textoZPL(e.marca);
-  // la marca va solo si el nombre no la trae ya («Fernet Branca 750» no repite «Branca»)
-  const marca = marcaSuelta && !nombre.toLowerCase().includes(marcaSuelta.toLowerCase()) ? marcaSuelta : '';
-  const precio = pesos(e.precio);
-  const promo = textoZPL(e.promo);
-  const codigo = String(e.codigo ?? '').trim();
-
-  const z: string[] = ['^XA', '^CI28', `^PW${W}`, `^LL${H}`, '^LH0,0', '^MNY', `^PQ${copias},0,1,Y`];
-
-  // ---- arriba: nombre (y la marca si hace falta)
-  const hNombre = entre(Math.round(H * 0.11), 20, 36);
-  // la letra 0 de Zebra es angosta: un carácter mide ~0,5 de su alto
-  const renglonesNombre = nombre.length * hNombre * 0.5 > util ? 2 : 1;
-  let y = M;
-  z.push(`^FO${M},${y}^A0N,${hNombre},${hNombre}^FB${util},${renglonesNombre},2,C,0^FD${nombre}^FS`);
-  y += renglonesNombre * (hNombre + 2);
-  if (marca && H >= 30 * PPM) {
-    const hMarca = Math.round(hNombre * 0.8);
-    z.push(`^FO${M},${y}^A0N,${hMarca},${hMarca}^FB${util},1,0,C,0^FD${marca}^FS`);
-    y += hMarca + 2;
-  }
-
-  // ---- abajo: código de barras con su número, y la promo encima
-  let abajo = H - M;
-  if (codigo.length >= 6) {
-    const barras = codigoDeBarras(codigo);
-    const modulo = barras.modulos * 2 <= util ? 2 : 1;
-    const hBarras = entre(Math.round(H * 0.15), 26, 70);
-    const hNumero = modulo === 2 ? 22 : 14; // el renglón con el número que la impresora pone debajo
-    abajo -= hBarras + hNumero;
-    const x = Math.max(0, Math.round((W - barras.modulos * modulo) / 2));
-    z.push(`^BY${modulo},3,${hBarras}^FO${x},${abajo}${barras.zpl(hBarras)}`);
-  } else if (e.sku) {
-    const hSku = entre(Math.round(H * 0.08), 16, 24);
-    abajo -= hSku;
-    z.push(`^FO${M},${abajo}^A0N,${hSku},${hSku}^FB${util},1,0,C,0^FDSKU ${textoZPL(e.sku)}^FS`);
-  }
-  if (promo) {
-    const hPromo = entre(Math.round(H * 0.09), 18, 30);
-    abajo -= hPromo + 4;
-    z.push(`^FO${M},${abajo}^A0N,${hPromo},${hPromo}^FB${util},1,0,C,0^FD${promo}^FS`);
-  }
-
-  // ---- en el medio: el precio, que es lo que se lee de lejos
-  if (precio) {
-    const hueco = abajo - y - 4;
-    let alto = Math.max(24, Math.round(hueco * 0.92));
-    // que entre a lo ancho: si sobra lugar, la letra se ensancha un poco (se lee
-    // mejor de lejos); si no entra, se angosta (y si hace falta, se achica)
-    const largo = precio.length * 0.52;
-    let ancho = Math.min(Math.round(alto * 1.2), Math.floor(util / largo));
-    if (ancho < alto * 0.55) alto = Math.round(ancho / 0.55);
-    const yPrecio = y + Math.max(0, Math.round((hueco - alto) / 2));
-    z.push(`^FO${M},${yPrecio}^A0N,${alto},${ancho}^FB${util},1,0,C,0^FD${precio}^FS`);
-  }
-
-  z.push('^XZ');
-  return z.join('\n') + '\n';
-}
-
-/** Una etiqueta para ver si la medida y el lugar están bien: un marco al borde. */
-export function pruebaZPL(anchoMm: number, altoMm: number): string {
-  const W = Math.min(Math.round(anchoMm * PPM), CABEZAL_QLN320);
-  const H = Math.round(altoMm * PPM);
-  const t = entre(Math.round(H * 0.12), 18, 40);
-  return [
-    '^XA', '^CI28', `^PW${W}`, `^LL${H}`, '^LH0,0', '^MNY',
-    `^FO4,4^GB${W - 8},${H - 8},3^FS`,
-    `^FO0,${Math.round(H / 2 - t)}^A0N,${t},${t}^FB${W},1,0,C,0^FDODB · prueba^FS`,
-    `^FO0,${Math.round(H / 2 + 4)}^A0N,${Math.round(t * 0.8)},${Math.round(t * 0.8)}^FB${W},1,0,C,0^FD${anchoMm} × ${altoMm} mm^FS`,
-    '^XZ',
-  ].join('\n') + '\n';
-}
-
-/**
- * Arma la etiqueta en CPCL (la Urovo K419). 203 dpi = 8 puntos por mm.
- * El código de barras lo genera la impresora a partir del número.
- */
-export function etiquetaCPCL(e: Etiqueta): Uint8Array {
-  const ancho = Math.round((e.anchoMm ?? 50) * PPM);
-  const alto = Math.round((e.altoMm ?? 30) * PPM);
-  const copias = Math.max(1, Math.min(e.copias ?? 1, 20));
-
-  const nombre = sinAcentos(e.nombre).slice(0, 32);
-  const marca = sinAcentos(e.marca ?? '').slice(0, 24);
-  const precio = pesos(e.precio);
-  const promo = sinAcentos(e.promo ?? '').slice(0, 24);
-  const codigo = String(e.codigo ?? '').replace(/\D/g, '');
-
-  const l: string[] = [];
-  l.push(`! 0 200 200 ${alto} ${copias}`);
-  l.push(`PW ${ancho}`);
-  l.push('SETSP 0');
-  // nombre (fuente 7 = chica y legible; 5 = más ancha)
-  l.push(`TEXT 7 0 8 6 ${nombre}`);
-  if (marca) l.push(`TEXT 7 0 8 30 ${marca}`);
-  // el precio es lo que se lee de lejos: fuente grande
-  l.push(`SETBOLD 2`);
-  l.push(`TEXT 5 3 8 ${marca ? 54 : 40} ${precio}`);
-  l.push(`SETBOLD 0`);
-  if (promo) l.push(`TEXT 7 0 8 ${marca ? 110 : 96} ${promo}`);
-  // código de barras dibujado por la impresora (CODE128), con su número debajo
-  if (codigo.length >= 6) {
-    l.push('BARCODE-TEXT 7 0 5');
-    l.push(`BARCODE 128 1 1 40 8 ${alto - 62} ${codigo}`);
-    l.push('BARCODE-TEXT OFF');
-  } else if (e.sku) {
-    l.push(`TEXT 7 0 8 ${alto - 30} SKU ${sinAcentos(String(e.sku))}`);
-  }
-  l.push('FORM');
-  l.push('PRINT');
-
-  const texto = l.join('\r\n') + '\r\n';
-  const bytes = new Uint8Array(texto.length);
-  for (let i = 0; i < texto.length; i++) bytes[i] = texto.charCodeAt(i) & 0xff;
-  return bytes;
-}
 
 const utf8 = (s: string) => new TextEncoder().encode(s);
 
@@ -447,14 +256,8 @@ async function enviar(zpl: string, cpcl: () => Uint8Array) {
   return enviarLE(c, c.lenguaje === 'zpl' ? utf8(zpl) : cpcl());
 }
 
-/** Imprime una etiqueta. Si no hay impresora elegida, la pide primero. */
-export async function imprimirEtiqueta(e: Etiqueta): Promise<void> {
-  await enviar(etiquetaZPL(e), () => etiquetaCPCL(e));
-}
-
-/** Imprime el marco de prueba de la medida elegida. */
-export async function imprimirPrueba(anchoMm: number, altoMm: number): Promise<void> {
-  await enviar(pruebaZPL(anchoMm, altoMm), () =>
-    etiquetaCPCL({ nombre: `ODB prueba ${anchoMm} x ${altoMm} mm`, precio: null, anchoMm, altoMm }),
-  );
+/** Imprime la etiqueta ya dibujada. Si no hay impresora elegida, la pide primero. */
+export async function imprimirMapa(m: Mapa, copias = 1): Promise<void> {
+  const zpl = await mapaZPL(m, copias);
+  await enviar(zpl, () => mapaCPCL(m, copias));
 }

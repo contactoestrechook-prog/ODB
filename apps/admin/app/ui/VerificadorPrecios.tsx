@@ -7,15 +7,34 @@ import {
   conectarImpresora,
   eligioNada,
   hayBluetooth,
-  imprimirEtiqueta,
-  imprimirPrueba,
+  imprimirMapa,
   impresoraConectada,
   medidaPorId,
   puedeImprimirEtiquetas,
   recuperarImpresora,
 } from '../lib/impresora-bt';
+import { dibujarEtiqueta, dibujarPrueba, type Mapa, type OpcionesDibujo } from '../lib/etiqueta-dibujo';
+import { letraEtiqueta } from './fuente-etiqueta';
 import { Aviso, Boton, Entrada, Selector, Tarjeta, FOCO_ADENTRO, unir } from './kit';
-import { fecha, pesos } from '../lib/formato';
+import { pesos } from '../lib/formato';
+
+// La letra y el logo tienen que estar cargados antes de dibujar: si no, el
+// lienzo usa otra letra y la etiqueta sale distinta a la de siempre.
+let preparado: Promise<OpcionesDibujo> | null = null;
+function prepararDibujo(): Promise<OpcionesDibujo> {
+  if (!preparado) {
+    const familia = letraEtiqueta.style.fontFamily;
+    const letras = Promise.all(['600', '700', '800'].map((p) => document.fonts.load(`${p} 40px ${familia}`)));
+    const logo = new Promise<HTMLImageElement | null>((listo) => {
+      const img = new Image();
+      img.onload = () => listo(img);
+      img.onerror = () => listo(null); // sin logo, la etiqueta sale igual
+      img.src = '/odb-logo.png';
+    });
+    preparado = Promise.all([letras, logo]).then(([, l]) => ({ familia, logo: l }));
+  }
+  return preparado;
+}
 
 // Verificador de precios para el salón. Pensado para un equipo de mano con
 // lector: se escanea y el precio aparece en letra grande, legible a un brazo de
@@ -61,6 +80,8 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
   const [medida, setMedida] = useState<string>(MEDIDA_POR_DEFECTO);
   const [errorImp, setErrorImp] = useState('');
   const [ayudaImp, setAyudaImp] = useState(false);
+  // la etiqueta del producto, dibujada como va a salir impresa
+  const [dibujo, setDibujo] = useState<Mapa | null>(null);
 
   // Lo que depende del equipo se mira recién en el navegador (en el servidor no
   // hay Bluetooth): si este equipo ya tiene impresora elegida, queda lista.
@@ -77,6 +98,28 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
     setMedida(id);
     try { localStorage.setItem(CLAVE_MEDIDA, id); } catch { /* se elige de nuevo la próxima vez */ }
   };
+
+  const { anchoMm, altoMm } = medidaPorId(medida);
+
+  // Cada vez que cambia el producto o la medida, se vuelve a dibujar la etiqueta.
+  useEffect(() => {
+    if (!producto) { setDibujo(null); return; }
+    let vigente = true;
+    prepararDibujo().then((o) => {
+      if (!vigente) return;
+      const conPromo = !!producto.descuento && producto.precioLista != null;
+      setDibujo(dibujarEtiqueta({
+        nombre: producto.nombre,
+        precio: producto.precio,
+        precioAntes: conPromo ? producto.precioLista : null,
+        promo: producto.descuento,
+        codigo: producto.codigosBarras?.[0] ?? null,
+        anchoMm,
+        altoMm,
+      }, o));
+    });
+    return () => { vigente = false; };
+  }, [producto, anchoMm, altoMm]);
 
   const buscar = useCallback(async (q: string) => {
     const t = q.trim();
@@ -141,28 +184,16 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
     catch (e: any) { mostrarFalla(e, 'No pude conectar la impresora.'); }
   };
 
-  const { anchoMm, altoMm } = medidaPorId(medida);
-
   // Imprime en la impresora Bluetooth; donde no hay Bluetooth (PC), usa la
-  // impresión del navegador, que es la que ya funcionaba.
+  // impresión del navegador con la misma etiqueta dibujada.
   const imprimir = async () => {
-    if (!producto) return;
+    if (!producto || !dibujo) return;
     if (!puedeBluetooth) { window.print(); return; }
     setImprimiendo(true);
     setErrorImp('');
     setAyudaImp(false);
     try {
-      await imprimirEtiqueta({
-        nombre: producto.nombre,
-        marca: producto.marca,
-        precio: producto.precio,
-        promo: producto.descuento,
-        codigo: producto.codigosBarras?.[0] ?? null,
-        sku: producto.sku,
-        anchoMm,
-        altoMm,
-        copias,
-      });
+      await imprimirMapa(dibujo, copias);
       setImpresora(impresoraConectada());
     } catch (e: any) {
       mostrarFalla(e, 'No pude imprimir.');
@@ -176,26 +207,25 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
     setErrorImp('');
     setAyudaImp(false);
     try {
-      await imprimirPrueba(anchoMm, altoMm);
+      await imprimirMapa(dibujarPrueba(anchoMm, altoMm, await prepararDibujo()));
       setImpresora(impresoraConectada());
     } catch (e: any) {
       mostrarFalla(e, 'No pude imprimir la prueba.');
     }
   };
-  const hoy = fecha(new Date(), 'completa');
 
   return (
     <div className="space-y-4">
-      {/* la etiqueta solo existe al imprimir: 58 mm de ancho, alto libre.
+      {/* al imprimir desde la PC sale solo la etiqueta dibujada, a su medida.
           Lo demás (menú, cabecera, la ficha) queda invisible y sin ocupar lugar. */}
       <style>{`
         @media print {
           body * { visibility: hidden !important; }
           #etiqueta, #etiqueta * { visibility: visible !important; }
           /* display: block con !important: el display:none en línea de la etiqueta le gana a la clase print:block */
-          #etiqueta { display: block !important; position: absolute; left: 0; top: 0; width: 54mm; }
+          #etiqueta { display: block !important; position: absolute; left: 0; top: 0; width: ${anchoMm}mm; }
           main { min-height: 0 !important; padding: 0 !important; }
-          @page { size: 58mm auto; margin: 2mm; }
+          @page { size: ${anchoMm}mm ${altoMm}mm; margin: 0; }
         }
       `}</style>
 
@@ -326,6 +356,25 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
               <p className="mt-2 break-all font-mono text-xs text-tinta/60">{producto.codigosBarras.join(' · ')}</p>
             )}
 
+            {/* la etiqueta tal cual sale de la impresora, en blanco y negro */}
+            <div className={unir('mt-4 rounded-xl bg-crema-claro px-4 py-4', letraEtiqueta.className)}>
+              <p className="text-xs text-tinta/60">Así sale la etiqueta · {medidaPorId(medida).nombre}</p>
+              <div className="mt-2 flex justify-center">
+                {dibujo ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={dibujo.imagen}
+                    alt={`Etiqueta de ${producto.nombre}`}
+                    width={dibujo.ancho}
+                    height={dibujo.alto}
+                    className="h-auto w-full max-w-[17.5rem] rounded-[3px] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.18)] [image-rendering:pixelated]"
+                  />
+                ) : (
+                  <div className="aspect-[5/3] w-full max-w-[17.5rem] rounded-[3px] bg-white" />
+                )}
+              </div>
+            </div>
+
             <div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:flex sm:items-center">
               <Boton
                 onClick={imprimir}
@@ -361,18 +410,12 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
             {errorImp && <Aviso tono="error" className="mt-3">{errorImp}</Aviso>}
           </Tarjeta>
 
-          {/* Etiqueta: lo único que se ve al imprimir */}
+          {/* Etiqueta: lo único que se ve al imprimir desde la PC (la misma que va a la Zebra) */}
           <div id="etiqueta" style={{ display: 'none' }} className="print:block">
-            <div style={{ fontFamily: 'Arial, sans-serif', color: '#000', textAlign: 'center' }}>
-              <div style={{ fontSize: '11pt', fontWeight: 700, lineHeight: 1.15 }}>{producto.nombre}</div>
-              {producto.marca && <div style={{ fontSize: '8pt' }}>{producto.marca}</div>}
-              <div style={{ fontSize: '30pt', fontWeight: 800, lineHeight: 1.1, margin: '2mm 0' }}>
-                {pesos(producto.precio)}
-              </div>
-              {producto.descuento && <div style={{ fontSize: '8pt', fontWeight: 700 }}>{producto.descuento}</div>}
-              <div style={{ fontSize: '7pt', fontFamily: 'monospace' }}>{producto.codigosBarras?.[0] ?? producto.sku}</div>
-              <div style={{ fontSize: '6pt' }}>{producto.sku} · {hoy}</div>
-            </div>
+            {dibujo && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={dibujo.imagen} alt="" style={{ width: `${anchoMm}mm`, height: 'auto', imageRendering: 'pixelated' }} />
+            )}
           </div>
         </>
       )}
