@@ -1036,6 +1036,18 @@ const ESCRITAS: Seccion[] = [
           'Si hace falta etiqueta, elegí cuántas copias e imprimí. La impresora se conecta por Bluetooth.',
         ],
       },
+      {
+        tipo: 'pasos',
+        titulo: 'La impresora de etiquetas (Zebra), la primera vez en cada equipo',
+        pasos: [
+          'Prendé la Zebra y cargale el rollo de etiquetas.',
+          'En el equipo de mano, entrá a Ajustes › Bluetooth y emparejala. Figura con su número de serie, que empieza con XXQL.',
+          'Abrí Precios en Chrome y tocá «conectar impresora». Elegí la Zebra de la lista. Si se conectó, arriba dice «Impresora: Zebra QLn320».',
+          'En «Etiqueta» elegí la medida del rollo y tocá «imprimir prueba». Tiene que salir un marco justo al borde de la etiqueta. Si sale corrido o cortado, la medida elegida no es la del rollo.',
+          'Desde ahí, el equipo recuerda la impresora y la medida: solo se imprime.',
+          'Si la impresora no aparece en la lista, todavía no está emparejada en los Ajustes de Bluetooth.',
+        ],
+      },
     ],
   },
 

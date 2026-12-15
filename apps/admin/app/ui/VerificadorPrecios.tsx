@@ -1,18 +1,33 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { conectarImpresora, hayBluetooth, imprimirEtiqueta, impresoraConectada } from '../lib/impresora-bt';
-import { Aviso, Boton, Entrada, Tarjeta, FOCO_ADENTRO, unir } from './kit';
+import {
+  MEDIDAS,
+  MEDIDA_POR_DEFECTO,
+  conectarImpresora,
+  eligioNada,
+  hayBluetooth,
+  imprimirEtiqueta,
+  imprimirPrueba,
+  impresoraConectada,
+  medidaPorId,
+  puedeImprimirEtiquetas,
+  recuperarImpresora,
+} from '../lib/impresora-bt';
+import { Aviso, Boton, Entrada, Selector, Tarjeta, FOCO_ADENTRO, unir } from './kit';
 import { fecha, pesos } from '../lib/formato';
 
 // Verificador de precios para el salón. Pensado para un equipo de mano con
 // lector: se escanea y el precio aparece en letra grande, legible a un brazo de
 // distancia y con la góndola de fondo. Sin campos que enfocar ni menús.
 //
-// El botón de etiqueta usa la impresión del navegador a propósito: así imprime
-// igual desde una PC con cualquier impresora, y en un equipo con impresora
-// integrada (Sunmi y similares, con su complemento de impresión instalado) sale
-// por la impresora del aparato sin que haya que desarrollar nada aparte.
+// La etiqueta sale por la impresora Bluetooth del equipo (la Zebra QLn320 por
+// Bluetooth clásico, o una Bluetooth LE como la Urovo K419). Donde el navegador
+// no maneja Bluetooth, usa la impresión del navegador: así imprime igual desde
+// una PC con cualquier impresora, y en un equipo con impresora integrada (Sunmi
+// y similares, con su complemento de impresión instalado).
+
+const CLAVE_MEDIDA = 'odb.etiqueta.medida';
 
 type Producto = {
   sku: string;
@@ -38,11 +53,30 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
   const [buscando, setBuscando] = useState(false);
   const buffer = useRef('');
   const reloj = useRef<any>(null);
-  // impresora de etiquetas por Bluetooth (Urovo K419 y compatibles)
+  // impresora de etiquetas por Bluetooth (Zebra QLn320, Urovo K419 y compatibles)
+  const [puedeBluetooth, setPuedeBluetooth] = useState(false);
   const [impresora, setImpresora] = useState<string | null>(null);
   const [imprimiendo, setImprimiendo] = useState(false);
   const [copias, setCopias] = useState(1);
+  const [medida, setMedida] = useState<string>(MEDIDA_POR_DEFECTO);
   const [errorImp, setErrorImp] = useState('');
+  const [ayudaImp, setAyudaImp] = useState(false);
+
+  // Lo que depende del equipo se mira recién en el navegador (en el servidor no
+  // hay Bluetooth): si este equipo ya tiene impresora elegida, queda lista.
+  useEffect(() => {
+    setPuedeBluetooth(puedeImprimirEtiquetas());
+    try {
+      const guardada = localStorage.getItem(CLAVE_MEDIDA);
+      if (guardada) setMedida(medidaPorId(guardada).id);
+    } catch { /* sin almacenamiento: queda la medida de siempre */ }
+    recuperarImpresora().then((n) => { if (n) setImpresora(n); });
+  }, []);
+
+  const cambiarMedida = (id: string) => {
+    setMedida(id);
+    try { localStorage.setItem(CLAVE_MEDIDA, id); } catch { /* se elige de nuevo la próxima vez */ }
+  };
 
   const buscar = useCallback(async (q: string) => {
     const t = q.trim();
@@ -91,21 +125,32 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
     return () => { window.removeEventListener('keydown', alTeclear); clearTimeout(reloj.current); };
   }, [buscar]);
 
-  const limpiar = () => { setProducto(null); setOpciones([]); setTexto(''); setAviso(''); setErrorImp(''); };
+  const limpiar = () => { setProducto(null); setOpciones([]); setTexto(''); setAviso(''); setErrorImp(''); setAyudaImp(false); };
 
-  const vincularImpresora = async () => {
-    setErrorImp('');
-    try { setImpresora(await conectarImpresora()); }
-    catch (e: any) { setErrorImp(e?.message ?? 'No pude conectar la impresora'); }
+  // Un error de la impresora: si cerraron la lista sin elegir (o la impresora
+  // no estaba), se explica cómo emparejarla; si no, se muestra qué pasó.
+  const mostrarFalla = (e: any, porDefecto: string) => {
+    if (eligioNada(e)) { setAyudaImp(true); return; }
+    setErrorImp(e?.message || porDefecto);
   };
 
-  // Imprime en la térmica si hay uso de Bluetooth; si no (PC), usa la
+  const vincularImpresora = async (comoLE = false) => {
+    setErrorImp('');
+    setAyudaImp(false);
+    try { setImpresora(await conectarImpresora(comoLE)); }
+    catch (e: any) { mostrarFalla(e, 'No pude conectar la impresora.'); }
+  };
+
+  const { anchoMm, altoMm } = medidaPorId(medida);
+
+  // Imprime en la impresora Bluetooth; donde no hay Bluetooth (PC), usa la
   // impresión del navegador, que es la que ya funcionaba.
   const imprimir = async () => {
     if (!producto) return;
-    if (!hayBluetooth()) { window.print(); return; }
+    if (!puedeBluetooth) { window.print(); return; }
     setImprimiendo(true);
     setErrorImp('');
+    setAyudaImp(false);
     try {
       await imprimirEtiqueta({
         nombre: producto.nombre,
@@ -114,13 +159,27 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
         promo: producto.descuento,
         codigo: producto.codigosBarras?.[0] ?? null,
         sku: producto.sku,
+        anchoMm,
+        altoMm,
         copias,
       });
       setImpresora(impresoraConectada());
     } catch (e: any) {
-      setErrorImp(e?.message ?? 'No pude imprimir');
+      mostrarFalla(e, 'No pude imprimir.');
     } finally {
       setImprimiendo(false);
+    }
+  };
+
+  // Un marco al borde de la etiqueta: muestra si la medida elegida es la del rollo.
+  const probar = async () => {
+    setErrorImp('');
+    setAyudaImp(false);
+    try {
+      await imprimirPrueba(anchoMm, altoMm);
+      setImpresora(impresoraConectada());
+    } catch (e: any) {
+      mostrarFalla(e, 'No pude imprimir la prueba.');
     }
   };
   const hoy = fecha(new Date(), 'completa');
@@ -157,14 +216,47 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
         </Boton>
       </form>
 
-      {hayBluetooth() && (
-        <div className="flex flex-wrap items-center justify-between gap-x-3 text-xs print:hidden">
-          <span className={unir('min-w-0 break-words', impresora ? 'text-ok' : 'text-tinta/60')}>
-            {impresora ? `Impresora: ${impresora}` : 'Impresora de etiquetas sin conectar'}
-          </span>
-          <Boton variante="fantasma" tamano="chico" onClick={vincularImpresora}>
-            {impresora ? 'cambiar' : 'conectar impresora'}
-          </Boton>
+      {puedeBluetooth && (
+        <div className="space-y-2 text-xs print:hidden">
+          <div className="flex flex-wrap items-center justify-between gap-x-3">
+            <span className={unir('min-w-0 break-words', impresora ? 'text-ok' : 'text-tinta/60')}>
+              {impresora ? `Impresora: ${impresora}` : 'Impresora de etiquetas sin conectar'}
+            </span>
+            <Boton variante="fantasma" tamano="chico" onClick={() => vincularImpresora()}>
+              {impresora ? 'cambiar' : 'conectar impresora'}
+            </Boton>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <label className="flex min-w-0 items-center gap-2 text-tinta/60">
+              <span className="shrink-0">Etiqueta</span>
+              <Selector
+                value={medida}
+                onChange={(e) => cambiarMedida(e.target.value)}
+                opciones={MEDIDAS.map((m) => ({ valor: m.id, etiqueta: m.nombre }))}
+                className="min-w-0"
+              />
+            </label>
+            <Boton variante="fantasma" tamano="chico" onClick={probar}>
+              imprimir prueba
+            </Boton>
+          </div>
+          {ayudaImp && (
+            <Aviso
+              tono="info"
+              titulo="¿No aparece la impresora?"
+              accion={
+                hayBluetooth() ? (
+                  <Boton variante="fantasma" tamano="chico" onClick={() => vincularImpresora(true)}>
+                    Buscar una impresora Bluetooth LE
+                  </Boton>
+                ) : undefined
+              }
+            >
+              <span className="block">Primero emparejala en los Ajustes de Bluetooth del equipo, con la impresora prendida.</span>
+              <span className="block">La Zebra figura con su número de serie, que empieza con XXQL.</span>
+              <span className="block">Después volvé a tocar «conectar impresora» y elegila de la lista.</span>
+            </Aviso>
+          )}
         </div>
       )}
 
