@@ -241,20 +241,6 @@ describe('BotService.charla (robustez del agente)', () => {
   });
 });
 
-describe('BotService.crearPedido (topes del canal WhatsApp)', () => {
-  it('rechaza pedidos que superan las unidades máximas', async () => {
-    const { s } = servicio();
-    await expect(
-      s.crearPedido({ telefono: '555', tipo: 'pickup', items: [{ sku: 'X', cantidad: 999 }] }),
-    ).rejects.toThrow(/máximo del canal/);
-  });
-
-  it('rechaza pedidos con demasiados renglones', async () => {
-    const { s } = servicio();
-    const items = Array.from({ length: 30 }, (_, i) => ({ sku: `S${i}`, cantidad: 1 }));
-    await expect(s.crearPedido({ telefono: '555', tipo: 'pickup', items })).rejects.toThrow(/máximo del canal/);
-  });
-});
 
 describe('BotService.ejecutarHerramienta (recuperación ante errores)', () => {
   it('un error de herramienta vuelve como tool_result con is_error', async () => {

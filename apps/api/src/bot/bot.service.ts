@@ -75,8 +75,6 @@ const VENTANA_CHARLA_VIVA = 40 * 60_000;
 // pero al cliente no se le repite lo que él mismo dijo (Leandro, 10/10/2026).
 const notasParaElCliente = (notas: unknown) => String(notas ?? '').split(/\s*[.·;]\s*/).map((x) => x.trim())
   .filter((x) => x && !/^paga\s+(?:en|con)\s+(?:efectivo|tarjeta|transferencia|d[eé]bito|cr[eé]dito|mercado\s?pago)/i.test(x)).join('. ').slice(0, 300);
-const maxRenglonesBot = () => Number(process.env.ODB_BOT_MAX_RENGLONES ?? 15);
-const maxUnidadesBot = () => Number(process.env.ODB_BOT_MAX_UNIDADES ?? 60);
 
 // 5491122812200 → "11 2281-2200"
 function bonitoTelefono(t: string): string {
@@ -86,7 +84,7 @@ function bonitoTelefono(t: string): string {
   return d && d.length < 14 ? `+${d}` : '';
 }
 const SIN_NOMBRE = 'Cliente sin identificar';
-import { cuantos, estadoDeSesion, fallaEnCastellano } from '../comun/texto-claro';
+import { estadoDeSesion, fallaEnCastellano } from '../comun/texto-claro';
 import { costoUSD, usoDeRespuesta } from './tarifas';
 import { esfuerzo, ESFUERZO_BOT, RAZONAMIENTO } from '../comun/modelos';
 import { unirConLoDicho } from '../comun/sin-repetir';
@@ -3083,26 +3081,6 @@ export class BotService {
       const n = (ctx.fallos?.get(block.name) ?? 0) + 1;
       ctx.fallos?.set(block.name, n);
       let freno = n >= 2 ? ` YA FALLÓ ${n} VECES EN ESTE TURNO: no vuelvas a llamar a ${block.name} ahora. Contestale al cliente pidiendo exactamente el dato que falta (o explicando qué no se puede), y recién en el próximo mensaje volvé a intentar.` : '';
-      // PEDIDO GRANDE (3/10/2026): supera el máximo del canal y "debe tomarlo el
-      // equipo". Con los datos completos (el tope se revisa después de modalidad,
-      // nombre y dirección), sale a administración en el acto, con nota y campanita.
-      if (block.name === 'preparar_pedido' && tipoLinea === 'pedidos' && /supera el m[aá]ximo del canal/i.test(msg)) {
-        try {
-          const items = Array.isArray(input?.items) ? input.items : [];
-          const unidades = items.reduce((n: number, i: any) => n + (Number(i?.cantidad) || 0), 0);
-          const nota = await this.notaDePedidoSinCargar(`PEDIDO GRANDE NO CARGADO (supera el máximo de WhatsApp: ${cuantos(items.length, 'renglón', 'renglones')}, ${cuantos(unidades, 'unidad', 'unidades')})`, input);
-          const hace10 = new Date(Date.now() - 10 * 60_000).toISOString();
-          const { data: prev } = await this.db.from('bot_notas_equipo').select('id').eq('telefono', telefono).like('nota', 'PEDIDO GRANDE NO CARGADO%').gte('creada_en', hace10).limit(1).maybeSingle();
-          if (!prev) {
-            await this.db.from('bot_notas_equipo').insert({ linea, telefono, nota });
-            const cfg = await this.lineas.config(linea);
-            await this.insertarAlerta({ para_usuario: cfg?.avisar_proveedores_a ?? null, tipo: 'derivacion', titulo: `Pedido grande de ${await this.nombreDeContacto(telefono)} para cargar a mano`, detalle: nota, referencia: { linea, telefono } });
-          }
-          await this.encolarPedidoSinCargar(linea, telefono, nota);
-          // 6/10/2026: sin «doy aviso al sector correspondiente»; el aviso ya salió (encolarPedidoSinCargar, arriba)
-          freno += ` Por el tamaño, este pedido lo carga una persona del local: la nota y el aviso a administración YA salieron con todos los datos. NO pidas confirmación, NO digas confirmado ni cargado y NO vuelvas a llamar a preparar_pedido. Decile al cliente exactamente: "${TEXTO.PEDIDO_GRANDE}", sin decir que avisás a nadie ni que le van a confirmar.`;
-        } catch (e2: any) { this.log.warn(`no pude dejar la nota del pedido grande: ${e2?.message ?? e2}`); }
-      }
       // crear_pedido atascado con el cliente ya confirmado (ronda 8: 25 rechazos,
       // 4 confirmaciones, 0 pedidos): el carrito NO se pierde. Queda una nota
       // estructurada para el local y el cliente recibe una salida honesta.
@@ -3716,7 +3694,6 @@ export class BotService {
     const hayPorLaCasa = new Set<string>(opciones.casaEscribio
       ? (Array.isArray(input.items) ? input.items : []).filter((i: any) => i?.hay_por_la_casa === true).map((i: any) => String(i.sku ?? '').trim())
       : []);
-    if (items.length > maxRenglonesBot() || items.reduce((n, i) => n + i.cantidad, 0) > maxUnidadesBot()) throw new BadRequestException('El pedido supera el máximo del canal WhatsApp; debe tomarlo el equipo');
     // la aclaración de cada renglón («limón» del Saphirus VARIOS) llega a quien arma (20/11/2026)
     const aclaraciones = aclaracionesPorSku(input.items);
     const todoSinAclarar = await this.cotizarPedido(items, telefono, { textoCliente });
@@ -4034,8 +4011,6 @@ export class BotService {
     // hizo, el dato que se anota en el pedido y la respuesta a la pregunta que hizo
     opciones: { recienPreguntado?: boolean; aceptaDato?: boolean; presentadoEn?: string; estricto?: boolean; agregado?: { cambio?: string; nota?: string; respuesta?: string } } = {},
   ) {
-    // Se conserva la firma antigua sólo para rechazar clientes desactualizados.
-    if (dto.items && (dto.items.length > maxRenglonesBot() || dto.items.reduce((n,i)=>n+i.cantidad,0)>maxUnidadesBot())) throw new BadRequestException('El pedido supera el máximo del canal WhatsApp');
     // modo 'comprobante' (decisión de Leandro, 5/10/2026): el cliente mandó el
     // comprobante del resumen que vio, por el total de lista o el de efectivo.
     // No hace falta el «sí»: lo reemplaza el pago, y el monto lo vuelve a

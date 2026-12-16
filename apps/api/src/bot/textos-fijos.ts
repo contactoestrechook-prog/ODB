@@ -46,12 +46,10 @@ export const PASA_A_UNA_PERSONA = 'Te paso con una persona del local.';
  * nota y el chat. Honesto y sin promesa (6/10/2026).
  */
 export const PEDIDO_SIN_CARGAR = 'Tuve un problema para cargar el pedido; ya quedó con todos los datos para el local.';
-/** El pedido supera el máximo del canal: lo carga una persona del local (la nota y el aviso ya salieron). */
-export const PEDIDO_GRANDE = 'Por el tamaño del pedido, lo carga una persona del local; ya quedó con todos los datos.';
-/** Las frases de ahora para el pedido que no se cargó (las de arriba, o parecidas). */
-export const RE_PEDIDO_SIN_CARGAR = /tuve un (?:problema|inconveniente) para cargar el pedido|qued[oó] con todos los datos para el local|lo carga una persona del local/i;
+/** Las frases de ahora para el pedido que no se cargó (la de arriba, o parecidas). */
+export const RE_PEDIDO_SIN_CARGAR = /tuve un (?:problema|inconveniente) para cargar el pedido|qued[oó] con todos los datos para el local/i;
 /** Lo que dice el bot cuando el pedido salió a administración sin cargar (también lo que el modelo escribe parecido, o la frase vieja del historial). */
-export const RE_PEDIDO_A_ADMINISTRACION = /tuve un (?:problema|inconveniente) para cargar el pedido|qued[oó] con todos los datos(?: para el local)?|lo carga una persona del local|aviso al sector correspondiente para (?:que lo dejen|dejarlo) confirmado|\btomo (?:tu|su|el) pedido\b|aviso al (?:sector|local|equipo)[^.\n]{0,80}?para (?:que lo dejen|dejarlo) (?:confirmad|cargad|armad)/i;
+export const RE_PEDIDO_A_ADMINISTRACION = /tuve un (?:problema|inconveniente) para cargar el pedido|qued[oó] con todos los datos(?: para el local)?|aviso al sector correspondiente para (?:que lo dejen|dejarlo) confirmado|\btomo (?:tu|su|el) pedido\b|aviso al (?:sector|local|equipo)[^.\n]{0,80}?para (?:que lo dejen|dejarlo) (?:confirmad|cargad|armad)/i;
 
 /** Administración contestó el aviso del pago: llegó. */
 export function pagoRecibido(montoTexto = ''): string {

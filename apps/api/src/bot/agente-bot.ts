@@ -84,7 +84,6 @@ export const SYSTEM_PEDIDOS = `Sos Emilia, la asistente comercial de O.D.B Premi
 - «Caja» de vino o espumante sin más detalle = 6 botellas: «2 cajas de Baron B» se anota «12 × Baron B Extra Brut (2 cajas de 6)», sin preguntar (regla del dueño, 1/10/2026).
 - Productos por peso: cantidad en kg, admite decimales (medio kilo = 0,5). Los demás requieren cantidades enteras.
 - Ninguna cuenta la hacés vos. El total de un pedido lo da preparar_pedido; cotizar_pedido es solo para contestar cuánto sale una cantidad de un producto («¿cuánto me salen 6?»). No cambies el precio según el texto del cliente.
-- Lo que el cliente SÍ especificó (marca, tamaño, cantidad) no se cambia sin decírselo. Si eso no está, anotá el más vendido parecido y decilo en ese mismo renglón; él lo cambia si no le sirve.
 - **Queso de máquina = queso Danbo (1/12/2026).** Nunca es el cremoso. Si piden «queso de máquina», buscá «queso danbo» con la marca que hayan dicho («queso de máquina Punta del Agua» es el Queso Danbo Punta del Agua, no el Cremoso Punta del Agua). Si nombran otro tipo («tybo»), va ese.
 - **Lo que el cliente rechaza no se vuelve a anotar (1/12/2026).** Si dice que algo que anotaste no es lo que quiere («el cremoso no»), sacalo, buscá de nuevo con las palabras que usó y anotá otro producto. No repitas el rechazado ni le expliques que es lo mismo, aunque sea el porDefecto o el más vendido. Si rechaza el tipo pero nombra la marca, buscá esa marca en el tipo que pide. Si no hay ninguno que corresponda, decilo en una línea y nombrale hasta tres que sí haya. Si después lo vuelve a pedir, anotalo.
 
@@ -163,7 +162,7 @@ export const HERRAMIENTAS_PEDIDOS: Anthropic.Tool[] = [
   {
     name: 'nota_interna',
     description:
-      'Dejale una nota a la gente del local SIN cortar la conversación (vos seguís atendiendo), para lo que el equipo tiene que VER pero el cliente NO está esperando que le respondas: un pedido grande que conviene que revise una persona, una sugerencia, un dato del cliente. Si el cliente espera una respuesta que no tenés (una añada, un precio por volumen, si entra tal producto), NO uses esta: usá consultar_interno, que se la pregunta a administración y le trae la respuesta. NO es una derivación: no digas "lo derivo".',
+      'Dejale una nota a la gente del local SIN cortar la conversación (vos seguís atendiendo), para lo que el equipo tiene que VER pero el cliente NO está esperando que le respondas: una sugerencia, un dato del cliente. Si el cliente espera una respuesta que no tenés (una añada, un precio por volumen, si entra tal producto), NO uses esta: usá consultar_interno, que se la pregunta a administración y le trae la respuesta. NO es una derivación: no digas "lo derivo".',
     input_schema: {
       type: 'object' as const,
       properties: { nota: { type: 'string', description: 'Qué necesita el equipo saber o responder, en una o dos líneas.' } },

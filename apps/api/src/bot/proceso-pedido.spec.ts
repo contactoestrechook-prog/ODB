@@ -97,6 +97,36 @@ describe('CANDADO · el pedido por WhatsApp en cuatro pasos (3/12/2026)', () => 
       const out = await s.prepararPedido('111', 'local', { tipo: 'pickup', nombre: 'Vany', items: [{ sku: 'x', cantidad: 2 }], no_tengo: ['2 × hamburguesa de merluza'] });
       expect(out.resumen.split('\n')[0]).toBe('De esto no tengo: 2 × hamburguesa de merluza.');
     });
+    // SIN TOPE (Leandro, 16/12/2026: «sacá ese tope… borrala de raíz, no pongas parches»). Los Talas
+    // lote 15 pidió 15 packs de Villavicencio 500 (180 botellas) y cuatro cosas más: pasaba las 60
+    // unidades, el bot le contestó «Por el tamaño del pedido, lo carga una persona del local» sin precio
+    // ni total, y el agua de 1 litro (que no hay) se perdió en la nota para el local.
+    it('un pedido grande se cotiza como cualquiera, con lo que no hay arriba (Los Talas, 212 unidades)', async () => {
+      const { s, inserts } = armar([
+        r('Coca Cola 1.75l', 6, 4600), r('Coca Cola lata 354cc', 24, 1500),
+        r('Villavicencio Sin Gas 500cm3', 180, 1200), r('Fernet Branca  x750cc', 2, 16000),
+      ]);
+      const out = await s.prepararPedido('255477590057085', 'pedidos', {
+        tipo: 'domicilio', nombre: 'Tute', direccion: 'Los Talas, lote 15',
+        items: [{ sku: 'a', cantidad: 6 }, { sku: 'b', cantidad: 24 }, { sku: 'c', cantidad: 180 }, { sku: 'd', cantidad: 2 }],
+        no_tengo: ['12 × Villavicencio de 1 lt'],
+      });
+      expect(out.resumen.split('\n')[0]).toBe('De esto no tengo: 12 × Villavicencio de 1 lt.');
+      expect(out.resumen).toMatch(/Villavicencio Sin Gas 500cm3/);
+      expect(out.resumen).not.toMatch(/lo carga una persona/);
+      expect(inserts).toHaveLength(1);
+    });
+    it('el bot no tiene tope de renglones ni de unidades: ni en el código ni en las instrucciones', () => {
+      expect(fuente).not.toMatch(/maxUnidadesBot|maxRenglonesBot|ODB_BOT_MAX_|m[aá]ximo del canal|PEDIDO GRANDE/);
+      expect(SYSTEM_PEDIDOS).not.toMatch(/pedido grande/i);
+    });
+    // Una sola regla para lo que pidió y no hay (16/12/2026). La del 1/10 («si eso no está, anotá el más
+    // vendido parecido») contradecía la del 3/12 («no lo cambies por otro… va en no_tengo»): con las dos,
+    // «12 villavicencio de 1 lt» (no hay de 1 litro) se podía leer de dos maneras.
+    it('lo que especificó y no hay va en «De esto no tengo»: nunca un parecido en su lugar', () => {
+      expect(SYSTEM_PEDIDOS).toContain('Lo que sí especificó va tal cual en items, aunque no haya stock: el sistema lo pone en «De esto no tengo». No lo cambies por otro. Lo que no está en el catálogo va en no_tengo, como lo pidió.');
+      expect(SYSTEM_PEDIDOS).not.toMatch(/más vendido parecido/);
+    });
     it('nunca un código interno: un renglón sin nombre no va en «De esto no tengo»', async () => {
       const { s } = armar([r('Corona 710cc', 3, 6200), { sku: 'L3868', cantidad: 1, error: 'No existe ese código en el catálogo' }]);
       const out = await s.prepararPedido('111', 'pedidos', { tipo: 'pickup', nombre: 'Jimena', items: [{ sku: 'x', cantidad: 1 }] });

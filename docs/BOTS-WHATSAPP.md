@@ -58,9 +58,6 @@ estilo del sommelier, editar la sección "SOS TAMBIÉN EL SOMMELIER" en
   tokens (tabla `bot_mensajes`).
 - **Límite por teléfono**: `ODB_BOT_MENSAJES_HORA` (default 30) mensajes/hora;
   al superarlo responde un texto fijo de derivación a humano sin llamar a Opus.
-- **Tope de pedido por bot**: `ODB_BOT_MAX_RENGLONES` (15) y
-  `ODB_BOT_MAX_UNIDADES` (60); lo que supere se deriva a un humano (evita
-  reservas de stock maliciosas).
 - **Tope de la búsqueda** (6/10/2026): `ODB_BOT_TOPE_BUSQUEDA` (20) fichas
   por `buscar_productos`, las más relevantes (palabras en el nombre o la
   categoría, después lo más vendido), más las 2 más baratas de lo que mejor

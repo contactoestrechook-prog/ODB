@@ -54,18 +54,6 @@ describe('el pedido confirmado SIN cargar sale a administración', () => {
     expect(vieja.escrituras).toHaveLength(1);
   });
 
-  it('un pedido grande (supera el máximo del canal) sale a administración apenas se rechaza', async () => {
-    const db = baseFalsa();
-    const s: any = servicio(db);
-    jest.spyOn(s, 'prepararPedido').mockRejectedValue(new Error('El pedido supera el máximo del canal WhatsApp; debe tomarlo el equipo'));
-    s.puedeCotizarIgual = true;
-    const ctx = { ultimoBot: 'Te anoto:\n• 80 × Agua\n\n¿Está completo el pedido o querés sumar algo?', ultimosBot: ['Te anoto:\n• 80 × Agua\n\n¿Está completo el pedido o querés sumar algo?'], ultimosCliente: ['80 aguas', 'es todo'], textoCliente: 'es todo', fallos: new Map<string, number>(), fija: {} as any };
-    const r = await s.ejecutarHerramienta({ type: 'tool_use', id: 't', name: 'preparar_pedido', input: { tipo: 'pickup', items: [{ sku: 'AGUA', cantidad: 80 }], nombre: 'Ana', direccion: '', notas: '', entrega_fecha: '', entrega_franja: '' } }, '5491133344455', 'pedidos', ctx);
-    expect(String(r.content)).toMatch(/Por el tamaño, este pedido lo carga una persona del local/);
-    expect(db.escrituras).toContainEqual(expect.objectContaining({ tabla: 'avisos_pedidos', op: 'insert', fila: expect.objectContaining({ tipo: 'pedido_sin_cargar' }) }));
-    await new Promise((r) => setImmediate(r));
-  });
-
   it('un teléfono con forma de simulador que escribió de verdad sí avisa', async () => {
     const db = baseFalsa({ bot_entrantes: { data: [{ waha_id: 'x' }] } });
     await (servicio(db) as any).encolarPedidoSinCargar('pedidos', '1154872210', 'real');
