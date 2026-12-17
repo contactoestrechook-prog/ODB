@@ -23,8 +23,15 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: apps/api/package-lock.json
+          cache-dependency-path: |
+            apps/api/package-lock.json
+            apps/admin/package-lock.json
       - run: npm ci
+      # src/auth/entrar-desde-afuera.spec.ts prueba el middleware del panel con el Next de
+      # apps/admin: sin sus dependencias no corre (2/12/2026)
+      - name: Dependencias del panel (para la prueba del middleware)
+        run: npm ci --no-audit --no-fund
+        working-directory: apps/admin
       - run: npx nest build
       - run: npx jest --ci
       - name: Tests E2E (solo si el repo tiene los secrets de Supabase)
