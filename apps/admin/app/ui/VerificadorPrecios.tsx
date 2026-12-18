@@ -8,9 +8,11 @@ import {
   conectarImpresora,
   eligioNada,
   hayBluetooth,
+  haySerie,
   imprimirMapa,
   impresoraConectada,
   medidaPorId,
+  navegadorDelEquipo,
   puedeImprimirEtiquetas,
   recuperarImpresora,
 } from '../lib/impresora-bt';
@@ -93,6 +95,9 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
   const reloj = useRef<any>(null);
   // impresora de etiquetas por Bluetooth (Zebra QLn320, Urovo K419 y compatibles)
   const [puedeBluetooth, setPuedeBluetooth] = useState(false);
+  // Bluetooth clásico (la Zebra QLn320): solo con Web Serial, en Chrome
+  const [conSerie, setConSerie] = useState(true);
+  const [navegador, setNavegador] = useState('');
   const [equipo, setEquipo] = useState<Equipo>('celular');
   // ya en el navegador: recién ahí hay document.body para colgar la etiqueta de impresión
   const [montado, setMontado] = useState(false);
@@ -109,6 +114,8 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
   // hay Bluetooth): si este equipo ya tiene impresora elegida, queda lista.
   useEffect(() => {
     setPuedeBluetooth(puedeImprimirEtiquetas());
+    setConSerie(haySerie());
+    setNavegador(navegadorDelEquipo());
     setEquipo(tipoDeEquipo());
     setMontado(true);
     try {
@@ -212,8 +219,13 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
   // impresión de la compu con la misma etiqueta dibujada, una hoja por copia.
   // Si no, la impresora Bluetooth.
   const porLaCompu = !puedeBluetooth || (equipo === 'compu' && !impresora);
+  // Un Android con un navegador que no le habla a la Zebra (Samsung Internet, un
+  // Chrome viejo): la lista que abriría es la de Bluetooth LE, donde la Zebra
+  // nunca aparece. Se dice qué falta en lugar de abrir esa lista.
+  const faltaChrome = equipo === 'celular' && !conSerie && !impresora;
   const imprimir = async () => {
     if (!producto || !dibujo) return;
+    if (faltaChrome) { setErrorImp('Para imprimir en la Zebra hace falta abrir el panel en Google Chrome: mirá el aviso de arriba.'); return; }
     if (porLaCompu) { window.print(); return; }
     setImprimiendo(true);
     setErrorImp('');
@@ -274,7 +286,7 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
         </Boton>
       </form>
 
-      {equipo !== 'iphone' && (puedeBluetooth || equipo === 'compu') && (
+      {equipo !== 'iphone' && (puedeBluetooth || equipo === 'compu' || faltaChrome) && (
         <div className="space-y-2 text-xs print:hidden">
           <div className="flex flex-wrap items-center justify-between gap-x-3">
             <span className={unir('min-w-0 break-words', impresora ? 'text-ok' : 'text-tinta/60')}>
@@ -282,7 +294,7 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
                 ? `Impresora: ${impresora}`
                 : equipo === 'compu' ? 'Imprime por la impresora de esta compu' : 'Impresora de etiquetas sin conectar'}
             </span>
-            {puedeBluetooth && (
+            {puedeBluetooth && !faltaChrome && (
               <Boton variante="fantasma" tamano="chico" onClick={() => vincularImpresora()}>
                 {impresora ? 'cambiar' : equipo === 'compu' ? 'usar una por Bluetooth' : 'conectar impresora'}
               </Boton>
@@ -299,27 +311,48 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
               />
             </label>
             {/* la prueba es de la impresora Bluetooth; en la compu, la vista previa de la impresión ya muestra cómo calza */}
-            {!porLaCompu && (
+            {!porLaCompu && !faltaChrome && (
               <Boton variante="fantasma" tamano="chico" onClick={probar}>
                 imprimir prueba
               </Boton>
             )}
           </div>
-          {ayudaImp && (
+          {faltaChrome && (
             <Aviso
-              tono="info"
-              titulo="¿No aparece la impresora?"
+              tono="atencion"
+              titulo="Para la Zebra hace falta Google Chrome"
               accion={
                 hayBluetooth() ? (
                   <Boton variante="fantasma" tamano="chico" onClick={() => vincularImpresora(true)}>
-                    Buscar una impresora Bluetooth LE
+                    Es otra impresora (Bluetooth LE)
                   </Boton>
                 ) : undefined
               }
             >
-              <span className="block">Primero emparejala en los Ajustes de Bluetooth del equipo, con la impresora prendida.</span>
-              <span className="block">La Zebra figura con su número de serie, que empieza con XXQL.</span>
-              <span className="block">Después volvé a tocar «conectar impresora» y elegila de la lista.</span>
+              <span className="block">Este celular abrió el panel con {navegador}, que no se conecta con la Zebra.</span>
+              <span className="block">Abrí Google Chrome, entrá al panel y andá a Precios. Si ya estás en Chrome, actualizalo desde Play Store.</span>
+            </Aviso>
+          )}
+          {ayudaImp && !faltaChrome && (
+            <Aviso
+              tono="info"
+              titulo="¿No aparece la impresora en la lista?"
+              accion={
+                hayBluetooth() ? (
+                  <Boton variante="fantasma" tamano="chico" onClick={() => vincularImpresora(true)}>
+                    Es otra impresora (Bluetooth LE)
+                  </Boton>
+                ) : undefined
+              }
+            >
+              <span className="block">1. Prendé la Zebra y fijate que figure en Ajustes › Bluetooth, en «Dispositivos vinculados».</span>
+              <span className="block">2. En la lista sale con ese mismo nombre (por ejemplo «ImpresoraPrecios») o con su número de serie, que empieza con XXQL. Tocala y después «Conectar».</span>
+              {equipo === 'celular' ? (
+                <span className="block">3. Si la lista sale vacía, a Chrome le falta un permiso: Ajustes › Aplicaciones › Chrome › Permisos › Dispositivos cercanos › Permitir. Después volvé a tocar «conectar impresora».</span>
+              ) : (
+                <span className="block">3. Si la lista sale vacía, la Zebra no está emparejada con esta compu: emparejala en Configuración › Bluetooth.</span>
+              )}
+              <span className="mt-1 block text-xs opacity-70">Este equipo: {navegador}.</span>
             </Aviso>
           )}
         </div>
@@ -450,7 +483,12 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
                 Otro
               </Boton>
             </div>
-            {errorImp && <Aviso tono="error" className="mt-3">{errorImp}</Aviso>}
+            {errorImp && (
+              <Aviso tono="error" className="mt-3">
+                <span className="block">{errorImp}</span>
+                <span className="mt-1 block text-xs opacity-70">Este equipo: {navegador}.</span>
+              </Aviso>
+            )}
           </Tarjeta>
 
           {/* Etiqueta: lo único que se ve al imprimir desde la PC (la misma que va a la Zebra),

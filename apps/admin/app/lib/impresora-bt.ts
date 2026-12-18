@@ -47,6 +47,29 @@ export function puedeImprimirEtiquetas(): boolean {
   return haySerie() || hayBluetooth();
 }
 
+/**
+ * Con qué navegador se abrió el panel en este equipo: «Chrome 143», «Samsung
+ * Internet 28». Se muestra en la ayuda de la impresora, así una foto de la
+ * pantalla ya dice si el navegador puede hablarle a la Zebra.
+ */
+export function navegadorDelEquipo(ua = typeof navigator !== 'undefined' ? navigator.userAgent : ''): string {
+  const version = (re: RegExp) => ua.match(re)?.[1];
+  // una app que abre el panel adentro (no Chrome): no tiene Bluetooth
+  if (/; wv\)/.test(ua)) return 'una app que no es Chrome';
+  const samsung = version(/SamsungBrowser\/(\d+)/);
+  if (samsung) return `Samsung Internet ${samsung}`;
+  const edge = version(/Edg(?:A|iOS)?\/(\d+)/);
+  if (edge) return `Edge ${edge}`;
+  const opera = version(/OPR\/(\d+)/);
+  if (opera) return `Opera ${opera}`;
+  const firefox = version(/(?:Firefox|FxiOS)\/(\d+)/);
+  if (firefox) return `Firefox ${firefox}`;
+  const chrome = version(/(?:Chrome|CriOS)\/(\d+)/);
+  if (chrome) return `Chrome ${chrome}`;
+  if (/Safari\//.test(ua)) return 'Safari';
+  return 'un navegador sin nombre';
+}
+
 const SPP = '00001101-0000-1000-8000-00805f9b34fb'; // puerto serie de Bluetooth clásico
 const ZEBRA_LE = '38eb4a80-c570-11e3-9507-0002a5d5c51b'; // «Parser Service» de las Zebra con LE
 const ZEBRA_LE_ESCRIBIR = '38eb4a82-c570-11e3-9507-0002a5d5c51b'; // «To Printer Data»
@@ -125,10 +148,17 @@ async function preguntar(puerto: any, variable: string, ms = 1500): Promise<stri
  */
 async function conectarSerie(): Promise<string> {
   const serial = (navigator as any).serial;
+  // En la PC, solo los puertos serie por Bluetooth: así no aparecen los cables USB.
+  // En Android la lista ya es de lo emparejado por Bluetooth y va sin filtro: el
+  // filtro por servicio ahí no suma nada y es una razón menos para que la Zebra
+  // emparejada no figure (18/12/2026: en el A57 de ODB la Zebra estaba vinculada y Precios no la conectaba).
+  const enAndroid = /Android/i.test(navigator.userAgent);
+  const opciones = enAndroid
+    ? { allowedBluetoothServiceClassIds: [SPP] }
+    : { filters: [{ bluetoothServiceClassId: SPP }], allowedBluetoothServiceClassIds: [SPP] };
   let puerto: any;
   try {
-    // solo los puertos serie por Bluetooth: así no aparecen los cables USB de la PC
-    puerto = await serial.requestPort({ filters: [{ bluetoothServiceClassId: SPP }], allowedBluetoothServiceClassIds: [SPP] });
+    puerto = await serial.requestPort(opciones);
   } catch (e: any) {
     if (e?.name !== 'TypeError') throw e;
     puerto = await serial.requestPort(); // Chrome viejo: sin filtro
