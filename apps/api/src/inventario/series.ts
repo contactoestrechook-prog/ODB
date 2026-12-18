@@ -65,7 +65,8 @@ export function queFue(m: Pick<MovimientoCrudo, 'tipo' | 'referencia_tipo' | 'mo
   const ref = m.referencia_tipo ?? '';
   switch (m.tipo) {
     case 'compra':
-      return 'Compra';
+      // Salón › Producción (18/12/2026): lo que se hizo en ODB
+      return ref === 'produccion_propia' ? 'Producción propia' : 'Compra';
     case 'venta':
       return 'Venta';
     case 'devolucion':
@@ -89,6 +90,7 @@ export function queFue(m: Pick<MovimientoCrudo, 'tipo' | 'referencia_tipo' | 'mo
       if (ref === 'venta_prueba') return 'Faltante detectado en la caja';
       if (ref === 'arqueo' || ref === 'conteo') return 'Conteo de stock';
       if (ref === 'fraccionamiento' || ref === 'carga_pozo') return 'Fraccionado';
+      if (ref === 'produccion_propia_deshecha') return 'Se deshizo una carga de producción propia';
       return 'Ajuste';
     default: {
       const t = String(m.tipo ?? '').replace(/_/g, ' ').trim();

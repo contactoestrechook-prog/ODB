@@ -61,14 +61,15 @@ describe('la cuenta que se ve mientras se divide', () => {
 
 describe('dónde está cada cosa', () => {
   it.each([
-    [['fiambreria'], ['armar', 'entregar', 'armados', 'huevos', 'stock', 'puerta']],
-    [['op_salon', 'fiambreria'], ['armar', 'entregar', 'armados', 'huevos', 'stock', 'puerta']],
+    // «Producción» (18/12/2026): fiambrería, administración, el gerente y los dueños
+    [['fiambreria'], ['armar', 'entregar', 'armados', 'huevos', 'produccion', 'stock', 'puerta']],
+    [['op_salon', 'fiambreria'], ['armar', 'entregar', 'armados', 'huevos', 'produccion', 'stock', 'puerta']],
     [['op_salon'], ['armar', 'stock', 'puerta']],
     [['deposito'], ['armar', 'stock', 'puerta']],
     [['cajero', 'op_salon'], ['armar', 'stock', 'puerta']],
-    [['administrativo', 'cajero'], ['armar', 'stock', 'puerta']],
-    [['gerente'], ['armar', 'stock', 'puerta']],
-    [['dueno'], ['armar', 'stock', 'puerta']],
+    [['administrativo', 'cajero'], ['armar', 'produccion', 'stock', 'puerta']],
+    [['gerente'], ['armar', 'produccion', 'stock', 'puerta']],
+    [['dueno'], ['armar', 'produccion', 'stock', 'puerta']],
   ])('en Salón, %j ve %j', (roles, pestanas) => { expect(pestanasDelSalon(roles)).toEqual(pestanas); });
 
   it('la pantalla para pasarlos (/huevos): administración, gerente y dueños; nadie más', () => {

@@ -8,6 +8,7 @@ import { RecibirMercaderia } from './recepcion/RecibirMercaderia';
 import { HuevosFiambreria, useHuevosPorRecibir } from './salon/Huevos';
 import { ParaEntregarFiambreria, useParaEntregar } from './salon/ParaEntregar';
 import { Armados } from './salon/Armados';
+import { ProduccionSalon } from './salon/Produccion';
 import type { PestanaSalon } from '../lib/permisos';
 import type { Sucursal } from './salon/comun';
 
@@ -18,6 +19,8 @@ import type { Sucursal } from './salon/comun';
 //  · Para entregar (5/12/2026): fiambrería le da al cliente lo que armó; nunca cobra (lo cobra la caja).
 //  · Armados (9/12/2026): lo que armó fiambrería en las últimas 24 h, 48 h o 7 días, retiros y envíos, y en qué quedó.
 //  · Huevos (1/12/2026): fiambrería recibe los que le pasa administración y los divide.
+//  · Producción (18/12/2026): las picadas y los sándwiches de miga que se hacen en ODB van
+//    directo al stock, sin remito (Juan Pablo: «para que las chicas ingresen»).
 //  · Stock y ubicación: dónde está cada producto; se carga por categoría.
 //  · Puerta de depósito: se recibe con una foto o escaneando (1/12/2026). No suma al
 //    stock: lo suma administración al cargar la factura.
@@ -53,6 +56,7 @@ export function SalonWorkspace({ pestanas, proveedores, sucursales, sucursalProp
           { valor: 'entregar' as const, etiqueta: 'Para entregar', cuenta: paraEntregar?.length || undefined },
           { valor: 'armados' as const, etiqueta: 'Armados' },
           { valor: 'huevos' as const, etiqueta: 'Huevos', cuenta: porRecibir || undefined },
+          { valor: 'produccion' as const, etiqueta: 'Producción' },
           { valor: 'stock' as const, etiqueta: 'Stock y ubicación' },
           { valor: 'puerta' as const, etiqueta: 'Puerta de depósito' },
         ].filter((o) => pestanas.includes(o.valor))}
@@ -66,6 +70,7 @@ export function SalonWorkspace({ pestanas, proveedores, sucursales, sucursalProp
       {vista === 'entregar' && <ParaEntregarFiambreria lista={paraEntregar} error={errorEntregar} recargar={recargarEntregar} />}
       {vista === 'armados' && <Armados />}
       {vista === 'huevos' && <HuevosFiambreria onPorRecibir={setPorRecibir} />}
+      {vista === 'produccion' && <ProduccionSalon />}
       {vista === 'stock' && <Stock sucursalPropia={sucursalPropia} />}
       {vista === 'puerta' && <RecibirMercaderia proveedores={proveedores} sucursales={sucursales} sucursalPropia={sucursalPropia} />}
     </div>
