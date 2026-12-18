@@ -15,7 +15,7 @@
 // `etiqueta-dibujo.ts`: a la impresora le llega una imagen, la misma que se ve
 // en pantalla. Acá solo se conecta y se manda.
 
-import { mapaCPCL, mapaZPL, type Mapa } from './etiqueta-dibujo';
+import { mapaCPCL, mapaZPL, zplPrueba, type Mapa } from './etiqueta-dibujo';
 
 /** Las medidas de etiqueta troquelada que se pueden elegir en el equipo. */
 export const MEDIDAS = [
@@ -86,7 +86,17 @@ const SERVICIOS_LE = [
   '0000ffe0-0000-1000-8000-00805f9b34fb',
 ];
 
-type ConexionSerie = { tipo: 'serie'; puerto: any; nombre: string };
+type ConexionSerie = {
+  tipo: 'serie';
+  puerto: any;
+  nombre: string;
+  /** ya se le dijo a la Zebra que hable ZPL en esta visita a la pantalla */
+  zplPuesto: boolean;
+  /** quien escucha lo que contesta la impresora, mientras el puerto está abierto */
+  lector: any | null;
+  /** lo último que contestó la impresora */
+  recibido: string;
+};
 type ConexionLE = { tipo: 'le'; device: any; caracteristica: any; lenguaje: 'zpl' | 'cpcl'; nombre: string };
 let conexion: ConexionSerie | ConexionLE | null = null;
 
@@ -117,29 +127,82 @@ async function escribirSerie(puerto: any, bytes: Uint8Array) {
   try { await w.write(bytes); } finally { w.releaseLock(); }
 }
 
-/** Le pregunta un dato a la Zebra («device.product_name») y espera la respuesta un rato. */
-async function preguntar(puerto: any, variable: string, ms = 1500): Promise<string | null> {
-  if (!puerto.readable || !puerto.writable) return null;
-  const lector = puerto.readable.getReader();
-  try {
-    await escribirSerie(puerto, utf8(`! U1 getvar "${variable}"\r\n`));
-    const dec = new TextDecoder();
-    const limite = Date.now() + ms;
-    let texto = '';
-    while (Date.now() < limite) {
-      const r: any = await Promise.race([lector.read(), espera(limite - Date.now()).then(() => null)]);
-      if (!r || r.done) break;
-      texto += dec.decode(r.value, { stream: true });
-      const m = texto.match(/"([^"]*)"/);
-      if (m) return m[1].trim() || null;
+const nuevaConexionSerie = (puerto: any, nombre: string): ConexionSerie =>
+  ({ tipo: 'serie', puerto, nombre, zplPuesto: false, lector: null, recibido: '' });
+
+/**
+ * Mientras el puerto está abierto, un solo lector queda escuchando lo que
+ * contesta la impresora. Antes se abría un lector por pregunta y se cancelaba
+ * al terminar: cancelar vacía el canal, y en Android (Bluetooth por Web Serial
+ * desde Chrome 138) es el paso menos probado. El 18/12/2026 el A57 de ODB
+ * conectaba la Zebra y no imprimía; esta fue una de las sospechas. Escuchar todo
+ * el tiempo es como lo hacen las apps de Android con el Bluetooth.
+ */
+function escuchar(c: ConexionSerie) {
+  if (c.lector || !c.puerto.readable) return;
+  let lector: any;
+  try { lector = c.puerto.readable.getReader(); } catch { return; }
+  c.lector = lector;
+  const dec = new TextDecoder();
+  (async () => {
+    try {
+      for (;;) {
+        const { value, done } = await lector.read();
+        if (done) break;
+        c.recibido = (c.recibido + dec.decode(value, { stream: true })).slice(-2000);
+      }
+    } catch { /* se cortó: al volver a abrir se escucha de nuevo */ }
+    finally {
+      try { lector.releaseLock(); } catch { /* ya suelto */ }
+      if (c.lector === lector) c.lector = null;
     }
-    return null;
+  })();
+}
+
+async function abrirSerie(c: ConexionSerie) {
+  await abrir(c.puerto);
+  escuchar(c);
+}
+
+async function cerrarSerie(c: ConexionSerie) {
+  const lector = c.lector;
+  c.lector = null;
+  try { await lector?.cancel(); } catch { /* ya cerrado */ }
+  try { await c.puerto.close(); } catch { /* ya cerrado */ }
+}
+
+/** Le pregunta un dato a la Zebra («device.product_name») y espera la respuesta un rato. */
+async function preguntar(c: ConexionSerie, variable: string, ms = 1500): Promise<string | null> {
+  if (!c.puerto.writable) return null;
+  c.recibido = '';
+  try {
+    await escribirSerie(c.puerto, utf8(`! U1 getvar "${variable}"\r\n`));
   } catch {
     return null;
-  } finally {
-    try { await lector.cancel(); } catch { /* ya cerrado */ }
-    try { lector.releaseLock(); } catch { /* ya suelto */ }
   }
+  const limite = Date.now() + ms;
+  while (Date.now() < limite) {
+    const m = c.recibido.match(/"([^"]*)"/);
+    if (m) {
+      const valor = m[1].trim();
+      return valor && valor !== '?' ? valor : null; // «?» = la impresora no conoce ese dato
+    }
+    await espera(50);
+  }
+  return null;
+}
+
+/**
+ * La Zebra imprime ZPL solo si está en ese idioma; si quedó en otro (de fábrica,
+ * o configurada por quien la vendió), la etiqueta le llega y no sale nada. Se lo
+ * dice una vez por visita a la pantalla, sin preguntar antes: si la respuesta no
+ * llega, igual queda en ZPL. La orden «! U1 setvar» la entiende en cualquier idioma.
+ */
+async function ponerZPL(c: ConexionSerie) {
+  if (c.zplPuesto) return;
+  await escribirSerie(c.puerto, utf8('! U1 setvar "device.languages" "zpl"\r\n'));
+  await espera(500);
+  c.zplPuesto = true;
 }
 
 /**
@@ -163,17 +226,20 @@ async function conectarSerie(): Promise<string> {
     if (e?.name !== 'TypeError') throw e;
     puerto = await serial.requestPort(); // Chrome viejo: sin filtro
   }
-  await abrir(puerto);
-  const modelo = await preguntar(puerto, 'device.product_name');
-  if (modelo) {
-    // la Zebra tiene que entender ZPL: si quedó en otro modo, se lo prende una vez
-    const lenguajes = await preguntar(puerto, 'device.languages');
-    if (lenguajes && !/zpl/i.test(lenguajes)) await escribirSerie(puerto, utf8('! U1 setvar "device.languages" "zpl"\r\n'));
+  // la impresora de antes se suelta: si es la misma, se vuelve a abrir limpia
+  if (conexion?.tipo === 'serie') {
+    const misma = conexion.puerto === puerto;
+    await cerrarSerie(conexion);
+    if (misma) await espera(600); // el Bluetooth de Android tarda en soltar el canal
   }
-  const nombre = modelo ? `Zebra ${modelo}` : 'Zebra';
-  conexion = { tipo: 'serie', puerto, nombre };
-  guardar(CLAVE_NOMBRE, nombre);
-  return nombre;
+  conexion = null;
+  const c = nuevaConexionSerie(puerto, 'Zebra');
+  await abrirSerie(c);
+  const modelo = await preguntar(c, 'device.product_name');
+  c.nombre = modelo ? `Zebra ${modelo}` : 'Zebra';
+  conexion = c;
+  guardar(CLAVE_NOMBRE, c.nombre);
+  return c.nombre;
 }
 
 /**
@@ -188,7 +254,7 @@ export async function recuperarImpresora(): Promise<string | null> {
     const puerto = puertos.find((p) => p.getInfo?.()?.bluetoothServiceClassId) ?? null;
     if (!puerto) return null;
     const nombre = leer(CLAVE_NOMBRE) || 'Zebra';
-    conexion = { tipo: 'serie', puerto, nombre };
+    conexion = nuevaConexionSerie(puerto, nombre);
     return nombre;
   } catch {
     return null;
@@ -269,12 +335,15 @@ async function enviarLE(c: ConexionLE, bytes: Uint8Array) {
 
 async function enviarSerie(c: ConexionSerie, bytes: Uint8Array) {
   try {
-    await abrir(c.puerto);
+    await abrirSerie(c);
+    await ponerZPL(c);
     await escribirSerie(c.puerto, bytes);
   } catch {
     // la impresora se apagó o se alejó y volvió: se reconecta una vez
-    try { await c.puerto.close(); } catch { /* ya cerrado */ }
-    await abrir(c.puerto);
+    await cerrarSerie(c);
+    await espera(600);
+    await abrirSerie(c);
+    await ponerZPL(c);
     await escribirSerie(c.puerto, bytes);
   }
 }
@@ -286,8 +355,29 @@ async function enviar(zpl: string, cpcl: () => Uint8Array) {
   return enviarLE(c, c.lenguaje === 'zpl' ? utf8(zpl) : cpcl());
 }
 
+/** Lo que la Zebra dice de sí misma después de la prueba; null = no contestó. */
+export type EstadoZebra = { papel: string | null; tapa: string | null; idioma: string | null };
+
+/**
+ * La etiqueta de prueba: un marco al borde y «Prueba ODB», con las letras de la
+ * propia Zebra (sin imagen), así sale aunque falle la imagen de la etiqueta.
+ * Después se le pregunta a la Zebra si tiene papel, si la tapa está cerrada y en
+ * qué idioma quedó. Con una impresora Bluetooth LE no se pregunta nada.
+ */
+export async function imprimirPrueba(anchoMm: number, altoMm: number, dibujo: Mapa): Promise<EstadoZebra | null> {
+  await enviar(zplPrueba(anchoMm, altoMm), () => mapaCPCL(dibujo));
+  if (conexion?.tipo !== 'serie') return null;
+  const c = conexion;
+  await espera(800); // que empiece a imprimir antes de preguntarle
+  return {
+    papel: await preguntar(c, 'media.status'),
+    tapa: await preguntar(c, 'head.latch'),
+    idioma: await preguntar(c, 'device.languages'),
+  };
+}
+
 /** Imprime la etiqueta ya dibujada. Si no hay impresora elegida, la pide primero. */
 export async function imprimirMapa(m: Mapa, copias = 1): Promise<void> {
-  const zpl = await mapaZPL(m, copias);
+  const zpl = mapaZPL(m, copias);
   await enviar(zpl, () => mapaCPCL(m, copias));
 }

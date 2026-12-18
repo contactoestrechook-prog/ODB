@@ -10,11 +10,13 @@ import {
   hayBluetooth,
   haySerie,
   imprimirMapa,
+  imprimirPrueba,
   impresoraConectada,
   medidaPorId,
   navegadorDelEquipo,
   puedeImprimirEtiquetas,
   recuperarImpresora,
+  type EstadoZebra,
 } from '../lib/impresora-bt';
 import { dibujarEtiqueta, dibujarPrueba, type Mapa, type OpcionesDibujo } from '../lib/etiqueta-dibujo';
 import { letraEtiqueta } from './fuente-etiqueta';
@@ -107,6 +109,8 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
   const [medida, setMedida] = useState<string>(MEDIDA_POR_DEFECTO);
   const [errorImp, setErrorImp] = useState('');
   const [ayudaImp, setAyudaImp] = useState(false);
+  // qué dijo la impresora después de «imprimir prueba» ('mandada': una LE, que no contesta)
+  const [prueba, setPrueba] = useState<EstadoZebra | 'mandada' | null>(null);
   // la etiqueta del producto, dibujada como va a salir impresa
   const [dibujo, setDibujo] = useState<Mapa | null>(null);
 
@@ -211,6 +215,7 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
   const vincularImpresora = async (comoLE = false) => {
     setErrorImp('');
     setAyudaImp(false);
+    setPrueba(null);
     try { setImpresora(await conectarImpresora(comoLE)); }
     catch (e: any) { mostrarFalla(e, 'No pude conectar la impresora.'); }
   };
@@ -244,8 +249,10 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
   const probar = async () => {
     setErrorImp('');
     setAyudaImp(false);
+    setPrueba(null);
     try {
-      await imprimirMapa(dibujarPrueba(anchoMm, altoMm, await prepararDibujo()));
+      const estado = await imprimirPrueba(anchoMm, altoMm, dibujarPrueba(anchoMm, altoMm, await prepararDibujo()));
+      setPrueba(estado ?? 'mandada');
       setImpresora(impresoraConectada());
     } catch (e: any) {
       mostrarFalla(e, 'No pude imprimir la prueba.');
@@ -317,6 +324,7 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
               </Boton>
             )}
           </div>
+          {prueba && <ResultadoPrueba estado={prueba} />}
           {faltaChrome && (
             <Aviso
               tono="atencion"
@@ -510,5 +518,43 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * Lo que contestó la Zebra después de «imprimir prueba», en palabras, y qué
+ * hacer si no salió nada: probarla sola, sin el sistema, con su etiqueta de
+ * configuración. Si esa tampoco sale, es la impresora o el rollo.
+ */
+function ResultadoPrueba({ estado }: { estado: EstadoZebra | 'mandada' }) {
+  const siNoSale = (
+    <>
+      <span className="mt-1 block">
+        Si no salió nada, probá la Zebra sola: apagala, mantené apretado el botón de avance de papel, apretá y soltá el de prender, y soltá el de avance cuando empiece a imprimir. Si tampoco sale nada, el problema es la impresora o el rollo, no el sistema.
+      </span>
+      <span className="mt-1 block">Si sale en blanco, el rollo tiene que ser de papel térmico: raspado con la uña se pone negro.</span>
+    </>
+  );
+  if (estado === 'mandada') return <Aviso tono="ok" titulo="Se mandó la prueba">{siNoSale}</Aviso>;
+  const { papel, tapa, idioma } = estado;
+  if (tapa === 'open') {
+    return <Aviso tono="atencion" titulo="La Zebra dice que la tapa está abierta">Cerrala hasta que haga clic y volvé a tocar «imprimir prueba».</Aviso>;
+  }
+  if (papel === 'out') {
+    return (
+      <Aviso tono="atencion" titulo="La Zebra dice que no tiene papel">
+        O no encuentra la etiqueta. Revisá que el rollo esté bien puesto y la tapa cerrada, y volvé a tocar «imprimir prueba».
+      </Aviso>
+    );
+  }
+  if (!papel && !tapa && !idioma) {
+    return <Aviso tono="info" titulo="Se mandó la prueba, pero la Zebra no contestó cómo está">{siNoSale}</Aviso>;
+  }
+  const partes = [papel === 'ok' && 'papel bien', tapa === 'ok' && 'tapa cerrada', idioma && `idioma ${idioma}`].filter(Boolean);
+  return (
+    <Aviso tono="ok" titulo="Se mandó la prueba">
+      <span className="block">La Zebra dice: {partes.join(' · ')}.</span>
+      {siNoSale}
+    </Aviso>
   );
 }

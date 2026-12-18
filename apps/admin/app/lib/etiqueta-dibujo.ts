@@ -355,36 +355,75 @@ function aBlancoYNegro(lienzo: HTMLCanvasElement): Mapa {
 
 // ------------------------------------------------------------ a la impresora
 
-function crc16(texto: string): string {
-  let crc = 0;
-  for (let i = 0; i < texto.length; i++) {
-    crc ^= texto.charCodeAt(i) << 8;
-    for (let b = 0; b < 8; b++) crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
-  }
-  return crc.toString(16).toUpperCase().padStart(4, '0');
-}
-
-async function comprimir(bits: Uint8Array): Promise<string | null> {
-  if (typeof CompressionStream === 'undefined') return null;
-  const flujo = new Blob([bits as BlobPart]).stream().pipeThrough(new CompressionStream('deflate'));
-  const zlib = new Uint8Array(await new Response(flujo).arrayBuffer());
-  let bin = '';
-  for (let i = 0; i < zlib.length; i++) bin += String.fromCharCode(zlib[i]);
-  return btoa(bin);
-}
-
 const hex = (bits: Uint8Array) => Array.from(bits, (b) => b.toString(16).toUpperCase().padStart(2, '0')).join('');
 
+// Cuántas veces se repite un carácter, en la compresión de ZPL: G…Y = 1…19 y
+// g…z = 20, 40… 400 (se suman: «hK» = 45).
+const CHICAS = 'GHIJKLMNOPQRSTUVWXY';
+const GRANDES = 'ghijklmnopqrstuvwxyz';
+function repeticiones(n: number): string {
+  let s = '';
+  while (n > 400) { s += 'z'; n -= 400; }
+  if (n >= 20) { s += GRANDES[Math.floor(n / 20) - 1]; n %= 20; }
+  if (n > 0) s += CHICAS[n - 1];
+  return s;
+}
+
+/**
+ * La imagen en hexadecimal con la compresión propia de ZPL, la que entiende
+ * cualquier Zebra: los caracteres repetidos van con su cantidad, «,» llena de
+ * blanco el resto del renglón y «:» repite el renglón de arriba. Antes iba en
+ * «Z64» (zlib + base64): más chico, pero depende de la versión del programa de
+ * la Zebra y de que coincida su verificación. El 18/12/2026 la Zebra del A57 de
+ * ODB conectaba y no imprimía; esta era una de las sospechas.
+ */
+export function hexZPL(bits: Uint8Array, bytesPorFila: number): string {
+  const renglones: string[] = [];
+  let anterior: string | null = null;
+  for (let y = 0; y * bytesPorFila < bits.length; y++) {
+    const fila = hex(bits.subarray(y * bytesPorFila, (y + 1) * bytesPorFila));
+    if (fila === anterior) { renglones.push(':'); continue; }
+    anterior = fila;
+    const util = fila.replace(/0+$/, '');
+    let r = '';
+    for (let i = 0; i < util.length;) {
+      let k = i;
+      while (k < util.length && util[k] === util[i]) k++;
+      r += (k - i > 1 ? repeticiones(k - i) : '') + util[i];
+      i = k;
+    }
+    renglones.push(util.length < fila.length ? r + ',' : r);
+  }
+  return renglones.join('');
+}
+
 /** La etiqueta en ZPL (Zebra): una sola imagen, comprimida para que viaje rápido por Bluetooth. */
-export async function mapaZPL(m: Mapa, copias = 1): Promise<string> {
+export function mapaZPL(m: Mapa, copias = 1): string {
   const total = m.bits.length;
-  const b64 = await comprimir(m.bits);
-  const datos = b64 ? `:Z64:${b64}:${crc16(b64)}` : hex(m.bits);
   const n = Math.max(1, Math.min(copias, 20));
   return [
     '^XA', `^PW${m.ancho}`, `^LL${m.alto}`, '^LH0,0', '^MNY', `^PQ${n},0,1,Y`,
-    `^FO0,0^GFA,${total},${total},${m.bytesPorFila},${datos}^FS`,
+    `^FO0,0^GFA,${total},${total},${m.bytesPorFila},${hexZPL(m.bits, m.bytesPorFila)}^FS`,
     '^XZ',
+  ].join('\n') + '\n';
+}
+
+/**
+ * La etiqueta de prueba en ZPL, con las letras de la Zebra y sin imagen: un
+ * marco a 0,5 mm del borde (si la medida es la del rollo, queda justo adentro)
+ * y «Prueba ODB» con la medida. Sale aunque la imagen de la etiqueta fallara.
+ */
+export function zplPrueba(anchoMm: number, altoMm: number): string {
+  const W = Math.min(Math.round(anchoMm * PUNTOS_POR_MM), CABEZAL_MAX);
+  const H = Math.round(altoMm * PUNTOS_POR_MM);
+  const t = Math.round(entre(H * 0.2, 24, 56));
+  const t2 = Math.round(t * 0.7);
+  return [
+    '^XA', '^CI28', `^PW${W}`, `^LL${H}`, '^LH0,0', '^MNY',
+    `^FO4,4^GB${W - 8},${H - 8},3^FS`,
+    `^FO0,${Math.round(H / 2 - t)}^FB${W},1,0,C^A0N,${t},${t}^FDPrueba ODB^FS`,
+    `^FO0,${Math.round(H / 2 + t2 * 0.3)}^FB${W},1,0,C^A0N,${t2},${t2}^FD${anchoMm} x ${altoMm} mm^FS`,
+    '^PQ1', '^XZ',
   ].join('\n') + '\n';
 }
 
