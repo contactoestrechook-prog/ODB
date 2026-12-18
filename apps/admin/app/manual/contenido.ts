@@ -1024,22 +1024,39 @@ const ESCRITAS: Seccion[] = [
     id: 'admin-etiquetas',
     titulo: 'Verificador de precios y etiquetas',
     area: 'Administración',
-    roles: ['administrativo', 'deposito', 'cajero', 'gerente', 'dueno'],
+    roles: ['cajero', 'deposito', 'op_salon', 'fiambreria', 'administrativo', 'comprador', 'repartidor', 'gerente', 'dueno'],
     pantallas: ['/precios'],
-    bajada: 'Consultar un precio en el salón e imprimir la etiqueta ahí mismo.',
+    bajada: 'Consultar un precio e imprimir la etiqueta. Lo puede hacer cualquiera, con cualquier rol.',
     bloques: [
       {
         tipo: 'pasos',
         pasos: [
-          'Abrí Precios en el equipo de mano.',
+          'Abrí Precios: en el menú, Productos › Precios. Quien está en Salón lo tiene arriba, en la barra negra.',
           'Pasá el código: aparece el precio en grande.',
           'Abajo del precio aparece la etiqueta tal cual va a salir impresa: nombre, precio, la promo si tiene, código de barras, el logo de ODB y la fecha de hoy.',
-          'Si hace falta etiqueta, elegí cuántas copias e imprimí. La impresora se conecta por Bluetooth.',
+          'Si hace falta etiqueta, elegí cuántas copias con − y + y tocá «Imprimir etiqueta».',
         ],
       },
       {
         tipo: 'pasos',
-        titulo: 'La impresora de etiquetas (Zebra), la primera vez en cada equipo',
+        titulo: 'Desde la compu',
+        pasos: [
+          'La etiqueta sale por la impresora instalada en la compu (la Zebra conectada por cable USB, por ejemplo). Arriba dice «Imprime por la impresora de esta compu».',
+          'Al tocar «Imprimir etiqueta» se abre la impresión de la compu: elegí la Zebra y tocá Imprimir. Sale una etiqueta por cada copia.',
+          'En «Etiqueta» elegí la misma medida del rollo que tiene cargada la impresora en la compu.',
+          'Si en esa compu preferís una impresora por Bluetooth, tocá «usar una por Bluetooth».',
+        ],
+      },
+      {
+        tipo: 'pasos',
+        titulo: 'Desde un iPhone',
+        pasos: [
+          'Se consulta el precio igual, pero la etiqueta no se imprime: Apple no deja que el sistema use el Bluetooth. Imprimila desde la compu o desde un celular Android.',
+        ],
+      },
+      {
+        tipo: 'pasos',
+        titulo: 'La impresora de etiquetas (Zebra) en un celular Android o equipo de mano, la primera vez en cada equipo',
         pasos: [
           'Prendé la Zebra y cargale el rollo de etiquetas.',
           'En el equipo de mano, entrá a Ajustes › Bluetooth y emparejala. Figura con su número de serie, que empieza con XXQL.',

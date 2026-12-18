@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   MEDIDAS,
   MEDIDA_POR_DEFECTO,
@@ -46,7 +47,25 @@ function prepararDibujo(): Promise<OpcionesDibujo> {
 // una PC con cualquier impresora, y en un equipo con impresora integrada (Sunmi
 // y similares, con su complemento de impresión instalado).
 
+//
+// En la COMPU (18/12/2026, Precios abierto a todos los roles: el cajero imprime
+// desde la caja) la etiqueta sale por la impresora instalada en la compu, la
+// Zebra por cable USB por ejemplo, salvo que en esa compu se haya elegido una
+// por Bluetooth. Antes el Chrome de la compu, que trae Bluetooth, siempre la
+// buscaba por Bluetooth y nunca abría la impresión de la compu.
+// En el iPHONE no hay manera: Apple no deja que una página use el Bluetooth.
+
 const CLAVE_MEDIDA = 'odb.etiqueta.medida';
+
+type Equipo = 'celular' | 'compu' | 'iphone';
+function tipoDeEquipo(): Equipo {
+  const ua = navigator.userAgent;
+  // el iPad se presenta como Mac: se lo reconoce por la pantalla táctil
+  if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) return 'iphone';
+  // cualquier Android (también los equipos de mano y las tablets) va por Bluetooth, como el celular
+  const movil = (navigator as Navigator & { userAgentData?: { mobile?: boolean } }).userAgentData?.mobile || /Android|Mobi/i.test(ua);
+  return movil ? 'celular' : 'compu';
+}
 
 type Producto = {
   sku: string;
@@ -74,6 +93,9 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
   const reloj = useRef<any>(null);
   // impresora de etiquetas por Bluetooth (Zebra QLn320, Urovo K419 y compatibles)
   const [puedeBluetooth, setPuedeBluetooth] = useState(false);
+  const [equipo, setEquipo] = useState<Equipo>('celular');
+  // ya en el navegador: recién ahí hay document.body para colgar la etiqueta de impresión
+  const [montado, setMontado] = useState(false);
   const [impresora, setImpresora] = useState<string | null>(null);
   const [imprimiendo, setImprimiendo] = useState(false);
   const [copias, setCopias] = useState(1);
@@ -87,6 +109,8 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
   // hay Bluetooth): si este equipo ya tiene impresora elegida, queda lista.
   useEffect(() => {
     setPuedeBluetooth(puedeImprimirEtiquetas());
+    setEquipo(tipoDeEquipo());
+    setMontado(true);
     try {
       const guardada = localStorage.getItem(CLAVE_MEDIDA);
       if (guardada) setMedida(medidaPorId(guardada).id);
@@ -184,11 +208,13 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
     catch (e: any) { mostrarFalla(e, 'No pude conectar la impresora.'); }
   };
 
-  // Imprime en la impresora Bluetooth; donde no hay Bluetooth (PC), usa la
-  // impresión del navegador con la misma etiqueta dibujada.
+  // En la compu sin impresora Bluetooth elegida (o donde no hay Bluetooth), la
+  // impresión de la compu con la misma etiqueta dibujada, una hoja por copia.
+  // Si no, la impresora Bluetooth.
+  const porLaCompu = !puedeBluetooth || (equipo === 'compu' && !impresora);
   const imprimir = async () => {
     if (!producto || !dibujo) return;
-    if (!puedeBluetooth) { window.print(); return; }
+    if (porLaCompu) { window.print(); return; }
     setImprimiendo(true);
     setErrorImp('');
     setAyudaImp(false);
@@ -216,15 +242,17 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
 
   return (
     <div className="space-y-4">
-      {/* al imprimir desde la PC sale solo la etiqueta dibujada, a su medida.
-          Lo demás (menú, cabecera, la ficha) queda invisible y sin ocupar lugar. */}
+      {/* al imprimir desde la PC sale solo la etiqueta dibujada, a su medida: una hoja
+          por copia y nada más. La etiqueta cuelga directo del body (createPortal) y todo
+          lo demás del body sale de la hoja con display:none. Antes lo demás quedaba
+          invisible pero OCUPANDO LUGAR, y cada impresión agregaba hojas en blanco (en la
+          Zebra, etiquetas tiradas): 1 etiqueta = 4 hojas en la prueba del 18/12/2026. */}
       <style>{`
         @media print {
-          body * { visibility: hidden !important; }
-          #etiqueta, #etiqueta * { visibility: visible !important; }
-          /* display: block con !important: el display:none en línea de la etiqueta le gana a la clase print:block */
-          #etiqueta { display: block !important; position: absolute; left: 0; top: 0; width: ${anchoMm}mm; }
-          main { min-height: 0 !important; padding: 0 !important; }
+          body > *:not(#etiqueta) { display: none !important; }
+          html, body { margin: 0 !important; padding: 0 !important; min-height: 0 !important; height: auto !important; background: #fff !important; }
+          /* display: block con !important: el display:none en línea de la etiqueta le gana a la clase */
+          #etiqueta { display: block !important; width: ${anchoMm}mm; }
           @page { size: ${anchoMm}mm ${altoMm}mm; margin: 0; }
         }
       `}</style>
@@ -246,15 +274,19 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
         </Boton>
       </form>
 
-      {puedeBluetooth && (
+      {equipo !== 'iphone' && (puedeBluetooth || equipo === 'compu') && (
         <div className="space-y-2 text-xs print:hidden">
           <div className="flex flex-wrap items-center justify-between gap-x-3">
             <span className={unir('min-w-0 break-words', impresora ? 'text-ok' : 'text-tinta/60')}>
-              {impresora ? `Impresora: ${impresora}` : 'Impresora de etiquetas sin conectar'}
+              {impresora
+                ? `Impresora: ${impresora}`
+                : equipo === 'compu' ? 'Imprime por la impresora de esta compu' : 'Impresora de etiquetas sin conectar'}
             </span>
-            <Boton variante="fantasma" tamano="chico" onClick={() => vincularImpresora()}>
-              {impresora ? 'cambiar' : 'conectar impresora'}
-            </Boton>
+            {puedeBluetooth && (
+              <Boton variante="fantasma" tamano="chico" onClick={() => vincularImpresora()}>
+                {impresora ? 'cambiar' : equipo === 'compu' ? 'usar una por Bluetooth' : 'conectar impresora'}
+              </Boton>
+            )}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <label className="flex min-w-0 items-center gap-2 text-tinta/60">
@@ -266,9 +298,12 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
                 className="min-w-0"
               />
             </label>
-            <Boton variante="fantasma" tamano="chico" onClick={probar}>
-              imprimir prueba
-            </Boton>
+            {/* la prueba es de la impresora Bluetooth; en la compu, la vista previa de la impresión ya muestra cómo calza */}
+            {!porLaCompu && (
+              <Boton variante="fantasma" tamano="chico" onClick={probar}>
+                imprimir prueba
+              </Boton>
+            )}
           </div>
           {ayudaImp && (
             <Aviso
@@ -376,6 +411,12 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
             </div>
 
             <div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:flex sm:items-center">
+              {equipo === 'iphone' ? (
+                <p className="col-span-2 text-xs text-tinta/60 sm:flex-1">
+                  Desde un iPhone no se imprimen etiquetas: Apple no deja que el sistema use el Bluetooth. Imprimila desde la compu o desde un celular Android.
+                </p>
+              ) : (
+              <>
               <Boton
                 onClick={imprimir}
                 disabled={imprimiendo}
@@ -403,20 +444,31 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
                   +
                 </button>
               </div>
-              <Boton variante="secundario" onClick={limpiar}>
+              </>
+              )}
+              <Boton variante="secundario" onClick={limpiar} className={equipo === 'iphone' ? 'col-span-2' : undefined}>
                 Otro
               </Boton>
             </div>
             {errorImp && <Aviso tono="error" className="mt-3">{errorImp}</Aviso>}
           </Tarjeta>
 
-          {/* Etiqueta: lo único que se ve al imprimir desde la PC (la misma que va a la Zebra) */}
-          <div id="etiqueta" style={{ display: 'none' }} className="print:block">
-            {dibujo && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={dibujo.imagen} alt="" style={{ width: `${anchoMm}mm`, height: 'auto', imageRendering: 'pixelated' }} />
-            )}
-          </div>
+          {/* Etiqueta: lo único que se ve al imprimir desde la PC (la misma que va a la Zebra),
+              una hoja por copia, así «− 3 +» también vale en la compu */}
+          {montado && createPortal(
+            <div id="etiqueta" style={{ display: 'none' }}>
+              {dibujo && Array.from({ length: copias }, (_, i) => (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  key={i}
+                  src={dibujo.imagen}
+                  alt=""
+                  style={{ display: 'block', width: `${anchoMm}mm`, height: 'auto', imageRendering: 'pixelated', breakInside: 'avoid', breakAfter: i < copias - 1 ? 'page' : 'auto' }}
+                />
+              ))}
+            </div>,
+            document.body,
+          )}
         </>
       )}
     </div>

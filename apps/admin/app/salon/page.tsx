@@ -58,6 +58,8 @@ export default async function Salon() {
           <p className="text-base font-bold leading-tight">Salón{sucursal ? ` · ${sucursal}` : ''}</p>
           <p className="truncate text-xs text-white/70">{nombre ?? ''}</p>
         </div>
+        {/* consultar un precio e imprimir la etiqueta: lo hace cualquiera (18/12/2026) */}
+        <a href="/precios" className="rounded-full px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/10">Precios</a>
         <a href="/cambiar-clave" className="rounded-full px-3 py-1.5 text-xs text-white/80 hover:bg-white/10">Mi clave</a>
         <a href="/api/salir" className="rounded-full border border-white/25 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/10">Salir</a>
         </div>

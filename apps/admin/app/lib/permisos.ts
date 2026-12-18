@@ -201,6 +201,14 @@ const RUTAS_SOLO_DUENO = ['/whatsapp', '/responde', '/caja-dueno', '/actualizar-
 // La agenda tiene el teléfono de todos los que escribieron (24/10/2026).
 const RUTAS_DIRECCION = ['/aprobaciones', '/actividad', '/agenda', '/mantenimiento'];
 
+// Pantallas de TODOS, cualquiera sea el rol, también los que solo ven su
+// pantalla de celular (op salón, fiambrería) y los roles que se sumen después.
+// Precios (18/12/2026, Leandro: «quiero que todos los usuarios tengan visible eso
+// de precios, porque esto lo va a hacer cualquiera. Desde un cajero, un
+// repositor, cualquiera»): consultar el precio e imprimir la etiqueta. La API
+// del catálogo es pública, así que no hay nada más que abrir.
+export const RUTAS_DE_TODOS = ['/precios'];
+
 /**
  * Cargar repartidores (Reparto › Repartidores, gestion/repartidores en el API)
  * es de gerencia y dueño. Caja y depósito despachan desde Pedidos y Depósito
@@ -242,6 +250,7 @@ export function puedeVer(rol: Roles, pathname: string): boolean {
   if (RUTAS_DIRECCION.some((r) => pathname === r || pathname.startsWith(r + '/'))) {
     return l.includes('dueno') || l.includes('gerente');
   }
+  if (RUTAS_DE_TODOS.some((r) => pathname === r || pathname.startsWith(r + '/'))) return true;
   const permitidas = rutasPermitidas(rol);
   if (!permitidas) return true;
   return permitidas.some((r) => pathname === r || pathname.startsWith(r + '/'));
