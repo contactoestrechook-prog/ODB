@@ -401,7 +401,7 @@ export class AbastecimientoService {
       this.db.from('auditoria').select('creado_en').eq('accion', 'puesta_al_dia_aplicada').eq('datos_despues->>sucursal_id', sucursalId).order('creado_en', { ascending: false }).limit(1).maybeSingle(),
       this.db.from('ventas_historicas').select('hasta').eq('sucursal_id', sucursalId).order('hasta', { ascending: false }).limit(1).maybeSingle(),
       // lo reservado hoy: los renglones de los pedidos abiertos que reservan stock
-      traerTodo<any>((a, b) => this.db.from('pedidos_items').select('pedido_id, producto_id, cantidad, reservado, pedidos!inner(sucursal_id, estado, reserva_stock)')
+      traerTodo<any>((a, b) => this.db.from('pedidos_items').select('pedido_id, producto_id, cantidad, reservado, pedidos!inner(sucursal_id, estado, reserva_stock), productos(se_arma_a_pedido)')
         .eq('pedidos.sucursal_id', sucursalId).eq('pedidos.reserva_stock', true)
         .in('pedidos.estado', ['recibido', 'pagado', 'en_preparacion', 'listo', 'en_camino'])
         .order('pedido_id').order('producto_id').range(a, b) as any),
@@ -413,6 +413,9 @@ export class AbastecimientoService {
       : [];
     const reservado = new Map<string, number>();
     for (const r of reservas) {
+      // las picadas (se arman a pedido) no apartan stock al reservar (18/12/2026,
+      // migracion-picadas-con-stock.sql): lo del local no se les descuenta
+      if (r.productos?.se_arma_a_pedido === true) continue;
       // reservado_del_renglon(): NULL = todo lo pedido, si el pedido reserva
       const q = r.reservado == null ? Number(r.cantidad) : Number(r.reservado);
       if (Number.isFinite(q) && q > 0) reservado.set(r.producto_id, (reservado.get(r.producto_id) ?? 0) + q);
