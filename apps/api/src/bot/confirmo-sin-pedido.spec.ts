@@ -503,4 +503,24 @@ describe('si lo lleva una persona, el aviso espera y después dice que lo atend�
     expect(ventana).toContain('atendia?: string | null');
     expect(ventana).toMatch(/\{p\.atendia && \(/);
   });
+
+  // 21/12/2026, Leandro: «silencia ya ese ruido». Juan Pablo tocó «Cargar el pedido» (faltaba la
+  // dirección), el pedido entró solo a los 4 minutos y la ventana quedó con el error, sonando
+  it('una ventana que quedó con error y el servidor ya no trae, se va y deja de sonar (sin cargar y consultas)', () => {
+    for (const archivo of ['ui/AvisoPedidoSinCargar.tsx', 'ui/AvisoPreguntaCliente.tsx']) {
+      const f = readFileSync(join(__dirname, '../../../admin/app', archivo), 'utf8');
+      expect(f).toMatch(/const seResolvio = e\?\.fase === 'error' && !mi[oa]s\.some\(\(m\) => m\.id === e\.id\);/);
+      expect(f).toMatch(/antes\.filter\(\(p\) => e\?\.id === p\.id && !seResolvio &&/);
+      expect(f).toContain('if (seResolvio) setEstado(null);');
+    }
+  });
+
+  it('una pantalla sin actualizar (pide sin v=2) recibe 403: vacía la lista, se calla y se recarga sola', () => {
+    const ADMIN = join(__dirname, '../../../admin/app');
+    const ventana = readFileSync(join(ADMIN, 'ui/AvisoPedidoSinCargar.tsx'), 'utf8');
+    expect(ventana).toContain("fetch('/api/pedidos-sin-cargar?v=2'");
+    expect(ventana).toContain('if (r.status === 403) { apagado.current = true; setLista([]); return; }');
+    const puente = readFileSync(join(ADMIN, 'api/pedidos-sin-cargar/route.ts'), 'utf8');
+    expect(puente).toMatch(/searchParams\.get\('v'\) !== '2'[\s\S]{0,160}status: 403/);
+  });
 });

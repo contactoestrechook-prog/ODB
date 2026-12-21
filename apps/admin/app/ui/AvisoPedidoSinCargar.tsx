@@ -55,7 +55,8 @@ export function AvisoPedidoSinCargar({ sucursalId }: { sucursalId?: string | nul
   const mirar = useCallback(async () => {
     if (apagado.current) return;
     try {
-      const r = await fetch('/api/pedidos-sin-cargar', { cache: 'no-store' });
+      // v=2: esta pantalla ya suelta la ventana trabada (ver el puente, app/api/pedidos-sin-cargar)
+      const r = await fetch('/api/pedidos-sin-cargar?v=2', { cache: 'no-store' });
       if (r.status === 403) { apagado.current = true; setLista([]); return; }
       if (!r.ok) return;
       const d = await r.json();
@@ -74,11 +75,17 @@ export function AvisoPedidoSinCargar({ sucursalId }: { sucursalId?: string | nul
           } catch { /* algunos navegadores no la dejan crear desde la página */ }
         }
       }
-      // el que se está cargando no se va de la pantalla hasta mostrar cómo terminó
+      // el que se está cargando no se va de la pantalla hasta mostrar cómo terminó. Uno que quedó
+      // con ERROR y el servidor ya no trae se resolvió por otro lado: se va y deja de sonar
+      // (21/12/2026: Juan Pablo tocó «Cargar el pedido», faltaba la dirección; a los 4 minutos el
+      // pedido entró solo, pero la ventana quedó con el error y la alarma no paró: «silencia ya ese ruido»)
+      const e = estadoRef.current;
+      const seResolvio = e?.fase === 'error' && !mios.some((m) => m.id === e.id);
       setLista((antes) => {
-        const enCurso = antes.filter((p) => estadoRef.current?.id === p.id && !mios.some((m) => m.id === p.id));
+        const enCurso = antes.filter((p) => e?.id === p.id && !seResolvio && !mios.some((m) => m.id === p.id));
         return [...enCurso, ...mios];
       });
+      if (seResolvio) setEstado(null);
     } catch { /* sin red: la próxima vuelta */ }
   }, [sucursalId]);
 

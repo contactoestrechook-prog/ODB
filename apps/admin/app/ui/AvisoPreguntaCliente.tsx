@@ -82,11 +82,16 @@ export function AvisoPreguntaCliente({ sucursalId }: { sucursalId?: string | nul
           } catch { /* algunos navegadores no la dejan crear desde la página */ }
         }
       }
-      // la que se está contestando no se va de la pantalla hasta mostrar cómo terminó
+      // la que se está contestando no se va de la pantalla hasta mostrar cómo terminó. Una que quedó
+      // con ERROR y el servidor ya no trae la resolvió otra persona: se va y deja de sonar (21/12/2026,
+      // mismo error que dejó sonando «Pedido sin cargar» en el local, ver AvisoPedidoSinCargar)
+      const e = estadoRef.current;
+      const seResolvio = e?.fase === 'error' && !mias.some((m) => m.id === e.id);
       setLista((antes) => {
-        const enCurso = antes.filter((p) => estadoRef.current?.id === p.id && !mias.some((m) => m.id === p.id));
+        const enCurso = antes.filter((p) => e?.id === p.id && !seResolvio && !mias.some((m) => m.id === p.id));
         return [...enCurso, ...mias];
       });
+      if (seResolvio) setEstado(null);
     } catch { /* sin red: la próxima vuelta */ }
   }, [sucursalId]);
 

@@ -16,7 +16,15 @@ async function reenviar(ruta: string, init: RequestInit = {}) {
   return NextResponse.json(await res.json().catch(() => ({ message: 'La API no respondió bien' })), { status: res.status });
 }
 
-export async function GET() {
+// UNA PANTALLA SIN ACTUALIZAR SE CALLA (21/12/2026, Leandro: «silencia ya ese ruido», «sigue sonando»).
+// Hasta hoy, si «Cargar el pedido» daba error y después el pedido entraba solo, la ventana quedaba
+// trabada y la alarma no paraba; y con un aviso a la vista el panel no se recarga solo, así que el
+// arreglo no le llegaba nunca. Esas pantallas piden sin «v»: con un 403 vacían la lista, dejan de
+// sonar y, ya sin avisos, se recargan solas con la versión nueva, que pide con v=2.
+export async function GET(req: Request) {
+  if (new URL(req.url).searchParams.get('v') !== '2') {
+    return NextResponse.json({ message: 'Hay una versión nueva del panel: recargá la página' }, { status: 403 });
+  }
   return reenviar('/bot/pedidos-sin-cargar');
 }
 
