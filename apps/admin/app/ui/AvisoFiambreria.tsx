@@ -22,6 +22,10 @@ import { FichaDelPedido, type Ficha } from './FichaDelPedido';
 // la heladera no hay (queda lo que hay, sale o va otro en su lugar), como en el
 // armado. Como lo que falta se descubre al cortar, el pedido que tomaste sigue
 // en la ventana, en verde («Lo estás preparando»), sin sonar, hasta «Listo».
+//
+// Lo que se entrega OTRO DÍA llega acá recién cuando abre el local ese día (Leandro,
+// 21/12/2026: «Sí, armalo»); mientras, está en Salón, «Para otro día». Lo decide la API
+// (salon/fiambreria-espera.ts): esta ventana suena por todo lo que recibe y nadie tomó.
 
 type Parte = {
   id: string; codigo: string; creadoEn: string; canal: string; cliente: string | null; envio: string | null; notas: string | null;

@@ -18,6 +18,7 @@ import { ordenQuienLoArma, sistemaDe } from './quien-lo-arma';
 import { fichaParaQuienArma } from '../pedidos/ficha-armado';
 import { nombreOnada } from '../comun/nombre-persona';
 import { armado, cobroAlEntregar, COBRADO_PARA_ENTREGAR_MS, diaBA, entregada, esDeFiambreriaParaRetirar, HORAS_ARMADOS, leTocaAFiambreria, limitesDelDia, loArmoFiambreria, ordenarArmados, paraEntregar, yaPagado } from './fiambreria-entrega';
+import { cuandoSuena, esperaSuDia, FIAMBRERIA_HASTA_MS, vaEnLaVentana, type HorarioDeSucursal } from './fiambreria-espera';
 import type { FilaConexion } from '../conexiones/conexiones';
 
 // OP SALÓN (Leandro, 5/11/2026). Tres trabajos del que está en el salón:
@@ -49,8 +50,6 @@ export function areaDeArmado(u: { rol?: string | null; roles?: unknown }): 'salo
 export const CATEGORIAS_FIAMBRERIA = ['fiambres', 'quesos', 'chacinados'];
 const normalizar = (t?: string | null) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
 export const esDeFiambreria = (categoria?: string | null) => CATEGORIAS_FIAMBRERIA.includes(normalizar(categoria));
-/** La ventana de fiambrería: lo de las últimas 12 h (lo de ayer ya no es un pedido que entra). */
-const FIAMBRERIA_HASTA_MS = 12 * 3600_000;
 
 /** De un pedido, lo que le toca a fiambrería (null si no trae nada). */
 export function parteDeFiambreria(p: any) {
@@ -405,28 +404,54 @@ export class SalonService {
 
   // ---------- Fiambrería: la ventana de lo que tiene que preparar ----------
 
-  /** Pedidos abiertos con algo de fiambrería que nadie de fiambrería tomó todavía (de SU sucursal). */
+  /**
+   * Pedidos abiertos con algo de fiambrería que nadie de fiambrería tomó todavía (de SU sucursal): lo
+   * que SUENA en su ventana. Lo que se entrega otro día no viene acá hasta que abre el local ese día
+   * (Leandro, 21/12/2026, fiambreria-espera.ts): mientras, está en `fiambreriaOtroDia`.
+   */
   async fiambreriaPendientes(quien: Usuario) {
+    const ahora = Date.now();
+    const { filas, sucursales } = await this.abiertosDeFiambreria(quien, ahora);
+    return filas
+      .filter(({ p, mio }) => vaEnLaVentana(p, mio, ahora) && (mio || !esperaSuDia(p, sucursales, ahora)))
+      .map(({ parte, mio }) => ({ ...parte, mio }));
+  }
+
+  /** «Para otro día» (21/12/2026): lo que nadie tomó y espera a su día, a la vista y sin sonar. El más cercano, primero. */
+  async fiambreriaOtroDia(quien: Usuario) {
+    const ahora = Date.now();
+    const { filas, sucursales } = await this.abiertosDeFiambreria(quien, ahora);
+    return filas
+      .filter(({ p, mio }) => !mio && esperaSuDia(p, sucursales, ahora))
+      .sort((a, b) => String(a.p.entrega_fecha).localeCompare(String(b.p.entrega_fecha)) || Date.parse(a.p.creado_en) - Date.parse(b.p.creado_en))
+      .map(({ p, parte }) => ({ ...parte, suena: cuandoSuena(p, sucursales) }));
+  }
+
+  /** Lo abierto con algo de fiambrería que nadie tomó o que tomé yo: de las últimas 12 h, o que se entrega de hoy en adelante. */
+  private async abiertosDeFiambreria(quien: Usuario, ahora: number) {
     const propia = deSuSucursal(quien.rol) ? await this.sucursalDe(quien.sub) : null;
     let q = this.db
       .from('pedidos')
-      .select(`id, estado, canal, origen, qr_retiro, notas, creado_en, sucursal_id, contacto_nombre, contacto_telefono, destino_direccion, fiambreria_por,
+      .select(`id, estado, canal, origen, qr_retiro, notas, creado_en, sucursal_id, contacto_nombre, contacto_telefono, destino_direccion, fiambreria_por, fiambreria_en,
         entrega_fecha, entrega_franja, forma_pago, pagado_en, tiendanube_order_id,
         cliente:clientes(nombre, telefono), sucursal:sucursales(nombre),
         items:pedidos_items(producto_id, cantidad, producto:productos(sku, nombre, vendido_por_peso, categoria:categorias(nombre)))`)
       .in('estado', ESTADOS_ABIERTOS)
-      .gte('creado_en', new Date(Date.now() - FIAMBRERIA_HASTA_MS).toISOString())
+      .or(`creado_en.gte."${new Date(ahora - FIAMBRERIA_HASTA_MS).toISOString()}",entrega_fecha.gte.${diaBA(ahora)}`)
       .order('creado_en', { ascending: false });
     // los que nadie tomó y (19/11/2026) los que tomé yo: si al cortar falta
     // algo, desde la ventana se corrige («No hay»). Los míos no suenan.
     q = quien.sub ? q.or(`fiambreria_en.is.null,fiambreria_por.eq.${quien.sub}`) : q.is('fiambreria_en', null);
     // el pedido sin sucursal le llega a todos (igual que la ventana de la caja)
     if (propia) q = q.or(`sucursal_id.eq.${propia},sucursal_id.is.null`);
-    const { data, error } = await q;
+    // si no se pueden leer los horarios, abre a las 8 (nunca se deja de avisar por eso)
+    const [{ data, error }, { data: horarios }] = await Promise.all([q, this.db.from('sucursales').select('id, abre, horario_por_dia')]);
     if (error) throw new BadRequestException(this.faltaMigracion(error.message));
-    return ((data ?? []) as any[])
-      .map((p) => { const parte = parteDeFiambreria(p); return parte && { ...parte, mio: !!quien.sub && p.fiambreria_por === quien.sub }; })
-      .filter(Boolean);
+    const filas = ((data ?? []) as any[]).flatMap((p) => {
+      const parte = parteDeFiambreria(p);
+      return parte ? [{ p, parte, mio: !!quien.sub && p.fiambreria_por === quien.sub }] : [];
+    });
+    return { filas, sucursales: (horarios ?? []) as HorarioDeSucursal[] };
   }
 
   /** Los de fiambrería (por cualquiera de sus roles): lo que se les asigna a ellos es de fiambrería. */

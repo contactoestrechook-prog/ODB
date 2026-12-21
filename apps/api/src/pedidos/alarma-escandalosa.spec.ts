@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join, relative } from 'path';
 import * as alarma from '../../../admin/app/lib/alarma-pedido';
+import { suenaDesde } from '../salon/fiambreria-espera';
 
 // ============================================================
 // CANDADO — LA ALARMA DE LOS PEDIDOS (Leandro, 21/11/2026: «necesito que todos los
@@ -14,7 +15,10 @@ import * as alarma from '../../../admin/app/lib/alarma-pedido';
 //  3. «Llegó un pedido» suena por todo pedido sin tomar, de cualquier sucursal;
 //  4. todo aviso de pedido del panel usa la alarma, y uno nuevo que no la use frena;
 //  5. «Llegó un pedido» está en TODAS las máquinas con sesión (sin filtro de rol), con
-//     su lista abierta a cualquier rol en la API.
+//     su lista abierta a cualquier rol en la API;
+//  6. fiambrería: lo que se entrega OTRO DÍA suena desde que abre el local ese día (cambio
+//     de la regla que decidió Leandro el 21/12/2026: «Sí, armalo»). Es lo único que espera:
+//     lo decide la API (salon/fiambreria-espera.ts) y la ventana suena por todo lo que recibe.
 // ============================================================
 
 const ADMIN = join(__dirname, '../../../admin/app');
@@ -24,7 +28,7 @@ const leer = (archivo: string) => readFileSync(join(ADMIN, archivo), 'utf8');
 /** Los avisos de pedido del panel, con cómo suenan. */
 const AVISOS_DE_PEDIDO: Record<string, string> = {
   'ui/AvisoPedidoNuevo.tsx': 'Llegó un pedido: sin parar hasta que alguien lo toma, en todas las máquinas',
-  'ui/AvisoFiambreria.tsx': 'Pedido con fiambrería: sin parar hasta que fiambrería lo toma',
+  'ui/AvisoFiambreria.tsx': 'Pedido con fiambrería: sin parar hasta que fiambrería lo toma (el de otro día, desde que abre el local ese día)',
   'ui/AvisoTeTocaArmar.tsx': 'Te toca armar: sin parar hasta que lo abre',
   'ui/AvisoConsultasArmado.tsx': 'Pregunta del armado / Devolvieron un pedido: sin parar hasta que se atiende',
   'ui/AvisoPreguntaCliente.tsx': 'Pregunta de un cliente: sin parar hasta que se contesta o se cierra',
@@ -119,6 +123,22 @@ describe('CANDADO · «Llegó un pedido» suena por todo pedido sin tomar', () =
   it('en la API la lista de sin tomar se abre a cualquier rol (también al que solo arma y a fiambrería)', () => {
     const c = readFileSync(join(API, 'pedidos/pedidos.controller.ts'), 'utf8');
     expect(c).toMatch(/@ParaCualquierRol\(\)\s*\n\s*@Get\('pedidos\/sin-tomar'\)/);
+  });
+});
+
+describe('CANDADO · fiambrería: solo espera lo que se entrega otro día', () => {
+  it('la ventana suena por todo lo que recibe y nadie tomó: no se esconde ni se calla', () => {
+    const f = leer('ui/AvisoFiambreria.tsx');
+    expect(f).toContain("fetch('/api/salon?recurso=fiambreria'");
+    expect(f).toMatch(/const porTomar = visibles\.filter\(\(p\) => !p\.mio\);/);
+    expect(f).toMatch(/useAlarmaHastaQueSeAtienda\(porTomar\.length > 0 && !esRutaDeAcceso\(ruta\)\)/);
+  });
+
+  it('lo de hoy y lo que no tiene fecha suena apenas entra; lo de otro día, desde que abre el local ese día', () => {
+    const entro = '2026-12-21T17:57:09Z';
+    expect(suenaDesde({ creado_en: entro, entrega_fecha: null }, [])).toBeNull();
+    expect(suenaDesde({ creado_en: entro, entrega_fecha: '2026-12-21' }, [])).toBeNull();
+    expect(suenaDesde({ creado_en: entro, entrega_fecha: '2026-12-22' }, [])?.toISOString()).toBe('2026-12-22T11:00:00.000Z');
   });
 });
 

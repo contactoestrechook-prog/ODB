@@ -207,6 +207,13 @@ export class SalonController {
     return this.salon.fiambreriaPendientes(req.usuario ?? {});
   }
 
+  // «Para otro día» (21/12/2026): lo que se entrega más adelante, a la vista y sin sonar hasta ese día
+  @Roles('fiambreria', 'gerente', 'dueno')
+  @Get('fiambreria/otro-dia')
+  fiambreriaOtroDia(@Req() req: any) {
+    return this.salon.fiambreriaOtroDia(req.usuario ?? {});
+  }
+
   // «Para entregar» (5/12/2026): lo que armó fiambrería y el cliente todavía no se llevó.
   // Fiambrería entrega y nunca cobra: si falta cobrar, lo cobra la caja.
   @Roles('fiambreria', 'gerente', 'dueno')

@@ -30,6 +30,8 @@ export async function GET(req: Request) {
     case 'pedidos': return reenviar(`/salon/pedidos${q.get('todos') === '1' ? '?todos=1' : ''}`);
     // fiambrería (19/11/2026): los pedidos con algo para preparar
     case 'fiambreria': return reenviar('/salon/fiambreria');
+    // «Para otro día» (21/12/2026): lo que se entrega más adelante, sin sonar hasta ese día
+    case 'otro-dia': return reenviar('/salon/fiambreria/otro-dia');
     // «Para entregar» (5/12/2026): lo que armó fiambrería y el cliente todavía no se llevó
     case 'para-entregar': return reenviar('/salon/fiambreria/para-entregar');
     // las entregadas de un día (5/12/2026): ?dia=AAAA-MM-DD, sin día hoy

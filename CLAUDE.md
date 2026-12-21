@@ -13,6 +13,10 @@ en todas las máquinas, sin excepción, con candado esta regla».
   horas ni filtro de rol o sucursal para sonar.
 - «Llegó un pedido» está en TODAS las máquinas con sesión (layout: `{token && …}`) y
   lee `GET /pedidos/sin-tomar`, abierta a cualquier rol.
+- **Lo único que espera (Leandro, 21/12/2026: «Sí, armalo»):** en fiambrería, el pedido que
+  se entrega otro día no suena cuando entra, sino desde que abre el local el día de la
+  entrega. Mientras, está a la vista en Salón › Armar pedidos, «Para otro día». Lo decide la
+  API (`apps/api/src/salon/fiambreria-espera.ts`); sin fecha o para hoy, suena enseguida.
 - El candado: `apps/api/src/pedidos/alarma-escandalosa.spec.ts`, y
   `infra/servidor/publicar.sh` lo corre antes de mandar nada (si falla, no publica).
   Un aviso nuevo de pedido va en `AVISOS_DE_PEDIDO` de esa prueba. La regla la cambia

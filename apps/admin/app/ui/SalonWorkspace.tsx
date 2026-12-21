@@ -7,6 +7,7 @@ import { Stock } from './salon/Stock';
 import { RecibirMercaderia } from './recepcion/RecibirMercaderia';
 import { HuevosFiambreria, useHuevosPorRecibir } from './salon/Huevos';
 import { ParaEntregarFiambreria, useParaEntregar } from './salon/ParaEntregar';
+import { ParaOtroDia } from './salon/ParaOtroDia';
 import { Armados } from './salon/Armados';
 import { ProduccionSalon } from './salon/Produccion';
 import type { PestanaSalon } from '../lib/permisos';
@@ -16,6 +17,7 @@ import type { Sucursal } from './salon/comun';
 //  · Armar pedidos: para el op salón, los suyos (con la comanda en la mano, va
 //    sumando al carro y se mide). Para los que mandan, la sala de control: qué
 //    espera armador, quién arma qué y por dónde va, la mesa de retiro y la gente.
+//    Fiambrería ve además «Para otro día» (21/12/2026): lo que se entrega más adelante, sin sonar hasta ese día.
 //  · Para entregar (5/12/2026): fiambrería le da al cliente lo que armó; nunca cobra (lo cobra la caja).
 //  · Armados (9/12/2026): lo que armó fiambrería en las últimas 24 h, 48 h o 7 días, retiros y envíos, y en qué quedó.
 //  · Huevos (1/12/2026): fiambrería recibe los que le pasa administración y los divide.
@@ -67,6 +69,7 @@ export function SalonWorkspace({ pestanas, proveedores, sucursales, sucursalProp
         </Aviso>
       )}
       {vista === 'armar' && <Armar verTodos={verTodos} miId={miId} sucursales={sucursales} onCuenta={setPendientes} irAStock={pestanas.includes('stock') ? () => setVista('stock') : undefined} />}
+      {vista === 'armar' && conEntregar && <ParaOtroDia />}
       {vista === 'entregar' && <ParaEntregarFiambreria lista={paraEntregar} error={errorEntregar} recargar={recargarEntregar} />}
       {vista === 'armados' && <Armados />}
       {vista === 'huevos' && <HuevosFiambreria onPorRecibir={setPorRecibir} />}
