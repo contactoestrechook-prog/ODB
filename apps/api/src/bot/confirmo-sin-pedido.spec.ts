@@ -2,7 +2,8 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { BotService } from './bot.service';
 import {
-  MINUTOS_PARA_AVISAR, motivoProbable, pareceQueConfirma, renglonesDelResumen, resultadoDeCargarParaLaCaja, sumarDicho,
+  entregaParaLaCaja, esperaAlCliente, laBaseLoPuedeCargar, loQueFaltaDelCliente, loUltimoEsDelCliente,
+  MINUTOS_PARA_AVISAR, motivoProbable, pareceQueConfirma, renglonesDelResumen, resultadoDeCargarParaLaCaja, sumarDicho, ultimoDeLaCasa,
 } from './confirmo-sin-pedido';
 
 // «CONFIRMÓ Y NO ENTRÓ» SUENA EN LA CAJA (Leandro, 28/11/2026: «pasa muchas veces que se
@@ -282,5 +283,138 @@ describe('la ventana de la caja', () => {
     const s = servicio(db);
     expect(await s.cerrarPedidoSinCargar('f1', 'jaqui')).toEqual({ ok: true, texto: 'Listo: se cerró sin cargar nada.' });
     expect(db.escrituras[0].fila).toMatchObject({ resultado: 'no hacía falta', resuelto_por: 'jaqui' });
+  });
+});
+
+// ============================================================
+// SI EL BOT ESPERA UN DATO DEL CLIENTE, NO SUENA (21/12/2026). Juan Pablo: «lo tomo pero no tiene
+// direccion ni nada», «no me lo deja tomar porq le faltan esos datos», «y no para de sonarrr»;
+// Leandro: «no para de sonar en el local porque falta la dirección, hay que silenciarlo». El caso
+// real: 11 4189-7559, $307.600, contestó «Entrega / Te paso datos para la factura / Y te transfiero»;
+// el bot le pidió la dirección y a nombre de quién; sonó de 14:19 a 14:25 y el pedido entró solo
+// (DOM-B3EFC5D28B7C) cuando el cliente mandó los datos.
+// ============================================================
+describe('si el bot espera un dato del cliente, no suena', () => {
+  it('lo que falta es lo mismo que frena el «sí» en el bot: retiro o envío, la dirección, el nombre', () => {
+    expect(loQueFaltaDelCliente({ tipo: 'domicilio', nombre: null, direccion: null })).toBe('la dirección y a nombre de quién');
+    expect(loQueFaltaDelCliente({ tipo: 'domicilio', nombre: 'Ezequiel Antoliche', direccion: 'Ezeiza' })).toBe('la dirección');
+    expect(loQueFaltaDelCliente({ tipo: null, nombre: 'Fabiana', direccion: null })).toBe('si lo retira o se lo enviamos');
+    expect(loQueFaltaDelCliente({ tipo: 'pickup', nombre: '11 5782-0991' })).toBe('a nombre de quién');
+    expect(loQueFaltaDelCliente({ tipo: 'pickup', nombre: 'Leila' })).toBeNull();
+    expect(loQueFaltaDelCliente({ tipo: 'domicilio', nombre: 'Fabiana', direccion: 'Lote 112, Canning Este' })).toBeNull();
+    expect(loQueFaltaDelCliente(null)).toBeNull();
+  });
+
+  it('«Cargar el pedido» solo si la base lo puede armar (un envío necesita nombre y dirección con número)', () => {
+    expect(laBaseLoPuedeCargar({ tipo: 'domicilio', nombre: null, direccion: null })).toBe(false);
+    expect(laBaseLoPuedeCargar({ tipo: null, nombre: 'Fabiana' })).toBe(false);
+    expect(laBaseLoPuedeCargar({ tipo: 'domicilio', nombre: 'Fabiana', direccion: 'Lote 112' })).toBe(true);
+    expect(laBaseLoPuedeCargar({ tipo: 'pickup', nombre: null })).toBe(true);
+    expect(laBaseLoPuedeCargar(null)).toBe(false);
+  });
+
+  it('la entrega en la ventana: sin definir ya no dice «Retira en el local»', () => {
+    expect(entregaParaLaCaja({ tipo: null })).toBe('Retiro o envío sin definir');
+    expect(entregaParaLaCaja({ tipo: 'domicilio', direccion: null })).toBe('Envío · falta la dirección');
+    expect(entregaParaLaCaja({ tipo: 'domicilio', direccion: 'Ezeiza' })).toBe('Envío a Ezeiza (falta calle y número)');
+    expect(entregaParaLaCaja({ tipo: 'domicilio', direccion: 'Agustín de Vedia 1299, Ezeiza' })).toBe('Envío a Agustín de Vedia 1299, Ezeiza');
+    expect(entregaParaLaCaja({ tipo: 'pickup' })).toBe('Retira en el local');
+  });
+
+  it('quién habló último, según el hilo', () => {
+    const hilo = [
+      { role: 'user', content: 'Entrega', en: '2026-12-21T17:14:33.851Z' },
+      { role: 'assistant', content: 'Envío sin cargo. Pasame la dirección de entrega.', en: '2026-12-21T17:14:33.851Z' },
+    ];
+    expect(ultimoDeLaCasa(hilo)).toBe('2026-12-21T17:14:33.851Z');
+    expect(loUltimoEsDelCliente(hilo)).toBe(false);
+    // en la pausa lo del cliente se guarda sin hora
+    expect(loUltimoEsDelCliente([...hilo, { role: 'user', content: 'Agustín de Vedia 1299' }])).toBe(true);
+    // lo que escribió la caja es de la casa
+    expect(ultimoDeLaCasa([{ role: 'user', content: 'Pasame la dirección', de: 'caja', en: '2026-12-21T17:20:00Z' }])).toBe('2026-12-21T17:20:00Z');
+  });
+
+  it('el caso real, minuto a minuto', () => {
+    const base = { falta: 'la dirección y a nombre de quién', resumenEn: '2026-12-21T17:14:33Z', casaEn: '2026-12-21T17:14:33Z' };
+    const a = (hhmm: string) => Date.parse(`2026-12-21T${hhmm}:00Z`);
+    // 14:19 a 14:23: el bot le pidió los datos y el cliente no contestó → no suena (antes sonaba)
+    expect(esperaAlCliente({ ...base, clienteEn: '2026-12-21T17:13:10Z', ahora: a('17:19') })).toBe('espera');
+    expect(esperaAlCliente({ ...base, clienteEn: '2026-12-21T17:13:10Z', ahora: a('17:22') })).toBe('espera');
+    // 14:23:51 mandó el nombre y la dirección: el bot tiene 5 minutos (entró a las 14:25)
+    expect(esperaAlCliente({ ...base, clienteEn: '2026-12-21T17:23:51Z', ahora: a('17:25') })).toBe('espera');
+    // si a las 14:29 no hubiera entrado, suena
+    expect(esperaAlCliente({ ...base, clienteEn: '2026-12-21T17:23:51Z', ahora: a('17:29') })).toBe('suena');
+    // si nunca lo manda, a las 3 horas del resumen se cierra sola
+    expect(esperaAlCliente({ ...base, clienteEn: '2026-12-21T17:13:10Z', ahora: a('20:15') })).toBe('cerrar');
+  });
+
+  it('suena como antes si no le falta nada, si nadie le pidió el dato o si no se sabe quién habló último', () => {
+    expect(esperaAlCliente({ falta: null, casaEn: '2026-12-21T17:14:33Z', ahora: Date.parse('2026-12-21T17:20:00Z') })).toBe('suena');
+    expect(esperaAlCliente({ falta: 'la dirección', ahora: Date.parse('2026-12-21T17:20:00Z') })).toBe('suena');
+    // escribió en la pausa (sin hora) y nadie le contestó: suena
+    expect(esperaAlCliente({ falta: 'la dirección', casaEn: '2026-12-21T17:14:33Z', ultimoEsDelCliente: true, ahora: Date.parse('2026-12-21T17:20:00Z') })).toBe('suena');
+  });
+
+  it('«Cargar el pedido» sin retiro o envío: la caja sabe qué pasa', () => {
+    expect(resultadoDeCargarParaLaCaja({ nombre: 'X', error: 'null value in column "canal" of relation "pedidos" violates not-null constraint' }).texto)
+      .toMatch(/si lo retira o se lo enviamos/);
+  });
+});
+
+describe('la ventana de la caja, con el bot esperando un dato del cliente', () => {
+  const ESPERA = {
+    ...RESUMEN, id: 'cot-dato', total: 307600, tipo: 'domicilio', nombre: null, direccion: null, creada_en: hace(10), pedido_id: null,
+    items: [{ sku: 'H5', nombre: 'Heineken BARRIL x5Lts', cantidad: 3, alcanzaElStock: true }],
+  };
+  const FILA = { id: 'f2', linea: 'pedidos', telefono: TEL, cotizacion_id: 'cot-viejo', dicho: 'Entrega Te paso datos para la factura Y Te transfiero', creado_en: hace(10), avisar_desde: hace(5), resuelto_en: null, tomado_en: null };
+  const HILO = [
+    { role: 'user', content: 'Entrega\nTe paso datos para la factura\nY Te transfiero', en: hace(9) },
+    { role: 'assistant', content: 'Envío sin cargo. Pasame la dirección de entrega.\nTotal: $307.600\n¿A nombre de quién lo anoto?', en: hace(9) },
+  ];
+  const conBase = (entrantes: any, hilo: any[] = HILO, cot: any = ESPERA) => baseFalsa({
+    bot_pedidos_sin_cargar: (op) => (op === 'select' ? { data: [FILA], error: null } : { data: null, error: null }),
+    bot_cotizaciones: (op, ctx) => (filtro(ctx, 'not', 'pedido_id') ? { data: null, error: null } : { data: cot, error: null }),
+    bot_conversaciones: () => ({ data: { bot_activo: true, mensajes: hilo, actualizado_en: hace(9) }, error: null }),
+    bot_entrantes: () => entrantes,
+  });
+
+  it('el bot le pidió la dirección y el cliente no contestó: no suena y la fila queda abierta', async () => {
+    const db = conBase({ data: [{ recibido_en: hace(10) }], error: null });
+    const r = await servicio(db).pedidosSinCargarParaLaCaja();
+    expect(r.pedidos).toEqual([]);
+    expect(db.escrituras).toHaveLength(0);
+  });
+
+  it('contestó hace 2 minutos: todavía no (el bot tarda sus 75 s)', async () => {
+    const db = conBase({ data: [{ recibido_en: hace(2) }], error: null });
+    expect((await servicio(db).pedidosSinCargarParaLaCaja()).pedidos).toEqual([]);
+  });
+
+  it('contestó hace 6 minutos y no entró: suena, con lo que falta y sin «Cargar el pedido»', async () => {
+    const db = conBase({ data: [{ recibido_en: hace(6) }], error: null });
+    const r = await servicio(db).pedidosSinCargarParaLaCaja();
+    expect(r.pedidos).toHaveLength(1);
+    expect(r.pedidos[0]).toMatchObject({ puedeCargar: false, entrega: 'Envío · falta la dirección', total: 307600, renglones: ['3 × Heineken BARRIL x5Lts'] });
+    expect(r.pedidos[0].motivo).toMatch(/Falta la dirección y a nombre de quién/);
+  });
+
+  it('se lo pidió hace más de 3 horas y nunca lo mandó: se cierra sola', async () => {
+    const viejo = HILO.map((m) => ({ ...m, en: hace(3 * 60 + 50) }));
+    const db = conBase({ data: [{ recibido_en: hace(4 * 60) }], error: null }, viejo, { ...ESPERA, creada_en: hace(3 * 60 + 50) });
+    expect((await servicio(db).pedidosSinCargarParaLaCaja()).pedidos).toEqual([]);
+    const cierre = db.escrituras.find((e: Escritura) => e.tabla === 'bot_pedidos_sin_cargar' && e.op === 'update');
+    expect(cierre.fila).toMatchObject({ resultado: 'el cliente no mandó la dirección y a nombre de quién' });
+  });
+
+  it('si no se puede leer cuándo escribió el cliente, suena como antes', async () => {
+    const db = conBase({ data: null, error: { message: 'caída' } });
+    expect((await servicio(db).pedidosSinCargarParaLaCaja()).pedidos).toHaveLength(1);
+  });
+
+  it('a un resumen completo no le cambia nada: suena a los 5 minutos y se carga de un toque', async () => {
+    const db = conBase({ data: [{ recibido_en: hace(10) }], error: null }, HILO, { ...ESPERA, nombre: 'Ezequiel Antoliche', direccion: 'Agustín de Vedia 1299, Ezeiza' });
+    const r = await servicio(db).pedidosSinCargarParaLaCaja();
+    expect(r.pedidos).toHaveLength(1);
+    expect(r.pedidos[0]).toMatchObject({ puedeCargar: true, entrega: 'Envío a Agustín de Vedia 1299, Ezeiza' });
   });
 });

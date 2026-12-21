@@ -12,6 +12,9 @@
 // La red no adivina por qué no entró: si el cliente dijo que sí (o habló de pagar) a un
 // resumen con precio y a los 5 minutos no hay pedido, la caja lo ve y lo carga con un toque.
 
+import { esNombreDePersona } from '../comun/nombre-persona';
+import { autorDe, type MensajeCharla, textoDelMensaje } from '../pedidos/charla-a-pedido';
+
 /** A los cuántos minutos del «sí» suena en la caja si el pedido no entró. */
 export const MINUTOS_PARA_AVISAR = 5;
 /** Hasta qué antigüedad de resumen cuenta un «sí» (la misma ventana que usa el bot para recotizar). */
@@ -77,6 +80,94 @@ export function motivoProbable(p: { botActivo?: boolean | null; venceEn?: string
   return 'El bot no tomó lo que escribió como un «sí».';
 }
 
+// ============================================================
+// SI EL BOT ESPERA UN DATO DEL CLIENTE, NO SUENA (21/12/2026). Juan Pablo, en «Metagroup + ODB»:
+// «lo tomo pero no tiene direccion ni nada», «no me lo deja tomar porq le faltan esos datos», «y no
+// para de sonarrr»; Leandro: «no para de sonar en el local porque falta la dirección, hay que
+// silenciarlo». El cliente (11 4189-7559, $307.600) contestó al resumen «Entrega / Te paso datos para
+// la factura / Y te transfiero» y el bot, bien, le pidió la dirección y a nombre de quién: sin eso un
+// envío no sale. El «te transfiero» anotó el «sí»; a los 5 minutos sonó «Pedido sin cargar» (con
+// «Retira en el local», el resumen de antes de que dijera «Entrega») y «Cargar el pedido» no podía:
+// la base no arma un envío sin dirección. Sonó hasta que el cliente mandó los datos y el pedido entró
+// solo (DOM-B3EFC5D28B7C).
+// Ahora: si al último resumen le falta algo que solo puede dar el cliente (retiro o envío, la
+// dirección, el nombre: lo mismo que frena su «sí» en el bot) y la casa ya se lo pidió (lo último de
+// la charla lo dijo el bot o una persona), no suena: el pedido no se perdió, espera al cliente.
+// Cuando el cliente contesta, el bot tiene los mismos 5 minutos desde lo último que escribió; si en
+// ese tiempo no entró, suena. Si en 3 horas no lo mandó, se cierra sola.
+// ============================================================
+
+type EntregaDelResumen = { tipo?: string | null; direccion?: string | null; nombre?: string | null };
+
+/**
+ * Lo que el resumen espera del cliente, dicho para la caja, o null si no le falta nada. Son las
+ * mismas tres cosas por las que el bot no toma un «sí» (bot.service: FALTA_LA_ENTREGA,
+ * FALTA_LA_DIRECCION, FALTA_EL_NOMBRE).
+ */
+export function loQueFaltaDelCliente(q: EntregaDelResumen | null | undefined): string | null {
+  if (!q) return null;
+  const yNombre = esNombreDePersona(q.nombre) ? '' : ' y a nombre de quién';
+  if (q.tipo !== 'pickup' && q.tipo !== 'domicilio') return `si lo retira o se lo enviamos${yNombre}`;
+  if (q.tipo === 'domicilio' && !/\d/.test(String(q.direccion ?? ''))) return `la dirección${yNombre}`;
+  return yNombre ? 'a nombre de quién' : null;
+}
+
+/**
+ * ¿La base arma el pedido con este resumen? (confirmar_cotizacion_bot: sin retiro o envío no hay
+ * pedido; un envío necesita nombre y una dirección con número). Si no, «Cargar el pedido» no sirve.
+ */
+export function laBaseLoPuedeCargar(q: EntregaDelResumen | null | undefined): boolean {
+  if (!q) return false;
+  if (q.tipo === 'pickup') return true;
+  return q.tipo === 'domicilio' && !!String(q.nombre ?? '').trim() && /\d/.test(String(q.direccion ?? ''));
+}
+
+/** Cómo se dice la entrega del resumen en la ventana (antes, sin definir decía «Retira en el local»). */
+export function entregaParaLaCaja(q: (EntregaDelResumen & { tipo?: string | null }) | null | undefined): string {
+  if (!q) return 'Retiro o envío sin definir';
+  if (q.tipo === 'pickup') return 'Retira en el local';
+  if (q.tipo !== 'domicilio') return 'Retiro o envío sin definir';
+  const dir = String(q.direccion ?? '').trim();
+  return /\d/.test(dir) ? `Envío a ${dir}` : dir ? `Envío a ${dir} (falta calle y número)` : 'Envío · falta la dirección';
+}
+
+/** Cuándo le habló la casa por última vez (el bot, la caja o una persona), según el hilo guardado. */
+export function ultimoDeLaCasa(hilo: MensajeCharla[] | null | undefined): string | null {
+  const m = [...(hilo ?? [])].reverse().find((x) => x && autorDe(x) !== 'cliente' && textoDelMensaje(x));
+  return m?.en && Number.isFinite(Date.parse(m.en)) ? m.en : null;
+}
+
+/** ¿Lo último del hilo lo escribió el cliente? (en la pausa se guarda sin hora: cuenta igual) */
+export function loUltimoEsDelCliente(hilo: MensajeCharla[] | null | undefined): boolean {
+  const m = [...(hilo ?? [])].reverse().find((x) => x && textoDelMensaje(x));
+  return !!m && autorDe(m) === 'cliente';
+}
+
+/**
+ * ¿Suena ya el aviso de un resumen al que le falta algo del cliente?
+ *  - 'espera': la casa ya se lo pidió y el cliente no contestó, o contestó hace menos de 5 minutos;
+ *  - 'cerrar': se lo pidió y en 3 horas no contestó (el resumen ya no sirve);
+ *  - 'suena': no le falta nada, o contestó y en 5 minutos el pedido no entró.
+ * `clienteEn`: lo último que escribió el cliente (lo que llegó por WhatsApp); `casaEn`: lo último
+ * que le dijo la casa; `resumenEn`: cuándo se armó el último resumen. Sin horas que alcancen para
+ * decidir, suena (como antes): es mejor una alarma de más que un pedido perdido.
+ */
+export function esperaAlCliente(p: {
+  falta: string | null; clienteEn?: string | null; casaEn?: string | null; resumenEn?: string | null;
+  ultimoEsDelCliente?: boolean; ahora: number;
+}): 'espera' | 'cerrar' | 'suena' {
+  if (!p.falta) return 'suena';
+  const cliente = Date.parse(String(p.clienteEn ?? ''));
+  const casa = Date.parse(String(p.casaEn ?? ''));
+  const contesto = !!p.ultimoEsDelCliente || (Number.isFinite(cliente) && (!Number.isFinite(casa) || cliente > casa));
+  if (!contesto) {
+    if (!Number.isFinite(casa)) return 'suena';
+    const resumen = Date.parse(String(p.resumenEn ?? ''));
+    return Number.isFinite(resumen) && p.ahora - resumen > HORAS_DEL_RESUMEN * 3600_000 ? 'cerrar' : 'espera';
+  }
+  return Number.isFinite(cliente) && p.ahora - cliente < MINUTOS_PARA_AVISAR * 60_000 ? 'espera' : 'suena';
+}
+
 /**
  * Lo que vuelve a la ventana después de «Cargar el pedido». El error de la base se traduce
  * a lo que la caja tiene que hacer.
@@ -89,6 +180,8 @@ export function resultadoDeCargarParaLaCaja(r: { codigo?: string; nombre: string
   }
   const e = String(r.error ?? '');
   if (/precio cambio/i.test(e)) return { ok: false, texto: 'Cambió el precio de algún producto desde el resumen. Cargalo a mano desde Pedidos con los precios de hoy.' };
+  // sin retiro o envío la base no tiene con qué armarlo (pedidos.canal no puede quedar vacío)
+  if (/\bcanal\b|retira o se lo enviamos/i.test(e)) return { ok: false, texto: 'Falta saber si lo retira o se lo enviamos. El bot ya se lo preguntó: cuando conteste, el pedido entra solo.' };
   if (/datos de entrega|direccion/i.test(e)) return { ok: false, texto: 'Es con envío y falta la dirección (calle y número) o el nombre de quien recibe. Pedíselos desde RESPONDE y cargalo a mano.' };
   if (/producto no disponible|presentacion cambio/i.test(e)) return { ok: false, texto: 'Algún producto del resumen ya no está igual en el sistema. Cargalo a mano desde Pedidos.' };
   if (/fecha de entrega/i.test(e)) return { ok: false, texto: 'La fecha de entrega del resumen ya pasó. Combiná otra con el cliente desde RESPONDE.' };

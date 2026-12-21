@@ -41,7 +41,7 @@ import { autorDe, type MensajeCharla, textoDelMensaje } from '../pedidos/charla-
 import { ENVIADO_A_CAJA, HORAS_CONSULTA_EN_CAJA, ordenDeLaCaja, problemaDeLaRespuesta, resultadoParaLaCaja, rutaDeAdjunto } from './consultas-caja';
 import { compraEnArmado, type CompraEnArmado, type DeLaCasa, destinoDelPago, diferenciaDelPago, esDeHacePoco, HORAS_DE_LA_COMPRA, loQueFalta, pagaLaCompra, preguntaQueFalta, renglonesDelPago } from './pago-recibido';
 import { guardarAdjuntoDelBot } from '../clientes/cobro-para-mostrar';
-import { HORAS_DEL_RESUMEN, MINUTOS_PARA_AVISAR, motivoProbable, pareceQueConfirma, renglonesDelResumen, resultadoDeCargarParaLaCaja, sumarDicho } from './confirmo-sin-pedido';
+import { entregaParaLaCaja, esperaAlCliente, HORAS_DEL_RESUMEN, laBaseLoPuedeCargar, loQueFaltaDelCliente, loUltimoEsDelCliente, MINUTOS_PARA_AVISAR, motivoProbable, pareceQueConfirma, renglonesDelResumen, resultadoDeCargarParaLaCaja, sumarDicho, ultimoDeLaCasa } from './confirmo-sin-pedido';
 import { AVISO_PERSONAS, avisoDePersonas, conPersonas, datoPican, nombreConPersonas, personasValidas, picanEnTexto, type PicadaConPersonas } from '../comun/pican';
 import { AVISO_SE_ARMA_A_PEDIDO, contestadasDeLoMismo, decidirRepregunta, esArmadoAPedido, llegoOSeLeIndico, notaDeLaCajaParaElBot, problemaDeLaIndicacion, respuestasDeLaCajaParaElBot, resultadoAlBotParaLaCaja } from './caja-y-bot';
 import { CatalogoService } from '../catalogo/catalogo.service';
@@ -4325,6 +4325,20 @@ export class BotService {
     if (error && !/duplicate|unique/i.test(error.message)) throw new Error(error.message);
   }
 
+  /**
+   * Cuándo llegó lo último que escribió el cliente por WhatsApp (bot_entrantes: lo que llega, antes
+   * de los 75 s del bot y aunque la charla esté en pausa). null si no hay nada; undefined si no se
+   * pudo leer.
+   */
+  private async ultimoMensajeDelCliente(telefono: string): Promise<string | null | undefined> {
+    const { data, error } = await this.db.from('bot_entrantes').select('recibido_en')
+      .like('chat', `${telefono}@%`).like('waha_id', 'false\\_%').order('recibido_en', { ascending: false }).limit(1)
+      .then((r: any) => r, () => ({ data: null, error: true }));
+    if (error) return undefined;
+    const en = (Array.isArray(data) ? data[0] : data)?.recibido_en;
+    return en ? String(en) : null;
+  }
+
   /** ¿Entró un pedido de esta charla desde `desde`? Del bot, o cargado a mano a nombre del cliente. */
   private async pedidoDeLaCharlaDesde(linea: string, telefono: string, desde: string): Promise<{ pedidoId: string; resultado: string } | null> {
     const corte = new Date(Date.parse(desde) - 10 * 60_000).toISOString();
@@ -4358,13 +4372,40 @@ export class BotService {
         continue;
       }
       if (await this.telefonoBloqueado(tel, bloqueados)) continue;
-      const { data: q } = f.cotizacion_id
-        ? await this.db.from('bot_cotizaciones').select('items, total, tipo, nombre, direccion, notas, vence_en, creada_en').eq('id', f.cotizacion_id).maybeSingle()
-        : { data: null as any };
-      const { data: conv } = await this.db.from('bot_conversaciones').select('bot_activo, mensajes').eq('linea', f.linea).eq('telefono', tel).maybeSingle();
+      // el ÚLTIMO resumen de la charla, como en «Cargar el pedido» (21/12/2026: mostraba el de antes
+      // del «sí», «Retira en el local», a un cliente que había contestado «Entrega»)
+      const COLS = 'items, total, tipo, nombre, direccion, notas, vence_en, creada_en, pedido_id';
+      let q: any = null;
+      if (f.cotizacion_id) {
+        const { data: ultimo } = await this.db.from('bot_cotizaciones').select(COLS).eq('linea', f.linea).eq('telefono', tel)
+          .order('creada_en', { ascending: false }).limit(1).maybeSingle();
+        q = ultimo && !(ultimo as any).pedido_id ? ultimo
+          : (await this.db.from('bot_cotizaciones').select(COLS).eq('id', f.cotizacion_id).maybeSingle()).data;
+      }
+      const { data: conv } = await this.db.from('bot_conversaciones').select('bot_activo, mensajes, actualizado_en').eq('linea', f.linea).eq('telefono', tel).maybeSingle();
       const hilo: MensajeCharla[] = Array.isArray((conv as any)?.mensajes) ? (conv as any).mensajes : [];
       // pagó y no hay pedido (30/11/2026): se ve aunque el bot no haya llegado a armar el resumen
       const pago = f.pago && typeof f.pago === 'object' ? f.pago : null;
+      // SI EL BOT ESPERA UN DATO DEL CLIENTE, NO SUENA (21/12/2026, confirmo-sin-pedido.ts): al
+      // resumen le falta la dirección, el nombre o si retira, y ya se lo pidieron. El pedido no se
+      // perdió: entra solo cuando el cliente lo manda. Si contestó y en 5 minutos no entró, suena.
+      const falta = q && !pago ? loQueFaltaDelCliente(q) : null;
+      if (falta) {
+        const ultimoEsDelCliente = loUltimoEsDelCliente(hilo);
+        const delCliente = await this.ultimoMensajeDelCliente(tel);
+        // si no se pudo saber cuándo escribió el cliente, suena (como antes)
+        const espera = delCliente === undefined ? 'suena' : esperaAlCliente({
+          falta, ahora: Date.now(), resumenEn: q.creada_en, casaEn: ultimoDeLaCasa(hilo), ultimoEsDelCliente,
+          // lo que escribió en la pausa se guarda sin hora: vale la del último guardado de la charla
+          clienteEn: [delCliente, ultimoEsDelCliente ? (conv as any)?.actualizado_en : null].filter(Boolean).sort().pop() ?? null,
+        });
+        if (espera === 'cerrar') {
+          await this.db.from('bot_pedidos_sin_cargar').update({ resuelto_en: new Date().toISOString(), resultado: `el cliente no mandó ${falta}` })
+            .eq('id', f.id).is('resuelto_en', null).is('tomado_en', null).then(() => null, () => null);
+          continue;
+        }
+        if (espera === 'espera') continue;
+      }
       const compra: CompraEnArmado | null = pago?.compra ?? null;
       let comprobanteUrl: string | null = null;
       if (pago?.comprobante) {
@@ -4376,17 +4417,20 @@ export class BotService {
           monto: Number(pago.monto) || null, de: pago.de ?? null, comprobanteUrl,
           diferencia: diferenciaDelPago(pago.monto, compra), falta: q ? [] : loQueFalta(compra),
         } : null,
-        // sin resumen no se puede cargar de un toque: se pasa la charla a pedido
-        puedeCargar: !!q,
+        // sin resumen, o con uno que la base no puede armar (sin retiro o envío, envío sin dirección),
+        // no se puede cargar de un toque: se pasa la charla a pedido
+        puedeCargar: laBaseLoPuedeCargar(q),
         id: f.id, linea: f.linea, telefono: tel,
         nombre: (q as any)?.nombre || await this.nombreDeContacto(tel).catch(() => bonitoTelefono(tel) || SIN_NOMBRE),
         lineaTexto: await this.renglonDeLinea(f.linea),
         dicho: String(f.dicho ?? ''), creadoEn: f.creado_en,
         total: (q as any)?.total != null ? Number((q as any).total) : compra?.total || null, // (3/12/2026) una lista sin precios no tiene total
-        entrega: !q ? 'Retiro o envío sin definir' : (q as any)?.tipo === 'domicilio' ? `Envío${(q as any)?.direccion ? ` a ${String((q as any).direccion).trim()}` : ''}` : 'Retira en el local',
+        entrega: entregaParaLaCaja(q),
         renglones: q ? renglonesDelResumen((q as any)?.items) : compra?.renglones ?? [],
         notas: (q as any)?.notas ?? null,
-        motivo: !q ? 'Pagó antes de que se armara el resumen: por eso el pedido no entró.' : motivoProbable({ botActivo: (conv as any)?.bot_activo, venceEn: (q as any)?.vence_en, dichoEn: f.creado_en }),
+        motivo: !q ? 'Pagó antes de que se armara el resumen: por eso el pedido no entró.'
+          : falta ? `Falta ${falta}. Fijate en la charla si ya lo mandó; si no, pedíselo desde RESPONDE.`
+          : motivoProbable({ botActivo: (conv as any)?.bot_activo, venceEn: (q as any)?.vence_en, dichoEn: f.creado_en }),
         charla: hilo.slice(-8).map((m) => ({ de: autorDe(m), texto: textoDelMensaje(m).slice(0, 500) })).filter((m) => m.texto),
       });
     }
