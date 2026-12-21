@@ -1158,6 +1158,41 @@ describe('pausa del bot por conversación (auditoría 2026-09-08)', () => {
     expect(faltan).toBeLessThanOrEqual(60_000);
   });
 
+  // Data Next (Andrea, $757.090), 21/12/2026: Jaqui escribía desde el teléfono y el bot volvía al
+  // minuto con el resumen; ningún «sí» valía y el pedido nunca entró (Leandro: «Sí, armalo»)
+  it('con un pedido sin confirmar, un fromMe corre al bot 15 minutos: el pedido lo lleva ella', async () => {
+    const db = dbFalsa({
+      bot_envios: { data: null, error: null },
+      bot_conversaciones: { data: { mensajes: [{ role: 'assistant', content: 'Total: $757.090\n¿Lo confirmo?' }] }, error: null },
+      bot_cotizaciones: { data: { pedido_id: null, confirmada_en: null, creada_en: new Date(Date.now() - 60_000).toISOString() }, error: null },
+    });
+    const { s } = servicio(db);
+    const r: any = await s.webhookWaha({ event: 'message.any', payload: { fromMe: true, id: 'ID-YO-REVISO', from: '5491122812200@c.us', to: '5491155556666@c.us', body: 'Yo ahora reviso todo', timestamp: Math.floor(Date.now() / 1000) } });
+    expect(r.pausada).toBe(true);
+    const up = db.llamadas.upsert.find((u: any) => u.tabla === 'bot_conversaciones');
+    expect(up.fila).toMatchObject({ bot_activo: false, derivada_motivo: 'Atendida desde el teléfono' });
+    const faltan = Date.parse(up.fila.derivacion_vence_en) - Date.now();
+    expect(faltan).toBeGreaterThan(15 * 60_000 - 5_000);
+    expect(faltan).toBeLessThanOrEqual(15 * 60_000);
+  });
+
+  it.each([
+    ['ya confirmado', { pedido_id: 'ped-1', confirmada_en: new Date().toISOString(), creada_en: new Date(Date.now() - 60_000).toISOString() }],
+    ['con un resumen de hace más de 3 h', { pedido_id: null, confirmada_en: null, creada_en: new Date(Date.now() - 4 * 3600_000).toISOString() }],
+  ])('con el pedido %s, sigue el minuto', async (_c, cot) => {
+    {
+      const db = dbFalsa({
+        bot_envios: { data: null, error: null },
+        bot_conversaciones: { data: { mensajes: [] }, error: null },
+        bot_cotizaciones: { data: cot, error: null },
+      });
+      const { s } = servicio(db);
+      await s.webhookWaha({ event: 'message.any', payload: { fromMe: true, id: `ID-${cot.creada_en}`, from: '5491122812200@c.us', to: '5491155556666@c.us', body: 'listo ya lo preparan y salen', timestamp: Math.floor(Date.now() / 1000) } });
+      const up = db.llamadas.upsert.find((u: any) => u.tabla === 'bot_conversaciones');
+      expect(Date.parse(up.fila.derivacion_vence_en) - Date.now()).toBeLessThanOrEqual(60_000);
+    }
+  });
+
   it('un fromMe en una charla APAGADA («Vos», derivada) la deja apagada: escribir no la prende (Leandro, 4/12/2026)', async () => {
     const db = dbFalsa({
       bot_envios: { data: null, error: null },
@@ -1402,6 +1437,24 @@ describe('un solo interruptor, el de ODB (3/12/2026)', () => {
     const up = db.llamadas.upsert.find((u: any) => u.tabla === 'bot_conversaciones');
     expect(up.fila).toMatchObject({ bot_activo: false, derivada_motivo: 'Atendida desde el panel' });
     expect(cerca(up.fila.derivacion_vence_en, 60_000)).toBe(true);
+  });
+
+  it('contestar desde el panel con un pedido sin confirmar: el bot se corre 15 minutos (21/12/2026)', async () => {
+    const db = dbFalsa({
+      bot_conversaciones: { data: { mensajes: [] }, error: null },
+      bot_cotizaciones: { data: { pedido_id: null, confirmada_en: null, creada_en: new Date(Date.now() - 60_000).toISOString() }, error: null },
+      lineas_whatsapp: { data: { avisar_proveedores_a: null }, error: null },
+    });
+    const { s } = servicio(db);
+    (s as any).respondeCfg = () => ({ url: 'u', key: 'k', clave: 'c' });
+    (s as any).respondeRpc = jest.fn(async () => ({ ok: true }));
+    (s as any).lineas = { principal: async () => 'pedidos', esPrincipal: async () => true, fila: async (l: string) => ({ linea: l }), config: async () => ({}), tipo: async () => 'pedidos', deEntrada: async () => ({ linea: 'pedidos' }) };
+    (s as any).enviarPorWhatsapp = jest.fn(async () => ({ enviado: true }));
+    (s as any).respondeRegistrar = jest.fn(async () => null);
+    await s.responderComoHumano('pedidos', '5491133344455', '¿Te sumo el Baggio?');
+    const up = db.llamadas.upsert.find((u: any) => u.tabla === 'bot_conversaciones');
+    expect(up.fila).toMatchObject({ bot_activo: false, derivada_motivo: 'Atendida desde el panel' });
+    expect(cerca(up.fila.derivacion_vence_en, 15 * 60_000)).toBe(true);
   });
 
   it('contestar desde el panel en una charla APAGADA: sigue apagada, no se le pone el minuto (4/12/2026)', async () => {

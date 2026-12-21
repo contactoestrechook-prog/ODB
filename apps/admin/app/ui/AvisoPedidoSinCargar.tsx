@@ -25,6 +25,8 @@ type Mensaje = { de: 'cliente' | 'persona' | 'bot'; texto: string };
 type PedidoSinCargar = {
   id: string; nombre: string; lineaTexto: string | null; dicho: string; creadoEn: string;
   total: number | null; entrega: string; renglones: string[]; notas: string | null; motivo: string; charla: Mensaje[];
+  // 21/12/2026: si lo atendía una persona (teléfono o panel), quién y qué fue lo último que escribió
+  atendia?: string | null;
   linea: string; telefono: string; puedeCargar: boolean;
   pago: { monto: number | null; de: string | null; comprobanteUrl: string | null; diferencia: { tono: 'bien' | 'ojo'; texto: string } | null; falta: string[] } | null;
 };
@@ -159,6 +161,10 @@ export function AvisoPedidoSinCargar({ sucursalId }: { sucursalId?: string | nul
             </>
           ) : (
             <p className="break-words text-sm text-tinta">Dijo <b className="font-semibold">«{p.dicho}»</b> y el pedido no entró.</p>
+          )}
+          {/* Data Next, 21/12/2026: lo atendía Jaqui desde el teléfono y la alarma se cerró como «no hacía falta» */}
+          {p.atendia && (
+            <p className="break-words rounded-xl bg-marca-suave px-3 py-2 text-sm font-semibold text-marca-hondo">{p.atendia}</p>
           )}
           {p.renglones.length > 0 && (
             <div className="rounded-xl bg-crema-hondo px-3 py-2 text-sm text-tinta">

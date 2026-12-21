@@ -2,8 +2,8 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { BotService } from './bot.service';
 import {
-  entregaParaLaCaja, esperaAlCliente, laBaseLoPuedeCargar, loQueFaltaDelCliente, loUltimoEsDelCliente,
-  MINUTOS_PARA_AVISAR, motivoProbable, pareceQueConfirma, renglonesDelResumen, resultadoDeCargarParaLaCaja, sumarDicho, ultimoDeLaCasa,
+  entregaParaLaCaja, esperaAlCliente, laBaseLoPuedeCargar, laLlevaUnaPersona, loQueFaltaDelCliente, loUltimoDeUnaPersona, loUltimoEsDelCliente,
+  MINUTOS_PARA_AVISAR, motivoProbable, pareceQueConfirma, quienLoAtendia, renglonesDelResumen, resultadoDeCargarParaLaCaja, sumarDicho, ultimoDeLaCasa,
 } from './confirmo-sin-pedido';
 
 // «CONFIRMÓ Y NO ENTRÓ» SUENA EN LA CAJA (Leandro, 28/11/2026: «pasa muchas veces que se
@@ -411,10 +411,96 @@ describe('la ventana de la caja, con el bot esperando un dato del cliente', () =
     expect((await servicio(db).pedidosSinCargarParaLaCaja()).pedidos).toHaveLength(1);
   });
 
-  it('a un resumen completo no le cambia nada: suena a los 5 minutos y se carga de un toque', async () => {
+  it('a un resumen completo no le cambia nada: suena a los 5 minutos y se carga de un toque (sin persona: sin «lo atendía»)', async () => {
     const db = conBase({ data: [{ recibido_en: hace(10) }], error: null }, HILO, { ...ESPERA, nombre: 'Ezequiel Antoliche', direccion: 'Agustín de Vedia 1299, Ezeiza' });
     const r = await servicio(db).pedidosSinCargarParaLaCaja();
     expect(r.pedidos).toHaveLength(1);
     expect(r.pedidos[0]).toMatchObject({ puedeCargar: true, entrega: 'Envío a Agustín de Vedia 1299, Ezeiza' });
+    expect(r.pedidos[0].atendia).toBeNull();
+  });
+});
+
+// ============================================================
+// SI LO LLEVA UNA PERSONA, NO SUENA MIENTRAS ESCRIBE; CUANDO SUENA, DICE QUE LO ATENDÍA ELLA
+// (Leandro, 21/12/2026: «Sí, armalo»). Data Next (Andrea, Carlos Chagas 3472, $757.090): Jaqui lo
+// atendía desde el teléfono, la alarma sonó 1 h 48 min, Romina la cerró como «no hacía falta» y el
+// pedido nunca se cargó. La charla es la real (horas de Argentina en el comentario).
+// ============================================================
+describe('si lo lleva una persona, el aviso espera y después dice que lo atendía ella', () => {
+  const HILO = (min: (n: number) => string) => [
+    { role: 'assistant', content: 'De esto no tengo: 8 × pebetes.\nTotal: $757.090\n¿Lo confirmo?', en: min(32) }, // 11:39
+    { role: 'assistant', content: 'Yo ahora reviso todo', de: 'telefono', en: min(31) }, // 11:40
+    { role: 'assistant', content: 'Porq te esta contestando el bot', de: 'telefono', en: min(31) },
+    { role: 'user', content: 'ok, factura A a nombre de Data Next\nsi si ya se\njaja', en: min(29) }, // 11:42
+    { role: 'assistant', content: 'Baggio ?', de: 'telefono', en: min(28) },
+    { role: 'user', content: 'Que jugo de naranja tenes es para la ensalada de fruta\ndale perfecto', en: min(27) },
+    { role: 'assistant', content: 'El pan como querés reemplazarlo con pan común con figaAa, Chips o nada', de: 'telefono', en: min(26) }, // 11:45
+    { role: 'user', content: 'si', en: min(23) },
+  ];
+
+  it('lo último de una persona: del teléfono o del panel; lo del bot y del cliente no cuenta', () => {
+    const p = loUltimoDeUnaPersona(HILO((n) => new Date(Date.parse('2026-12-21T14:45:16Z') + (26 - n) * 60_000).toISOString()));
+    expect(p).toMatchObject({ desde: 'el teléfono de la línea', texto: 'El pan como querés reemplazarlo con pan común con figaAa, Chips o nada' });
+    expect(loUltimoDeUnaPersona([{ role: 'assistant', content: '¿Te sumo el Baggio?', de: 'persona', en: '2026-12-21T14:45:00Z' }])?.desde).toBe('el panel');
+    expect(loUltimoDeUnaPersona([{ role: 'assistant', content: 'Total: $757.090 ¿Lo confirmo?', en: '2026-12-21T14:45:00Z' }])).toBeNull();
+  });
+
+  it('la sigue llevando ella hasta 15 minutos de su último mensaje (lo que el bot se corre) más los 5 del aviso', () => {
+    const p = { en: '2026-12-21T14:45:16Z', texto: 'x', desde: 'el teléfono de la línea' };
+    expect(laLlevaUnaPersona(p, Date.parse('2026-12-21T14:47:00Z'))).toBe(true);
+    expect(laLlevaUnaPersona(p, Date.parse('2026-12-21T15:05:00Z'))).toBe(true);
+    expect(laLlevaUnaPersona(p, Date.parse('2026-12-21T15:05:30Z'))).toBe(false);
+    expect(laLlevaUnaPersona(null, Date.now())).toBe(false);
+  });
+
+  it('qué dice la ventana: quién lo atendía, lo último que le escribió (hora de Argentina) y que no lo cierren sin preguntarle', () => {
+    const p = { en: '2026-12-21T14:45:16Z', texto: 'El pan como querés reemplazarlo con pan común con figaAa, Chips o nada', desde: 'el teléfono de la línea' };
+    expect(quienLoAtendia(p, '2026-12-21T14:41:29Z')).toBe('Lo atendía una persona desde el teléfono de la línea. Lo último que le escribió, a las 11:45: «El pan como querés reemplazarlo con pan común con figaAa, Chips o nada». El pedido no está cargado: preguntale antes de cerrarlo.');
+    // si escribió más de una hora antes del «sí», no es ella la que lo lleva
+    expect(quienLoAtendia(p, '2026-12-21T16:00:00Z')).toBeNull();
+    expect(quienLoAtendia(null, '2026-12-21T14:41:29Z')).toBeNull();
+    // un mensaje largo se corta
+    expect(quienLoAtendia({ ...p, texto: 'a'.repeat(200) }, '2026-12-21T14:41:29Z')).toMatch(/a{88}…»/);
+  });
+
+  const DATANEXT = {
+    ...RESUMEN, id: 'cot-datanext', total: 757090, tipo: 'domicilio', nombre: 'Andrea', direccion: 'Carlos Chagas 3472',
+    notas: 'Factura A a nombre de Data Next. Recibe Andrea. Paga por transferencia. Sin pebetes.', creada_en: hace(32), pedido_id: null,
+    items: [{ sku: 'Q', nombre: 'Quilmes x473cc', cantidad: 12, alcanzaElStock: true }],
+  };
+  const conBase = (minutosDesdeElla: number) => {
+    const corrido = (n: number) => hace(n - 26 + minutosDesdeElla);
+    return baseFalsa({
+      bot_pedidos_sin_cargar: (op) => (op === 'select'
+        ? { data: [{ id: 'f-dn', linea: 'pedidos', telefono: TEL, cotizacion_id: 'cot-datanext', dicho: 'ok, factura A a nombre de Data Next si si ya se jaja · si', creado_en: corrido(29), avisar_desde: corrido(24), resuelto_en: null, tomado_en: null }], error: null }
+        : { data: null, error: null }),
+      bot_cotizaciones: (op, ctx) => (filtro(ctx, 'not', 'pedido_id') ? { data: null, error: null } : { data: DATANEXT, error: null }),
+      bot_conversaciones: () => ({ data: { bot_activo: false, mensajes: HILO(corrido), actualizado_en: corrido(23) }, error: null }),
+      bot_entrantes: () => ({ data: [{ recibido_en: corrido(23) }], error: null }),
+    });
+  };
+
+  it('Jaqui escribió hace 3 minutos: no suena, el pedido lo lleva ella', async () => {
+    const db = conBase(3);
+    expect((await servicio(db).pedidosSinCargarParaLaCaja()).pedidos).toEqual([]);
+    expect(db.escrituras).toHaveLength(0);
+  });
+
+  it('a los 19 minutos todavía no (15 que el bot se corre + 5 del aviso)', async () => {
+    expect((await servicio(conBase(19)).pedidosSinCargarParaLaCaja()).pedidos).toEqual([]);
+  });
+
+  it('a los 21 minutos sin pedido suena, y dice que lo atendía una persona desde el teléfono', async () => {
+    const r = await servicio(conBase(21)).pedidosSinCargarParaLaCaja();
+    expect(r.pedidos).toHaveLength(1);
+    expect(r.pedidos[0]).toMatchObject({ puedeCargar: true, total: 757090, entrega: 'Envío a Carlos Chagas 3472' });
+    expect(r.pedidos[0].atendia).toMatch(/^Lo atendía una persona desde el teléfono de la línea\. Lo último que le escribió, a las \d\d:\d\d: «El pan como querés reemplazarlo/);
+    expect(r.pedidos[0].atendia).toMatch(/preguntale antes de cerrarlo\.$/);
+  });
+
+  it('la ventana muestra la línea de quién lo atendía', () => {
+    const ventana = readFileSync(join(__dirname, '../../../admin/app/ui/AvisoPedidoSinCargar.tsx'), 'utf8');
+    expect(ventana).toContain('atendia?: string | null');
+    expect(ventana).toMatch(/\{p\.atendia && \(/);
   });
 });

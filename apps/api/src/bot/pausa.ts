@@ -151,16 +151,36 @@ export function minutosPausaTelefono(env: Record<string, string | undefined> = p
   return Number.isFinite(n) && n >= 1 && n <= 24 * 60 ? n : 1;
 }
 
-/** Cuándo vuelve el bot si lo último que escribió una persona (teléfono o panel) salió en `desde`. */
-export function vencePausaTelefono(desde: number = Date.now(), env: Record<string, string | undefined> = process.env): string {
-  return new Date(desde + minutosPausaTelefono(env) * 60_000).toISOString();
+// ============================================================
+// CON UN PEDIDO SIN CONFIRMAR, EL BOT SE CORRE 15 MINUTOS (Leandro, 21/12/2026: «Sí, armalo»).
+// Data Next (Andrea, Carlos Chagas 3472, $757.090), 21/12: Jaqui escribió desde el teléfono «Yo
+// ahora reviso todo» y siguió con «Baggio ?» y «¿con qué reemplazo el pan?». Andrea le contestaba
+// a ella («si si ya se», «dale perfecto», «si»); el bot volvía al minuto y, como una persona había
+// escrito después del resumen (regla del 4/12, unaPersonaCorrigioElResumen), ningún «sí» valía: mandó
+// «¿Lo confirmo?» cinco veces, el pedido nunca entró y la alarma se cerró como «no hacía falta».
+// Del 28/11 al 21/12, en 16 de los 27 avisos «pedido sin cargar» que no entraron solos había una
+// persona escribiendo en el medio («no le des bola al bot», «Si porq es el bot 🤖»).
+// Ahora: si la charla tiene un resumen sin confirmar, cuando una persona de la casa escribe el bot
+// no vuelve al minuto sino a los 15 minutos de su último mensaje (cada mensaje suyo vuelve a
+// contar): el pedido lo lleva ella. Sin pedido en curso sigue el minuto del 3/12.
+// ============================================================
+export const MINUTOS_PAUSA_CON_PEDIDO = 15;
+
+/**
+ * Cuándo vuelve el bot si lo último que escribió una persona (teléfono o panel) salió en `desde`.
+ * `conPedido`: la charla tiene un resumen sin confirmar (el pedido lo lleva ella: 15 minutos).
+ */
+export function vencePausaTelefono(desde: number = Date.now(), env: Record<string, string | undefined> = process.env, conPedido = false): string {
+  const minutos = conPedido ? Math.max(MINUTOS_PAUSA_CON_PEDIDO, minutosPausaTelefono(env)) : minutosPausaTelefono(env);
+  return new Date(desde + minutos * 60_000).toISOString();
 }
 
 /**
  * Qué le pasa a la charla cuando una persona de la casa escribe en ella (teléfono o panel).
  *   · Si estaba APAGADA (sin plazo: «Vos», Pausar, una derivación, un silenciado, un
  *     bloqueado), sigue apagada tal cual: escribir no la prende (Leandro, 4/12/2026).
- *   · Si no, el bot se corre un minuto desde este mensaje y después sigue la charla.
+ *   · Si no, el bot se corre un minuto desde este mensaje y después sigue la charla; con un
+ *     pedido sin confirmar (`conPedido`), 15 minutos: el pedido lo lleva ella (21/12/2026).
  * Devuelve los campos de la pausa a guardar (vacío = no se toca la pausa que había).
  */
 export function pausaAlEscribirUnaPersona(
@@ -168,11 +188,12 @@ export function pausaAlEscribirUnaPersona(
   motivo: string,
   ahora: number = Date.now(),
   env: Record<string, string | undefined> = process.env,
+  conPedido = false,
 ): Record<string, unknown> {
   if (estaApagada(conv)) return {};
   return {
     bot_activo: false, derivada_en: new Date(ahora).toISOString(), derivada_motivo: motivo,
-    derivacion_vence_en: vencePausaTelefono(ahora, env), acuse_derivacion_en: null, resuelta_en: null,
+    derivacion_vence_en: vencePausaTelefono(ahora, env, conPedido), acuse_derivacion_en: null, resuelta_en: null,
   };
 }
 

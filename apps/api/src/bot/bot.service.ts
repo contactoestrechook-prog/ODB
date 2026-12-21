@@ -4,7 +4,7 @@ import { aceptoLaDireccionPropuesta, envioGuardado, esperaRetiroOEnvio, eligeRet
 import { esContestadorAutomatico } from './contestador';
 import { elegirPorDefecto } from './completo';
 import { conDescuentoEfectivo, porcentajeEfectivo, RUBROS_DESCUENTO_EFECTIVO, tieneDescuentoEfectivo } from './descuento-efectivo';
-import { esProbador, esSilenciado, estaApagada, loQueQuedoSinContestar, MOTIVO_PANEL, MOTIVO_TELEFONO, minutosPausaTelefono, motivoAlVolver, pausaAlEscribirUnaPersona, vencePausaTelefono } from './pausa';
+import { esProbador, esSilenciado, estaApagada, loQueQuedoSinContestar, MINUTOS_PAUSA_CON_PEDIDO, MOTIVO_PANEL, MOTIVO_TELEFONO, minutosPausaTelefono, motivoAlVolver, pausaAlEscribirUnaPersona, vencePausaTelefono } from './pausa';
 import { enHorarioDeMensajes } from '../reemplazos/reemplazos';
 import { agruparItems, cantidadesIndividuales, confirmacionInequivoca, idWhatsappCorto, importesDeHerramienta, importesDelTexto, ES_BEBIDA, packDelProveedor, pesos, presentacionProducto } from './comercio';
 import { aclaracionesPorSku, notasConAclaraciones, sinAclaraciones } from '../comun/aclaraciones';
@@ -41,7 +41,7 @@ import { autorDe, type MensajeCharla, textoDelMensaje } from '../pedidos/charla-
 import { ENVIADO_A_CAJA, HORAS_CONSULTA_EN_CAJA, ordenDeLaCaja, problemaDeLaRespuesta, resultadoParaLaCaja, rutaDeAdjunto } from './consultas-caja';
 import { compraEnArmado, type CompraEnArmado, type DeLaCasa, destinoDelPago, diferenciaDelPago, esDeHacePoco, HORAS_DE_LA_COMPRA, loQueFalta, pagaLaCompra, preguntaQueFalta, renglonesDelPago } from './pago-recibido';
 import { guardarAdjuntoDelBot } from '../clientes/cobro-para-mostrar';
-import { entregaParaLaCaja, esperaAlCliente, HORAS_DEL_RESUMEN, laBaseLoPuedeCargar, loQueFaltaDelCliente, loUltimoEsDelCliente, MINUTOS_PARA_AVISAR, motivoProbable, pareceQueConfirma, renglonesDelResumen, resultadoDeCargarParaLaCaja, sumarDicho, ultimoDeLaCasa } from './confirmo-sin-pedido';
+import { entregaParaLaCaja, esperaAlCliente, HORAS_DEL_RESUMEN, laBaseLoPuedeCargar, laLlevaUnaPersona, loQueFaltaDelCliente, loUltimoDeUnaPersona, loUltimoEsDelCliente, MINUTOS_PARA_AVISAR, motivoProbable, pareceQueConfirma, quienLoAtendia, renglonesDelResumen, resultadoDeCargarParaLaCaja, sumarDicho, ultimoDeLaCasa } from './confirmo-sin-pedido';
 import { AVISO_PERSONAS, avisoDePersonas, conPersonas, datoPican, nombreConPersonas, personasValidas, picanEnTexto, type PicadaConPersonas } from '../comun/pican';
 import { AVISO_SE_ARMA_A_PEDIDO, contestadasDeLoMismo, decidirRepregunta, esArmadoAPedido, llegoOSeLeIndico, notaDeLaCajaParaElBot, problemaDeLaIndicacion, respuestasDeLaCajaParaElBot, resultadoAlBotParaLaCaja } from './caja-y-bot';
 import { CatalogoService } from '../catalogo/catalogo.service';
@@ -4326,6 +4326,21 @@ export class BotService {
   }
 
   /**
+   * ¿La charla tiene un pedido en curso? Un resumen con precio sin confirmar de las últimas 3 h (la
+   * misma ventana que la red «confirmó y no entró»). Si no se puede leer, no (queda el minuto).
+   */
+  private async hayPedidoSinConfirmar(linea: string, telefono: string): Promise<boolean> {
+    try {
+      const { data: q } = await this.db.from('bot_cotizaciones').select('pedido_id, confirmada_en, creada_en')
+        .eq('linea', linea).eq('telefono', telefono).order('creada_en', { ascending: false }).limit(1).maybeSingle();
+      return !!q && !(q as any).pedido_id && !(q as any).confirmada_en
+        && Date.now() - Date.parse(String((q as any).creada_en)) <= HORAS_DEL_RESUMEN * 3600_000;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * Cuándo llegó lo último que escribió el cliente por WhatsApp (bot_entrantes: lo que llega, antes
    * de los 75 s del bot y aunque la charla esté en pausa). null si no hay nada; undefined si no se
    * pudo leer.
@@ -4386,6 +4401,10 @@ export class BotService {
       const hilo: MensajeCharla[] = Array.isArray((conv as any)?.mensajes) ? (conv as any).mensajes : [];
       // pagó y no hay pedido (30/11/2026): se ve aunque el bot no haya llegado a armar el resumen
       const pago = f.pago && typeof f.pago === 'object' ? f.pago : null;
+      // SI LO LLEVA UNA PERSONA, NO SUENA MIENTRAS ESCRIBE (21/12/2026, confirmo-sin-pedido.ts): el bot
+      // está corrido 15 minutos desde su último mensaje y el pedido lo carga ella
+      const persona = loUltimoDeUnaPersona(hilo);
+      if (!pago && laLlevaUnaPersona(persona, Date.now())) continue;
       // SI EL BOT ESPERA UN DATO DEL CLIENTE, NO SUENA (21/12/2026, confirmo-sin-pedido.ts): al
       // resumen le falta la dirección, el nombre o si retira, y ya se lo pidieron. El pedido no se
       // perdió: entra solo cuando el cliente lo manda. Si contestó y en 5 minutos no entró, suena.
@@ -4428,6 +4447,8 @@ export class BotService {
         entrega: entregaParaLaCaja(q),
         renglones: q ? renglonesDelResumen((q as any)?.items) : compra?.renglones ?? [],
         notas: (q as any)?.notas ?? null,
+        // quién lo atendía: para que nadie lo cierre sin preguntarle (Data Next, 21/12/2026)
+        atendia: quienLoAtendia(persona, f.creado_en),
         motivo: !q ? 'Pagó antes de que se armara el resumen: por eso el pedido no entró.'
           : falta ? `Falta ${falta}. Fijate en la charla si ya lo mandó; si no, pedíselo desde RESPONDE.`
           : motivoProbable({ botActivo: (conv as any)?.bot_activo, venceEn: (q as any)?.vence_en, dichoEn: f.creado_en }),
@@ -6128,7 +6149,9 @@ export class BotService {
     const paraComparar = esMedia ? epigrafeMedia : texto;
     if (paraComparar && dichoPorElBot.includes(paraComparar)) return { ignorado: 'coincide con lo último del bot' };
     const apagada = estaApagada(conv as any);
-    this.log.log(`una persona contestó desde el teléfono a ${identidad}: ${apagada ? 'la charla estaba apagada y sigue apagada' : `el bot queda pausado ${minutosPausaTelefono()} min (vuelve solo)`}`);
+    // con un pedido sin confirmar el bot se corre 15 minutos: el pedido lo lleva ella (21/12/2026, pausa.ts)
+    const conPedido = !apagada && await this.hayPedidoSinConfirmar(linea, identidad);
+    this.log.log(`una persona contestó desde el teléfono a ${identidad}: ${apagada ? 'la charla estaba apagada y sigue apagada' : `el bot queda pausado ${conPedido ? `${MINUTOS_PAUSA_CON_PEDIDO} min (hay un pedido sin confirmar)` : `${minutosPausaTelefono()} min`} (vuelve solo)`}`);
     // Lo que se escribió desde el teléfono va también a RESPONDE: sin esto la
     // charla quedaba con los mensajes del cliente solos y no se entendía nada
     // (16/9/2026: faltaban 8 respuestas en una charla de 23 mensajes). Con el
@@ -6146,7 +6169,7 @@ export class BotService {
       actualizado_en: new Date().toISOString(),
       // vuelve solo al minuto del último mensaje desde el teléfono (16/10/2026; 1 min desde el 3/12/2026),
       // salvo que la charla estuviera apagada: escribir no la prende (4/12/2026)
-      atendida_por: null, ...pausaAlEscribirUnaPersona(conv as any, MOTIVO_TELEFONO),
+      atendida_por: null, ...pausaAlEscribirUnaPersona(conv as any, MOTIVO_TELEFONO, Date.now(), process.env, conPedido),
     }, { onConflict: 'linea,telefono' }).then(() => null, () => null);
     // si le dice que falta algo de su pedido, queda en el historial del pedido (22/11/2026)
     if (texto) anotarAvisoDelTelefono(this.db, { linea, chat: identidad, texto }).catch(() => null);
@@ -7130,6 +7153,8 @@ export class BotService {
       .eq('telefono', telefono)
       .maybeSingle();
     const historial: { role: 'user' | 'assistant'; content: string }[] = Array.isArray(conv?.mensajes) ? conv!.mensajes : [];
+    // con un pedido sin confirmar el bot se corre 15 minutos: el pedido lo lleva ella (21/12/2026, pausa.ts)
+    const conPedido = !estaApagada(conv as any) && await this.hayPedidoSinConfirmar(linea, telefono);
 
     // se guarda ANTES de despachar: si el puente falla, el hilo igual muestra
     // lo que se quiso mandar y quien atiende sabe que tiene que reintentar
@@ -7143,7 +7168,7 @@ export class BotService {
         atendida_por: usuarioId ?? null,
         // como desde el teléfono (3/12/2026): vuelve al minuto del último mensaje de la persona,
         // salvo que la charla estuviera apagada: escribir no la prende (4/12/2026)
-        ...pausaAlEscribirUnaPersona(conv as any, MOTIVO_PANEL),
+        ...pausaAlEscribirUnaPersona(conv as any, MOTIVO_PANEL, Date.now(), process.env, conPedido),
       },
       { onConflict: 'linea,telefono' },
     );

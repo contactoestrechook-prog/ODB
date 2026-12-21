@@ -14,6 +14,7 @@
 
 import { esNombreDePersona } from '../comun/nombre-persona';
 import { autorDe, type MensajeCharla, textoDelMensaje } from '../pedidos/charla-a-pedido';
+import { MINUTOS_PAUSA_CON_PEDIDO } from './pausa';
 
 /** A los cuántos minutos del «sí» suena en la caja si el pedido no entró. */
 export const MINUTOS_PARA_AVISAR = 5;
@@ -166,6 +167,47 @@ export function esperaAlCliente(p: {
     return Number.isFinite(resumen) && p.ahora - resumen > HORAS_DEL_RESUMEN * 3600_000 ? 'cerrar' : 'espera';
   }
   return Number.isFinite(cliente) && p.ahora - cliente < MINUTOS_PARA_AVISAR * 60_000 ? 'espera' : 'suena';
+}
+
+// ============================================================
+// SI LO LLEVA UNA PERSONA, NO SUENA MIENTRAS ESCRIBE; CUANDO SUENA, DICE QUE LO ATENDÍA ELLA
+// (Leandro, 21/12/2026: «Sí, armalo»). Data Next ($757.090): Jaqui lo atendía desde el teléfono, la
+// alarma sonó 1 h 48 min y Romina la cerró como «no hacía falta»; nadie cargó el pedido. Ahora,
+// mientras una persona de la casa escribe en la charla (teléfono o panel), el bot está corrido 15
+// minutos (pausa.ts) y el aviso no suena: el pedido lo carga ella. Si a los 15 minutos de su último
+// mensaje, más los 5 del aviso, sigue sin pedido, suena y dice que lo atendía una persona y qué fue
+// lo último que escribió, para que nadie lo cierre sin preguntarle.
+// ============================================================
+
+export type LoDeUnaPersona = { en: string; texto: string; desde: string };
+
+/** Lo último que escribió una persona de la casa en la charla (teléfono o panel), con su hora. */
+export function loUltimoDeUnaPersona(hilo: MensajeCharla[] | null | undefined): LoDeUnaPersona | null {
+  const m = [...(hilo ?? [])].reverse().find((x) => x?.role === 'assistant' && (x.de === 'telefono' || x.de === 'persona') && textoDelMensaje(x));
+  if (!m?.en || !Number.isFinite(Date.parse(m.en))) return null;
+  return { en: m.en, texto: textoDelMensaje(m), desde: m.de === 'persona' ? 'el panel' : 'el teléfono de la línea' };
+}
+
+/** ¿La sigue llevando ella? Escribió hace menos de 15 minutos (la pausa del bot) más los 5 del aviso. */
+export function laLlevaUnaPersona(persona: LoDeUnaPersona | null, ahora: number): boolean {
+  const en = Date.parse(String(persona?.en ?? ''));
+  return Number.isFinite(en) && ahora - en < (MINUTOS_PAUSA_CON_PEDIDO + MINUTOS_PARA_AVISAR) * 60_000;
+}
+
+const horaAR = (iso: string) => new Intl.DateTimeFormat('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
+
+/**
+ * Para la ventana de la caja: quién lo atendía, si una persona escribió en la charla desde una hora
+ * antes del «sí». null si no escribió nadie.
+ */
+export function quienLoAtendia(persona: LoDeUnaPersona | null, dichoEn: string): string | null {
+  if (!persona) return null;
+  const en = Date.parse(persona.en);
+  const dicho = Date.parse(String(dichoEn ?? ''));
+  if (Number.isFinite(dicho) && en < dicho - 60 * 60_000) return null;
+  const texto = persona.texto.replace(/\s+/g, ' ').trim();
+  const corto = texto.length > 90 ? `${texto.slice(0, 88).trim()}…` : texto;
+  return `Lo atendía una persona desde ${persona.desde}. Lo último que le escribió, a las ${horaAR(persona.en)}: «${corto}». El pedido no está cargado: preguntale antes de cerrarlo.`;
 }
 
 /**
