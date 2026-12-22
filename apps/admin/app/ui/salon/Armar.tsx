@@ -7,6 +7,7 @@ import { codigoDe, entregaDe, haceCuanto, type PedidoCola as PedidoDeLaCola } fr
 import { ArmadoPantalla } from '../ArmadoPantalla';
 import { AsignarArmado } from '../AsignarArmado';
 import { Aviso, Boton, BotonLink, Chips, FOCO, FOCO_ADENTRO, Modal, ROTULO, Tarjeta, unir } from '../kit';
+import { conVistos, elQueSeAbreSolo, guardarVistos, leerVistos, sinVisto, yaVisto, type Vistos } from '../../lib/armado-visto';
 import { CLAVE_VINE_DE } from '../AvisoTeTocaArmar';
 import { sonarRafaga } from '../../lib/usar-alarma';
 import { Recorrido } from './Recorrido';
@@ -45,8 +46,11 @@ export function Armar({ verTodos, miId = null, sucursales, onCuenta, irAStock }:
   const [pedidos, setPedidos] = useState<PedidoArmar[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [abierto, setAbierto] = useState<string | null>(null);
-  // los que cerró a mano no se le vuelven a abrir solos
-  const cerrados = useRef(new Set<string>());
+  // los que ya vio no se le vuelven a abrir solos, tampoco al cambiar de pestaña o recargar
+  // (22/12/2026, ver lib/armado-visto)
+  const vistos = useRef<Vistos | null>(null);
+  const losVistos = useCallback(() => (vistos.current ??= leerVistos(miId)), [miId]);
+  const anotar = useCallback((v: Vistos) => { vistos.current = v; guardarVistos(miId, v); }, [miId]);
   // lo recién finalizado: el cartel y de qué pedido es, para poder deshacerlo
   const [finalizado, setFinalizado] = useState<{ texto: string; pedidoId: string } | null>(null);
   const [deshaciendo, setDeshaciendo] = useState(false);
@@ -102,31 +106,35 @@ export function Armar({ verTodos, miId = null, sucursales, onCuenta, irAStock }:
       propiosAntes.current = new Map(propios.map((p) => [p.id, p.codigo]));
       // le asignaron un pedido nuevo: ráfaga de la alarma, una vez por pedido (regla con
       // candado, 21/11/2026; antes solo vibraba) — también si tiene otro abierto
-      const recienAsignados = propios.filter((p) => !cerrados.current.has(p.id) && !sonados.current.has(p.id));
+      const recienAsignados = propios.filter((p) => !yaVisto(losVistos(), p) && !sonados.current.has(p.id));
       if (recienAsignados.length) {
         for (const p of recienAsignados) sonados.current.add(p.id);
         sonarRafaga();
       }
       setAbierto((ya) => {
         if (ya && d.some((p) => p.id === ya)) return ya;
-        const nuevo = propios.find((p) => !cerrados.current.has(p.id));
-        return nuevo?.id ?? null;
+        return elQueSeAbreSolo(propios, losVistos())?.id ?? null;
       });
       setError(null);
     } catch (e: any) { setError(e.message); }
-  }, [verTodos, miId, onCuenta]);
+  }, [verTodos, miId, onCuenta, losVistos]);
 
   useEffect(() => { cargar(); const t = setInterval(cargar, 8000); return () => clearInterval(t); }, [cargar]);
 
   const actual = pedidos?.find((p) => p.id === abierto) ?? null;
   const mios = verTodos && miId ? (pedidos ?? []).filter((p) => p.asignadoA === miId) : [];
+  // la flecha: vuelve a la lista y se queda ahí (los demás que ya tenía tampoco se abren solos)
+  const volverALaLista = (p: PedidoArmar) => {
+    anotar(conVistos(losVistos(), [p, ...(verTodos ? mios : pedidos ?? [])], Date.now()));
+    setAbierto(null);
+  };
   const pantalla = actual && (
     <ArmadoPantalla
       p={actual}
       ahora={ahora}
-      onVolver={() => { cerrados.current.add(actual.id); setAbierto(null); }}
-      onTerminado={(texto) => { cerrados.current.add(actual.id); terminados.current.add(actual.id); setAbierto(null); setDevuelto(null); setFinalizado({ texto, pedidoId: actual.id }); }}
-      onDevuelto={(texto) => { cerrados.current.add(actual.id); terminados.current.add(actual.id); setAbierto(null); setFinalizado(null); setDevuelto(texto); cargar(); }}
+      onVolver={() => volverALaLista(actual)}
+      onTerminado={(texto) => { anotar(conVistos(losVistos(), [actual], Date.now())); terminados.current.add(actual.id); setAbierto(null); setDevuelto(null); setFinalizado({ texto, pedidoId: actual.id }); }}
+      onDevuelto={(texto) => { anotar(conVistos(losVistos(), [actual], Date.now())); terminados.current.add(actual.id); setAbierto(null); setFinalizado(null); setDevuelto(texto); cargar(); }}
       onCambio={cargar}
       enviar={(cuerpo) => api('POST', cuerpo)}
     />
@@ -140,7 +148,7 @@ export function Armar({ verTodos, miId = null, sucursales, onCuenta, irAStock }:
     setDeshaciendo(true);
     try {
       await api('POST', { accion: 'reabrir', pedidoId: id });
-      cerrados.current.delete(id); terminados.current.delete(id);
+      anotar(sinVisto(losVistos(), id)); terminados.current.delete(id);
       setFinalizado(null);
       await cargar();
     } catch (e: any) { setError(e.message); }
@@ -191,7 +199,7 @@ export function Armar({ verTodos, miId = null, sucursales, onCuenta, irAStock }:
         )}
         <div className="grid items-start gap-3 lg:grid-cols-2">
           {pedidos?.map((p) => (
-            <PedidoEnArmado key={p.id} p={p} ahora={ahora} propio onVer={() => { cerrados.current.delete(p.id); setAbierto(p.id); }} />
+            <PedidoEnArmado key={p.id} p={p} ahora={ahora} propio onVer={() => setAbierto(p.id)} />
           ))}
         </div>
       </div>
@@ -209,12 +217,12 @@ export function Armar({ verTodos, miId = null, sucursales, onCuenta, irAStock }:
         <Seccion id="salon-mios" color="dato-3" titulo={mios.length === 1 ? 'Te toca armar este pedido' : 'Te toca armar estos pedidos'} cuenta={mios.length}
           bajada="Te lo asignaron a vos. Tocalo para abrirlo y empezar a cargar el carro.">
           {mios.map((p) => (
-            <PedidoEnArmado key={p.id} p={p} ahora={ahora} propio onVer={() => { cerrados.current.delete(p.id); setAbierto(p.id); }} />
+            <PedidoEnArmado key={p.id} p={p} ahora={ahora} propio onVer={() => setAbierto(p.id)} />
           ))}
         </Seccion>
       )}
       <SalaDeControl pedidos={pedidos} error={error} ahora={ahora} sucursales={sucursales} onCuenta={onCuenta} recargar={cargar}
-        onVer={(id) => { cerrados.current.delete(id); setAbierto(id); }} irAStock={irAStock} />
+        onVer={setAbierto} irAStock={irAStock} />
     </>
   );
 }
