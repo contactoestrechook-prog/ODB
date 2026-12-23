@@ -461,7 +461,7 @@ const ESCRITAS: Seccion[] = [
         tipo: 'pasos',
         pasos: [
           'La pantalla de Depósito muestra tres columnas: recibidos, en preparación y listos para retirar.',
-          'Quien ve toda la cola (dueños y encargados) tiene en cada pedido «¿Quién lo arma?»: elegís a la persona y le aparece «Te toca armar». Si ya tiene a alguien dice «Lo arma … · Cambiar».',
+          'Quien ve toda la cola (dueños y encargados) tiene en cada pedido «¿Quién lo arma?»: elegís a la persona y le aparece «Te toca armar». Si ya tiene a alguien dice «Lo arma … · Cambiar». Si el pedido no trae nada de fiambrería, fiambrería no aparece en la lista.',
           'Al lado de cada nombre dice si tiene el sistema abierto y dónde («abierto en el celular»). Abierto es que entró hoy y no tocó «Salir»: aunque haya pasado a WhatsApp o tenga el celular guardado, sigue abierto y se le puede asignar (le llega el WhatsApp y al volver lo ve). Si no entró hoy o tocó «Salir», lo dice. El pedido le aparece solo a esa persona, con SU usuario: si elegís a alguien que no lo tiene abierto, avisa y te propone a quien sí lo tiene abierto en su área. En fiambrería, la compu está entrada como «Fiambre ODB».',
           '"Empezar a preparar" cuando lo agarrás. Así el resto sabe que ese pedido ya tiene dueño.',
           '"Marcar listo" cuando está armado.',

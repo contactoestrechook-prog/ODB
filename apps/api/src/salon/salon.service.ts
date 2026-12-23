@@ -51,6 +51,20 @@ export const CATEGORIAS_FIAMBRERIA = ['fiambres', 'quesos', 'chacinados'];
 const normalizar = (t?: string | null) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
 export const esDeFiambreria = (categoria?: string | null) => CATEGORIAS_FIAMBRERIA.includes(normalizar(categoria));
 
+/**
+ * ¿Se le puede dar a alguien que es SOLO de fiambrería? (Leandro, 23/12/2026: «se mezcló un pedido
+ * de bebidas en fiambrería, nada que ver»: 30 aguas y vinos asignados a mano a «Fiambre ODB», entre
+ * las picadas). Tiene que traer algo suyo: fiambres, quesos, chacinados, burratas («Tambitos y más»)
+ * o algo que se hace en ODB (los sándwiches de miga son de Panadería). Quien además es de salón o
+ * depósito arma cualquiera. Un pedido sin renglones no se frena.
+ */
+export function puedeArmarlo(u: { rol?: string | null; roles?: unknown }, items: any[] | null | undefined): boolean {
+  const roles = rolesFila(u).filter((r) => ROLES_PREPARAN.includes(r));
+  if (!roles.length || roles.some((r) => r !== 'fiambreria') || !items?.length) return true;
+  return items.some((i) => i?.producto?.produccion_propia === true
+    || esDeFiambreria(i?.producto?.categoria?.nombre) || normalizar(i?.producto?.categoria?.nombre) === 'tambitos y mas');
+}
+
 /** De un pedido, lo que le toca a fiambrería (null si no trae nada). */
 export function parteDeFiambreria(p: any) {
   const items = ((p?.items ?? []) as any[]);
@@ -678,9 +692,12 @@ export class SalonService {
     if (error) throw new BadRequestException(this.faltaMigracion(error.message));
     let gente = ((data ?? []) as any[]).map((u) => ({ ...u, area: areaDeArmado(u) }));
     if (pedidoId) {
-      const { data: ped } = await this.db.from('pedidos').select('sucursal_id').eq('id', pedidoId).maybeSingle();
+      const { data: ped } = await this.db.from('pedidos')
+        .select('sucursal_id, asignado_a, items:pedidos_items(producto:productos(produccion_propia, categoria:categorias(nombre)))').eq('id', pedidoId).maybeSingle();
       const suc = (ped as any)?.sucursal_id;
       if (suc) gente = gente.filter((u) => sirveEnSucursal(u, suc));
+      // sin nada de fiambrería, fiambrería no se ofrece (quien ya lo tiene sí, para verlo y sacárselo)
+      gente = gente.filter((u) => u.id === (ped as any)?.asignado_a || puedeArmarlo(u, (ped as any)?.items));
     }
     // quién tiene el sistema abierto (5/12/2026: la picada asignada a Romina, que
     // no lo abría desde el 3/12, no le apareció a nadie). Si la medición falla,
@@ -706,9 +723,13 @@ export class SalonService {
     const { data: elegido } = await this.db.from('usuarios').select('id, nombre, rol, roles, activo, sucursal_id').eq('id', usuarioId).maybeSingle();
     if (!elegido || (elegido as any).activo === false) throw new BadRequestException('Esa persona no está activa');
     if (!rolesFila(elegido as any).some((r) => ROLES_PREPARAN.includes(r))) throw new BadRequestException('Solo se asigna a alguien de salón, fiambrería o depósito');
-    const { data: pedido, error } = await this.db.from('pedidos').select('id, estado, asignado_a, sucursal_id').eq('id', pedidoId).maybeSingle();
+    const { data: pedido, error } = await this.db.from('pedidos')
+      .select('id, estado, asignado_a, sucursal_id, items:pedidos_items(producto:productos(produccion_propia, categoria:categorias(nombre)))').eq('id', pedidoId).maybeSingle();
     if (error) throw new BadRequestException(this.faltaMigracion(error.message));
     if (!pedido) throw new BadRequestException('No existe el pedido');
+    if (!puedeArmarlo(elegido as any, (pedido as any).items)) {
+      throw new BadRequestException(`Este pedido no trae nada de fiambrería: elegí a alguien de salón o depósito, no a ${(elegido as any).nombre}`);
+    }
     if ((pedido as any).sucursal_id && !sirveEnSucursal(elegido as any, (pedido as any).sucursal_id)) {
       throw new BadRequestException(`${(elegido as any).nombre} es de otra sucursal`);
     }
