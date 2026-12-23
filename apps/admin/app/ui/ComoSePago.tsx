@@ -10,7 +10,7 @@ import { conPuntos, montoEscrito, montoParaCampo } from '../lib/montos';
 
 export type FormaDePago = 'a_pagar' | 'caja' | 'caja_dueno' | 'otro';
 export type CajaAbierta = { sesionId: string; caja: string; sucursal: string | null; sucursalId: string | null; abrio: string | null; abiertaEn: string; propia: boolean; /** efectivo que hay (null = no se pudo saber) */ hay?: number | null };
-export type OpcionesDePago = { cajas: CajaAbierta[]; cajaDueno: boolean };
+export type OpcionesDePago = { cajas: CajaAbierta[]; cajaDueno: boolean; /** lo que se hace en ODB: sin costo ni pago (23/12/2026) */ produccionPropia?: { proveedores: string[]; skus: string[] } };
 export type PagoElegido = { forma: FormaDePago | ''; montoTexto: string; montoTocado: boolean; sesionId: string; medio: string; nota: string };
 
 export const PAGO_VACIO: PagoElegido = { forma: '', montoTexto: '', montoTocado: false, sesionId: '', medio: '', nota: '' };

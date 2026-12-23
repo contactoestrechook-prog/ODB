@@ -35,13 +35,14 @@ function useProduccion() {
   const elegida = useRef<string | null>(null);
   const ocupado = useRef(false);
 
-  const cargar = useCallback(async () => {
+  const cargar = useCallback(async (): Promise<Datos | DatosDeUna | null> => {
     try {
       const d = await api<Datos | DatosDeUna>('GET', { recurso: 'produccion', ...(elegida.current ? { sucursalId: elegida.current } : {}) });
       elegida.current = d.sucursalId;
       setDatos(d);
       setSinRespuesta(null);
-    } catch (e) { setSinRespuesta(e instanceof Error ? e.message : 'No pude hablar con el sistema'); }
+      return d;
+    } catch (e) { setSinRespuesta(e instanceof Error ? e.message : 'No pude hablar con el sistema'); return null; }
   }, []);
   useEffect(() => {
     const primera = setTimeout(cargar, 0);
@@ -59,14 +60,15 @@ function useProduccion() {
   };
 
   /** Guarda y dice qué pasó al lado del botón. Un doble toque no guarda dos veces. */
-  const hacer = async (donde: string, cuerpo: Record<string, unknown>, listo: string): Promise<boolean> => {
+  const hacer = async (donde: string, cuerpo: Record<string, unknown>, listo: string | ((d: Datos | DatosDeUna | null) => string)): Promise<boolean> => {
     if (ocupado.current) return false;
     ocupado.current = true;
     setGuardando(donde); setMensaje(null);
     try {
       await api('POST', cuerpo);
-      setMensaje({ donde, ok: true, texto: listo });
-      await cargar();
+      // primero se vuelve a leer el stock: lo que se dice es lo que quedó de verdad
+      const d = await cargar();
+      setMensaje({ donde, ok: true, texto: typeof listo === 'string' ? listo : listo(d) });
       return true;
     } catch (e) {
       setMensaje({ donde, ok: false, texto: e instanceof Error ? e.message : 'No se pudo guardar. Probá de nuevo.' });
@@ -93,7 +95,10 @@ function Sumar({ d, h }: { d: DatosDeUna; h: Estado }) {
   const grupos = [...new Set(d.productos.map((p) => p.grupo))];
   const sumar = async () => {
     if (!total) return;
-    const listo = `Listo: se sumaron ${unidades(total)} al stock de ${sucursalCorta(d.sucursal)}.`;
+    const listo = (nuevo: Datos | DatosDeUna | null) => {
+      const quedo = nuevo && 'productos' in nuevo ? elegidos.map((p) => nuevo.productos.find((n) => n.id === p.id)).filter((n) => !!n).map((n) => `${n.nombre}: ahora hay ${numero(n.hay)}`) : [];
+      return `Listo, ya está en el stock de ${sucursalCorta(d.sucursal)}. ${quedo.length ? `${quedo.join(' · ')}.` : `Se sumaron ${unidades(total)}.`}`;
+    };
     const items = elegidos.map((p) => ({ productoId: p.id, cantidad: x[p.id] }));
     if (await h.hacer('sumar', { accion: 'produccion', sucursalId: d.sucursalId, items }, listo)) setX({});
   };
@@ -120,9 +125,9 @@ function Sumar({ d, h }: { d: DatosDeUna; h: Estado }) {
           </section>
         ))}
         <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-black/[0.06] pt-4">
-          <div role="status" className="min-w-44 flex-1 text-sm">
+          <div role="status" className={unir('min-w-44 flex-1 text-sm', total > 0 && 'rounded-xl bg-atencion-suave px-3 py-2')}>
             {total
-              ? <p className="text-tinta"><span className="font-semibold">Vas a sumar {juntar(elegidos.map((p) => `${numero(x[p.id])} ${p.nombre}`))}.</span></p>
+              ? <p className="text-tinta"><span className="font-semibold">Todavía no está en el stock.</span> Tocá el botón para sumar {juntar(elegidos.map((p) => `${numero(x[p.id])} ${p.nombre}`))}.</p>
               : <p className="text-tinta/60">Poné cuánto se hizo de cada uno.</p>}
           </div>
           <Boton type="submit" className="w-full @lg:w-auto" disabled={!total || !!h.guardando} cargando={h.guardando === 'sumar'}>

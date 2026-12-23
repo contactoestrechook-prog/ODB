@@ -12,6 +12,8 @@ import { motivosDelPago, puedeSacarDeLaCaja, revisarPago, textoDelPago, PRODUCTO
 const VARIOS = { id: 'prov-varios', razon_social: 'Proveedores varios (sin clasificar)', rubro: 'varios', activo: true };
 const FARINA = { id: 'prov-farina', razon_social: 'La Farina', rubro: null, activo: true };
 
+const PROPIA = { id: 'prov-propia', razon_social: 'Produccion Propia ODB', rubro: null, activo: true };
+
 type Opciones = { remitosPrevios?: any[]; rpcError?: string; factura?: any; cruzados?: any[]; sesiones?: any[]; persona?: any; efectivo?: Record<string, number> };
 
 /** Una base de mentira: anota cada rpc, cada upsert y cada update. */
@@ -25,9 +27,9 @@ function base(op: Opciones = {}) {
       const q: any = {
         select: () => q, insert: () => { accion = 'insert'; return q; }, update: () => { accion = 'update'; return q; },
         upsert: (filas: any) => { upserts.push({ tabla, filas }); return Promise.resolve({ data: null, error: null }); },
-        eq: (c: string, v: unknown) => { filtros[c] = v; return q; }, neq: () => q, in: () => q, is: () => q, gte: () => q, order: () => q, limit: () => q, range: () => q,
+        eq: (c: string, v: unknown) => { filtros[c] = v; return q; }, neq: () => q, ilike: (c: string, v: unknown) => { filtros[c] = v; return q; }, in: () => q, is: () => q, gte: () => q, order: () => q, limit: () => q, range: () => q,
         maybeSingle: () => {
-          if (tabla === 'proveedores') return Promise.resolve({ data: filtros.id === FARINA.id ? FARINA : filtros.id === VARIOS.id ? VARIOS : null, error: null });
+          if (tabla === 'proveedores') return Promise.resolve({ data: filtros.id === FARINA.id ? FARINA : filtros.id === PROPIA.id ? PROPIA : filtros.id === VARIOS.id ? VARIOS : null, error: null });
           if (tabla === 'productos') return Promise.resolve({ data: { id: `id-${String(filtros.sku)}` }, error: null });
           if (tabla === 'facturas_proveedor') return Promise.resolve({ data: op.factura ?? null, error: null });
           if (tabla === 'usuarios') return Promise.resolve({ data: op.persona ?? null, error: null });
@@ -37,9 +39,12 @@ function base(op: Opciones = {}) {
         then: (ok: any, mal: any) => {
           let data: any = [];
           if (tabla === 'proveedores' && filtros.rubro === 'varios') data = [VARIOS];
+          if (tabla === 'proveedores' && filtros.razon_social) data = [PROPIA, { id: 'prov-otra', razon_social: 'La Propia SRL' }];
           if (tabla === 'remitos' && accion === 'select') data = op.remitosPrevios ?? [];
           if (tabla === 'remitos' && accion === 'update') data = op.cruzados ?? [];
           if (tabla === 'productos') data = [{ sku: 'P1', nombre: 'Pan de campo', categoria: { margen_sugerido: 50 } }, { sku: 'P2', nombre: 'Medialuna', categoria: { margen_sugerido: 40 } }];
+          if (tabla === 'productos' && filtros.produccion_propia) data = [{ sku: 'BOX' }];
+          else if (tabla === 'productos') data = [...data, { sku: 'BOX', nombre: 'Combo Picada Box', costo: 29919, categoria: { margen_sugerido: 50 } }];
           if (tabla === 'ordenes_compra_items') data = [{ cantidad_recibida: 10, producto: { nombre: 'Pan de campo' } }];
           if (tabla === 'facturas_proveedor_items') data = [];
           if (tabla === 'sesiones_caja') data = op.sesiones ?? [];
@@ -164,6 +169,54 @@ describe('sumar por remito', () => {
     expect(upserts).toEqual([]);
     expect(r.proveedor).toBeNull();
     expect(r.pago.texto).toBe('Con transferencia');
+  });
+
+  // Leandro, 23/12/2026: «tienen que poder avanzar sin poner costo y sin marcar quién pagó»
+  describe('producción propia: sin costo y sin decir cómo se pagó', () => {
+    const picada = { sku: 'BOX', cantidad: 20, costo: null };
+    it('con el proveedor de producción propia, cualquier producto', async () => {
+      const { db, rpcs } = base();
+      const r = await new ComprasService(db).sumarPorRemito(remito({ proveedorId: PROPIA.id, items: [picada, { sku: 'P1', cantidad: 2, costo: '' }], pago: undefined }), 'u-romina');
+      const d = datosDe(rpcs);
+      expect(d.pago).toMatchObject({ forma: 'produccion_propia', sesion_id: null });
+      // queda anotado el costo del catálogo, y ni el costo ni el precio cambian
+      expect(d.items[0]).toMatchObject({ producto_id: 'id-BOX', cantidad: 20, costo_unitario: 29919 });
+      expect(d.items_precio).toBeNull();
+      expect(r.pago).toMatchObject({ forma: 'produccion_propia', monto: 0, texto: 'Producción propia: no se paga' });
+    });
+    it('con otro proveedor o sin proveedor, si todos los productos se hacen en ODB', async () => {
+      for (const proveedorId of [FARINA.id, null]) {
+        const { db, rpcs } = base();
+        await new ComprasService(db).sumarPorRemito(remito({ proveedorId, items: [picada], pago: undefined }), 'u-romina');
+        expect(datosDe(rpcs).pago.forma).toBe('produccion_propia');
+      }
+    });
+    it('mezclado con mercadería comprada: la picada va sin costo, pero lo comprado pide costo y pago', async () => {
+      const { db, rpcs } = base();
+      const s = new ComprasService(db);
+      await expect(s.sumarPorRemito(remito({ items: [picada, { sku: 'P1', cantidad: 1, costo: 100 }], pago: undefined }), 'u-romina')).rejects.toThrow(/Elegí cómo se pagó/);
+      await expect(s.sumarPorRemito(remito({ items: [picada, { sku: 'P1', cantidad: 1, costo: null }] }), 'u-romina')).rejects.toThrow(/P1: falta el costo/);
+      expect(rpcs).toEqual([]);
+      await s.sumarPorRemito(remito({ items: [picada, { sku: 'P1', cantidad: 1, costo: 100 }], pago: { forma: 'a_pagar', monto: 100 } }), 'u-romina');
+      expect(datosDe(rpcs).items_precio.map((x: any) => x.sku)).toEqual(['P1']);
+    });
+    it('si igual ponen costo o dicen cómo se pagó, vale lo que pusieron', async () => {
+      const { db, rpcs } = base();
+      await new ComprasService(db).sumarPorRemito(remito({ proveedorId: PROPIA.id, items: [{ ...picada, costo: 30000 }], pago: { forma: 'a_pagar', monto: 600000 } }), 'u-romina');
+      expect(datosDe(rpcs).items[0].costo_unitario).toBe(30000);
+      expect(datosDe(rpcs).pago.forma).toBe('a_pagar');
+    });
+    it('la cantidad se sigue pidiendo, y nadie puede mandar esa forma a mano', async () => {
+      const { db, rpcs } = base();
+      const s = new ComprasService(db);
+      await expect(s.sumarPorRemito(remito({ proveedorId: PROPIA.id, items: [{ ...picada, cantidad: 0 }], pago: undefined }), 'u-romina')).rejects.toThrow(/cantidad/);
+      await expect(s.sumarPorRemito(remito({ pago: { forma: 'produccion_propia' } }), 'u-romina')).rejects.toThrow(/Elegí cómo se pagó/);
+      expect(rpcs).toEqual([]);
+    });
+    it('la pantalla sabe cuáles son; «La Propia SRL» no', async () => {
+      const { db } = base({ persona: { id: 'u-romina', rol: 'administrativo', activo: true } });
+      expect((await new ComprasService(db).opcionesPagoRemito('u-romina')).produccionPropia).toEqual({ proveedores: [PROPIA.id], skus: ['BOX'] });
+    });
   });
 
   it('cada forma de pago llega a la base como corresponde', async () => {

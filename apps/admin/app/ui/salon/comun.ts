@@ -28,6 +28,8 @@ export type PedidoArmar = {
   primeraCarga: string | null; cargas: Carga[]; items: Item[];
   /** quién retira, cuándo, el domicilio y el pago (5/12/2026) */
   ficha?: Ficha | null;
+  /** el tablero de fiambrería (23/12/2026): para qué día es y si ya lo empezaron */
+  entregaFecha?: string | null; entregaFranja?: string | null; empezadoEn?: string | null;
 };
 export type ProductoStock = { id: string; sku: string; nombre: string; sucursales: { sucursalId: string; sucursal: string; cantidad: number; ubicacion: string | null }[] };
 export type Sucursal = { id: string; nombre: string };

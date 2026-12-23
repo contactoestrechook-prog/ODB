@@ -10,7 +10,7 @@ import { RecepcionService } from '../recepcion/recepcion.service';
 import { cuantos } from '../comun/texto-claro';
 import { FORMAS_PAGO, pagoAnotadoEnLaCarga } from './forma-pago';
 import { PERMISO_CAJA_DUENO } from '../caja-dueno/caja-dueno';
-import { motivosDelPago, puedeSacarDeLaCaja, revisarPago, textoDelPago, type PagoPedido } from './remito-pago';
+import { esProveedorPropio, motivosDelPago, puedeSacarDeLaCaja, revisarPago, textoDelPago, type PagoPedido } from './remito-pago';
 
 // cómo se llama cada dato de la factura para una persona (igual que ETIQ en FacturasCompraWorkspace)
 const NOMBRE_DEL_CAMPO: Record<string, string> = {
@@ -751,11 +751,24 @@ export class ComprasService {
     return { id: String(u.id), roles, permisos: Array.isArray(u.permisos) ? u.permisos.map(String) : [] as string[] };
   }
 
+  /** Lo que se hace en ODB: entra sin costo y sin decir cómo se pagó (Leandro, 23/12/2026). */
+  private async produccionPropia(): Promise<{ proveedores: string[]; skus: string[] }> {
+    const [provs, prods] = await Promise.all([
+      this.db.from('proveedores').select('id, razon_social').ilike('razon_social', '%propia%').eq('activo', true),
+      this.db.from('productos').select('sku').eq('produccion_propia', true),
+    ]);
+    return {
+      proveedores: ((provs.data ?? []) as any[]).filter((p) => esProveedorPropio(p.razon_social)).map((p) => String(p.id)),
+      skus: ((prods.data ?? []) as any[]).map((p) => String(p.sku)),
+    };
+  }
+
   /** Lo que ofrece «¿Cómo se pagó?» a esta persona: sus cajas abiertas y si lleva la caja del dueño. */
   async opcionesPagoRemito(usuarioId?: string) {
     const persona = usuarioId ? await this.personaDe(usuarioId) : null;
     if (!persona) throw new ForbiddenException('No sé quién sos: volvé a entrar al sistema');
-    const [{ data: sesiones, error }, varios] = await Promise.all([
+    const [propia, { data: sesiones, error }, varios] = await Promise.all([
+      this.produccionPropia(),
       this.db.from('sesiones_caja')
         .select('id, usuario_id, abierta_en, caja:cajas(nombre, permiso, sucursal:sucursales(id, nombre)), usuario:usuarios!sesiones_caja_usuario_id_fkey(nombre)')
         .is('cerrada_en', null).order('abierta_en', { ascending: false }),
@@ -774,18 +787,27 @@ export class ComprasService {
         hay: errHay || hay == null ? null : Math.round(Number(hay) * 100) / 100,
       };
     }));
-    return { cajas, cajaDueno: persona.permisos.includes(PERMISO_CAJA_DUENO), sinProveedor: varios };
+    return { cajas, cajaDueno: persona.permisos.includes(PERMISO_CAJA_DUENO), sinProveedor: varios, produccionPropia: propia };
   }
 
   async sumarPorRemito(dto: SumarPorRemitoDto, usuarioId?: string, subirFoto?: () => Promise<string | null>) {
     if (!usuarioId) throw new ForbiddenException('No sé quién sos: volvé a entrar al sistema');
     if (!dto?.sucursalId) throw new BadRequestException('Elegí la sucursal');
     if (!Array.isArray(dto.items) || !dto.items.length) throw new BadRequestException('Agregá al menos un producto');
-    const malos = dto.items.map((i, n) => (i?.costo == null || String(i.costo).trim() === '' ? `${i?.sku || `renglón ${n + 1}`}: falta el costo` : renglonMalo(i, n))).filter((m): m is string => !!m);
+    // LO QUE SE HACE EN ODB entra sin costo y sin decir cómo se pagó (Leandro, 23/12/2026)
+    const propia = await this.produccionPropia();
+    const proveedorPropio = !!dto.proveedorId && propia.proveedores.includes(String(dto.proveedorId));
+    const esPropio = (sku: unknown) => proveedorPropio || propia.skus.includes(String(sku));
+    const sinCosto = (i: { costo?: unknown }) => i?.costo == null || String(i.costo).trim() === '';
+    const malos = dto.items.map((i, n) => (sinCosto(i) && !esPropio(i?.sku) ? `${i?.sku || `renglón ${n + 1}`}: falta el costo` : renglonMalo(i, n))).filter((m): m is string => !!m);
     if (malos.length) {
       throw new BadRequestException(malos.length === 1 ? `No pude sumar la mercadería — ${malos[0]}.` : `No pude sumar la mercadería. Revisá estos renglones: ${malos.join(' · ')}.`);
     }
-    const pago = revisarPago(dto.pago);
+    // si igual dicen cómo se pagó, vale lo que dijeron
+    const sinPago = !dto.pago?.forma && dto.items.every((i) => esPropio(i.sku));
+    const pago = sinPago
+      ? { forma: 'produccion_propia' as const, monto: 0, medio: null, nota: null, sesionId: null }
+      : revisarPago(dto.pago);
     if (typeof pago === 'string') throw new BadRequestException(pago);
 
     // el proveedor: el elegido, o «Sin proveedor» (Proveedores varios)
@@ -816,8 +838,17 @@ export class ComprasService {
       }
     }
 
+    // Sin costo escrito queda anotado el del catálogo, para que la compra no figure a $0. No es un
+    // costo nuevo: no cambia el costo ni el precio de venta.
+    const vacios = [...new Set(dto.items.filter(sinCosto).map((i) => String(i.sku)))];
+    const costoCatalogo = new Map<string, number>();
+    if (vacios.length) {
+      const { data } = await this.db.from('productos').select('sku, costo').in('sku', vacios);
+      for (const p of (data ?? []) as any[]) costoCatalogo.set(String(p.sku), Number(p.costo) || 0);
+    }
+    const conCostoEscrito = new Set(dto.items.filter((i) => !sinCosto(i)).map((i) => String(i.sku)));
     const renglones = fusionarRenglonesPorSku(
-      dto.items.map((i) => ({ ...i, sku: String(i.sku), cantidad: Number(i.cantidad), costo: esPrecioSimbolico(Number(i.costo)) ? 0 : Number(i.costo) || 0 })),
+      dto.items.map((i) => (sinCosto(i) ? { ...i, costo: costoCatalogo.get(String(i.sku)) ?? 0 } : i)).map((i) => ({ ...i, sku: String(i.sku), cantidad: Number(i.cantidad), costo: esPrecioSimbolico(Number(i.costo)) ? 0 : Number(i.costo) || 0 })),
     );
     const [items, { data: prods }] = await Promise.all([
       Promise.all(renglones.map(async (i) => ({
@@ -831,7 +862,7 @@ export class ComprasService {
     ]);
     // Sin proveedor no cambia el costo ni el precio de venta del catálogo (como la compra
     // eventual): es una compra suelta, y «Proveedores varios» no pasa a ser el de esos productos.
-    const itemsPrecio = proveedor.varios ? [] : await this.itemsPrecioDeEntrada(renglones, dto.margenPct);
+    const itemsPrecio = proveedor.varios ? [] : await this.itemsPrecioDeEntrada(renglones.filter((r) => conCostoEscrito.has(r.sku)), dto.margenPct);
     const nombreDe = new Map(((prods ?? []) as any[]).map((p) => [String(p.sku), String(p.nombre)]));
     const motivos = motivosDelPago({
       numero, proveedor: proveedor.varios ? null : proveedor.nombre,

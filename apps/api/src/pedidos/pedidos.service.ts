@@ -12,6 +12,7 @@ import { verificarFirmaMercadoPago } from '../comun/firmas';
 import { fetchConTimeout } from '../comun/http';
 import { celularWhatsapp, enviarTextoWhatsapp } from '../comun/whatsapp';
 import { hayWhatsapp, Lineas } from '../comun/lineas';
+import { diaCompleto, leerRepartos, textoRepartosCompletos } from '../comun/repartos-completos';
 import { sinRestosDeMarcado, textoONulo, unirLimpio } from '../comun/texto-limpio';
 import { exigirPrecio } from './sin-precio';
 import { faltasEnSistema, reservadoDelRenglon, stockDe } from './sin-stock';
@@ -440,6 +441,9 @@ export class PedidosService {
     if (domicilio && !direccionLimpia) {
       throw new BadRequestException('Falta la dirección de entrega');
     }
+    // los repartos de ese día ya están completos (Leandro, 23/12/2026); la tienda no pide fecha
+    const completo = domicilio ? diaCompleto(await leerRepartos(this.db)) : null;
+    if (completo) throw new BadRequestException(`${textoRepartosCompletos(completo)} Elegí «Retiro en local» para confirmar el pedido.`);
     const items: { producto_id: string; cantidad: number }[] = [];
     for (const i of p.items) {
       const cant = Number(i.cantidad);

@@ -32,6 +32,7 @@ import { type ArchivoDelTurno, comprobanteYaRegistrado, conDatosDePago, datosDeP
 import { aliasAlListo, bloqueDeAlias, datosParaTransferir, ESTADOS_ANTES_DE_LISTO, ESTADOS_LISTO, formaDePagoDeNotas, totalPorTransferencia } from '../pedidos/alias-al-listo';
 import { pedidoCompleto } from '../pedidos/alias-pendiente';
 import { diaLegible } from '../pedidos/editar-pedido';
+import { diaCompleto, leerRepartos, textoRepartosCompletos } from '../comun/repartos-completos';
 import { SupabaseClient } from '@supabase/supabase-js';
 import Anthropic from '@anthropic-ai/sdk';
 import { Cron } from '@nestjs/schedule';
@@ -1274,6 +1275,10 @@ export class BotService {
     system.push({ type: 'text', text: hiloEstable
       ? `HOY ES ${fechaLarga} (Buenos Aires; la hora exacta va en los metadatos de cada mensaje). En formato AAAA-MM-DD: hoy ${fechaIso}, mañana ${manianaIso}. Una fecha de entrega solo se pasa si el cliente pidió un día; si no, entrega_fecha va vacío.`
       : `HOY ES ${fechaLarga}, ${horaReloj} hs (Buenos Aires). En formato AAAA-MM-DD: hoy ${fechaIso}, mañana ${manianaIso}. Una fecha de entrega solo se pasa si el cliente pidió un día; si no, entrega_fecha va vacío.` });
+
+    // LOS REPARTOS YA COMPLETOS (23/12/2026): lo sabe sin tener que preguntar los horarios
+    const completos = tipoLinea === 'pedidos' ? (await leerRepartos(this.db)).dias : [];
+    if (completos.length) system.push({ type: 'text', text: `REPARTOS COMPLETOS. ${completos.map(textoRepartosCompletos).join(' ')} Si preguntan por un envío para ese día o lo piden, decí eso en una línea y ofrecé retirarlo en la sucursal Saint Thomas. No prometas consultarlo ni hacer una excepción. El pedido va igual con preparar_pedido, con esa fecha: el sistema lo arma para retirar.` });
 
     // Información vigente de la línea (campañas, eventos, avisos del momento):
     // la carga la dirección en las notas de la línea y Emilia la conoce sin
@@ -2658,7 +2663,7 @@ export class BotService {
               // lo que no hay frena solo si todavía no se lo dijo (Nacho, 5/12/2026: el Chandon ya lo sabía)
               || (prep.faltaAlgoNuevo ? 'hay algo que no tenemos y no se lo dijimos' : '')
               || (prep.avisoFecha ? 'la fecha no se pudo tomar' : '')
-              || (prep.pasoARetiro ? 'no llega al mínimo del envío' : '')
+              || (prep.pasoARetiro ? 'el envío pasó a retiro (mínimo o repartos completos)' : '')
               || (prep.faltaLaEntrega ? 'falta saber si retira o se lo enviamos, o la dirección' : '')
               || (prep.faltaElNombre ? 'falta saber a nombre de quién va' : '')
               || (await this.frenoParaConfirmarSolo(linea, telefono));
@@ -2802,7 +2807,7 @@ export class BotService {
           }
           // la cotización había vencido y al recotizar cambió el precio: va el resumen nuevo, una vez
           if ((out as any)?.recotizado) {
-            out = { ...(out as any), aviso: 'La cotización había vencido y al recotizarla cambió el precio o el pedido: al cliente le va el resumen nuevo con «¿Lo confirmo?». No crees el pedido en este turno.' };
+            out = { ...(out as any), aviso: 'La cotización había vencido y al recotizarla cambió el precio o el pedido, o los repartos de ese día ya están completos y pasó a retiro: al cliente le va el resumen nuevo con «¿Lo confirmo?». No crees el pedido en este turno.' };
             if (ctx.fija) { ctx.fija.texto = conDatosDePago((out as any).respuesta, ctx.fija.datosPago); ctx.fija.operacion = true; }
             break;
           }
@@ -3739,6 +3744,10 @@ export class BotService {
       fecha = '';
     }
     const franja = ['mañana','tarde'].includes(input.entrega_franja) ? input.entrega_franja : null;
+    // LOS REPARTOS DE ESE DÍA YA ESTÁN COMPLETOS (Leandro, 23/12/2026): como el que no llega al mínimo,
+    // el resumen va para retirar y lo dice en una línea
+    const completoEseDia = tipo === 'pickup' ? null : diaCompleto(await leerRepartos(this.db), fecha);
+    if (completoEseDia) tipo = 'pickup';
     const nombrar = (r: any) => `${nombreConPersonas(String(r.nombre), r.picanPersonas)}${r.aclaracion ? ` (${r.aclaracion})` : ''}`;
     const lineaTotal = `Total: $${pesos(cot.total)}`;
     // (3/12/2026) corto: el detalle de los rubros del descuento no va en el pedido
@@ -3754,7 +3763,7 @@ export class BotService {
     const lineaEntrega = sinDecirLaEntrega ? null : tipo === 'domicilio'
       ? (faltaLaDireccion ? `Envío sin cargo. Pasame la dirección de entrega.${nombre ? ` Recibe ${nombre}.` : ''}` : `Envío sin cargo a ${direccion}.${nombre ? ` Recibe ${nombre}.` : ''}`)
       : `Retiro en la sucursal Saint Thomas.${nombre ? ` Retira ${nombre}.` : ''}`;
-    const lineaMinimo = noLlegaAlEnvio ? `El envío es para pedidos desde $${pesos(envioMinimo())}: queda para retirar.` : null;
+    const lineaMinimo = noLlegaAlEnvio ? `El envío es para pedidos desde $${pesos(envioMinimo())}: queda para retirar.` : completoEseDia ? textoRepartosCompletos(completoEseDia) : null;
     // el día como se dice («lunes 7/12»), nunca «2026-12-07» (Caro, 6/12/2026)
     const lineaFecha = fecha ? `Entrega: ${diaLegible(fecha)}${franja ? ' por la ' + franja : ''}.` : null;
     // la forma de pago queda en las notas para el local, pero no se le repite al cliente (10/10/2026)
@@ -3844,7 +3853,7 @@ export class BotService {
       ...(faltaAlgoNuevo ? { faltaAlgoNuevo: true } : {}),
       // el pedido que el cliente ya había visto y lo que cambió (para confirmar el sí con un cambio, 5/12/2026)
       ...(anterior && lineasDelCambio ? { anterior: { id: anterior.id, total: Number(anterior.total) }, cambio: cambioConfirmado } : {}),
-      ...(noLlegaAlEnvio ? { pasoARetiro: true } : {}),
+      ...(noLlegaAlEnvio || completoEseDia ? { pasoARetiro: true } : {}),
       ...(faltaLaDireccion || sinDecirLaEntrega ? { faltaLaEntrega: true } : {}),
       ...(completaLaEntrega ? { completaLaEntrega: true } : {}),
       ...(sinNombre ? { faltaElNombre: true } : {}),
@@ -3932,6 +3941,9 @@ export class BotService {
       // (editar_pedido) y Envíos lo ve. Antes quedaba una nota al equipo para cambiarlo a mano, que nadie
       // podía hacer, y al cliente le llegaba «está listo para retirar».
       if (tipo === 'domicilio' && !esEnvio) {
+        // los repartos de ese día ya están completos (23/12/2026)
+        const completo = diaCompleto(await leerRepartos(this.db), campos.entrega_fecha ?? ped.entrega_fecha);
+        if (completo) return { out: { ok: true, codigo, aviso: 'Los repartos de ese día ya están completos: sigue para retirar. La respuesta la arma el sistema.' }, respuesta: `${textoRepartosCompletos(completo)} El pedido ${codigo} queda para retirar en la sucursal Saint Thomas.` };
         // sin dirección: la de su último envío; si no hay, se le pide (sigue para retirar hasta que la pase)
         if (!/[a-záéíóúñ]/i.test(direccion) || !/\d/.test(direccion)) direccion = String((await this.identificarCliente(telefono).catch(() => null as any))?.ultimoEnvio?.direccion ?? '').trim();
         if (!direccion) return { out: { ok: true, codigo, aviso: `Pidió envío y falta la dirección: el pedido ${codigo} sigue para retirar hasta que la pase. La respuesta la arma el sistema.` }, respuesta: PIDE_LA_DIRECCION };
@@ -3943,6 +3955,11 @@ export class BotService {
         // a retiro solo si ELLA lo pide: un «pickup» del modelo por costumbre no le saca el envío
         if (pideRetirar(textoCliente)) campos.canal = 'pickup';
       } else if (tipo === 'domicilio' && direccion && esEnvio && !igual(direccion, ped.destino_direccion)) campos.destino_direccion = direccion;
+      // un envío que quiere pasar a un día con los repartos completos (23/12/2026): no se mueve solo
+      if (esEnvio && campos.entrega_fecha && campos.canal !== 'pickup') {
+        const completo = diaCompleto(await leerRepartos(this.db), campos.entrega_fecha);
+        if (completo) return { out: { ok: true, codigo, aviso: 'Los repartos de ese día ya están completos: el pedido no cambió. Si dice que lo retira, preparar_pedido con tipo pickup y esa fecha. La respuesta la arma el sistema.' }, respuesta: `${textoRepartosCompletos(completo)} El pedido ${codigo} sigue como estaba. Si preferís pasar a buscarlo, decime «lo retiro» y lo cambio.` };
+      }
       const nota = notasSinPagado(campoLimpio(input?.notas));
       const notaNueva = nota && !String(ped.notas ?? '').toLowerCase().includes(nota.toLowerCase()) ? nota : '';
       if (notaNueva) campos.notas = [String(ped.notas ?? '').trim(), notaNueva].filter(Boolean).join(' · ').slice(0, 2000);
@@ -4095,6 +4112,17 @@ export class BotService {
         const { data: difusion, error: eDifusion } = await this.db.from('bot_envios').select('waha_id').eq('telefono', dto.telefono)
           .in('origen', ['difusion', 'programado']).gte('creado_en', corte).limit(1);
         if (eDifusion || (Array.isArray(difusion) ? difusion.length : difusion)) throw new BadRequestException('NO se creó el pedido: después del resumen le llegó una difusión o un mensaje programado (o no se pudo verificar); el «sí» puede ser a eso. Preguntale si confirma el pedido.');
+      }
+      // EL SÍ A UN ENVÍO PARA UN DÍA QUE YA ESTÁ COMPLETO (23/12/2026: el resumen es de antes): va el
+      // resumen nuevo, para retirar, y se confirma con ese
+      if (q && !error && q.tipo === 'domicilio' && diaCompleto(await leerRepartos(this.db), q.entrega_fecha)) {
+        const nueva: any = await this.prepararPedido(dto.telefono, lineaDelPedido, {
+          tipo: q.tipo, nombre: q.nombre ?? '', direccion: q.direccion ?? '', notas: q.notas ?? '',
+          entrega_fecha: q.entrega_fecha ?? '', entrega_franja: q.entrega_franja ?? '',
+          items: ((q.items ?? []) as any[]).map((r) => ({ sku: String(r.sku), cantidad: Number(r.cantidad), ...(r.aclaracion ? { aclaracion: String(r.aclaracion) } : {}) })),
+        }, undefined, undefined, undefined, undefined, { completo: true });
+        this.log.log(`el sí de ${dto.telefono} era a un envío para un día con los repartos completos: va el resumen para retirar`);
+        return { recotizado: true, cotizacionId: nueva.cotizacionId, total: Number(nueva.total), ...(nueva.totalEfectivo ? { totalEfectivo: nueva.totalEfectivo } : {}), renglones: nueva.renglones, respuesta: nueva.resumen } as any;
       }
       const edad = q ? Date.now() - new Date(q.creada_en).getTime() : Infinity;
       const hoyBA = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());

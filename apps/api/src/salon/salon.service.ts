@@ -720,7 +720,7 @@ export class SalonService {
     const { error: e2 } = await this.db
       .from('pedidos')
       // con armador nuevo, la devolución anterior deja de mostrarse (21/11/2026)
-      .update({ asignado_a: usuarioId, asignado_en: ahora, asignado_por: quien.sub ?? null, preparado_por: usuarioId, armado_terminado_en: null, devuelto_por: null, devuelto_en: null, devuelto_motivo: null })
+      .update({ asignado_a: usuarioId, asignado_en: ahora, asignado_por: quien.sub ?? null, preparado_por: usuarioId, armado_terminado_en: null, armado_empezado_en: null, devuelto_por: null, devuelto_en: null, devuelto_motivo: null })
       .eq('id', pedidoId);
     if (e2) throw new BadRequestException(e2.message);
     // CADA PEDIDO, AL CELULAR DE QUIEN LO ARMA (Leandro, 16/11/2026): sale por la
@@ -756,7 +756,7 @@ export class SalonService {
   async misPedidos(quien: Usuario, todos = false) {
     let q = this.db
       .from('pedidos')
-      .select(`id, estado, canal, origen, qr_retiro, notas, creado_en, asignado_a, asignado_en, asignado_por, sucursal_id, contacto_nombre, reserva_stock,
+      .select(`id, estado, canal, origen, qr_retiro, notas, creado_en, asignado_a, asignado_en, asignado_por, armado_empezado_en, sucursal_id, contacto_nombre, reserva_stock,
         contacto_telefono, destino_direccion, entrega_fecha, entrega_franja, forma_pago, pagado_en, tiendanube_order_id,
         cliente:clientes(nombre, telefono), sucursal:sucursales(nombre),
         items:pedidos_items(producto_id, cantidad, reservado, producto:productos(sku, nombre))`)
@@ -822,6 +822,10 @@ export class SalonService {
         asignadoA: p.asignado_a,
         asignadoNombre: nombres.get(p.asignado_a) ?? null,
         asignadoEn: p.asignado_en,
+        // el tablero de fiambrería (23/12/2026): para qué día es y si ya lo empezaron
+        entregaFecha: p.entrega_fecha ? String(p.entrega_fecha).slice(0, 10) : null,
+        entregaFranja: p.entrega_franja ?? null,
+        empezadoEn: p.armado_empezado_en ?? null,
         // a quién preguntarle: quien se lo asignó
         asignadoPorNombre: p.asignado_por ? nombres.get(p.asignado_por) ?? null : null,
         mensajes: ((mensajes ?? []) as any[]).filter((m) => m.pedido_id === p.id).map((m) => mensajeLegible(m, nombres)),
@@ -979,6 +983,20 @@ export class SalonService {
     const { error } = await this.db.from('pedidos_carro').delete().eq('id', cargaId).eq('pedido_id', pedidoId);
     if (error) throw new BadRequestException(error.message);
     return { ok: true };
+  }
+
+  /**
+   * «Empezar» en el tablero de fiambrería (Leandro, 23/12/2026: «como mc donalds»): el pedido pasa a
+   * «Preparando» en todas las pantallas. Si nadie de fiambrería lo había tomado, queda tomado: es lo
+   * mismo que «Lo preparo» y la ventana deja de sonar. Con `volver`, vuelve a «Para hacer».
+   */
+  async empezar(pedidoId: string, volver: boolean, quien: Usuario) {
+    await this.pedidoDelArmado(pedidoId, quien);
+    const ahora = new Date().toISOString();
+    const { error } = await this.db.from('pedidos').update({ armado_empezado_en: volver ? null : ahora }).eq('id', pedidoId);
+    if (error) throw new BadRequestException(this.faltaMigracion(error.message));
+    if (!volver && rolesDe(quien as any).includes('fiambreria')) await this.fiambreriaPreparo(pedidoId, quien);
+    return { ok: true, empezadoEn: volver ? null : ahora };
   }
 
   /** «Terminé»: queda la hora y el pedido pasa a listo. */

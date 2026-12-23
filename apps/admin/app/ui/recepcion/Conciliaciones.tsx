@@ -290,7 +290,7 @@ function TarjetaConciliacion({ t, elegida, ocupado, acciones: a, alElegir }: { t
             <p className="break-words text-sm font-semibold text-tinta">Remito {t.remito.numero ?? 'sin número'}</p>
             <p className="text-xs text-tinta/70">{t.remito.orden ? `Orden #${t.remito.orden}, ` : ''}{cuantos(t.remito.items.length, 'producto')}</p>
             <p className="text-xs text-tinta/60">{t.remito.quien ? nombrePropio(t.remito.quien) : 'Sin nombre'}{t.remito.sinPrecio ? ', entró sin precio' : `, ${pesos(t.remito.total)}`}</p>
-            {t.remito.pago && <p className="text-xs text-tinta/70">{t.remito.pago.texto}: <span className="importe">{pesos(t.remito.pago.monto, { decimales: true })}</span></p>}
+            {t.remito.pago && <p className="text-xs text-tinta/70">{t.remito.pago.texto}{t.remito.pago.forma !== 'produccion_propia' && <>: <span className="importe">{pesos(t.remito.pago.monto, { decimales: true })}</span></>}</p>}
           </Mitad>
         ) : <p className="rounded-lg border border-dashed border-black/20 px-3 py-3 text-center text-sm text-tinta/60">Falta el remito con el que entró la mercadería</p>}
         comprobante={t.comprobante ? (
@@ -421,7 +421,7 @@ async function verFotoRemito(id: string) {
 function QueTiene({ t, distintos, sinResolver }: { t: Tarjeta; distintos: number; sinResolver: number }) {
   const [tono, texto] = t.alertas.length ? ['error', 'Puede sobrar stock'] as const
     : t.estado === 'lista' ? ['ok', t.revisada ? 'Revisada' : 'Coincide todo'] as const
-      : t.estado === 'sin_factura' ? ['neutro', t.remito?.porRemito ? (t.remito.pago?.forma === 'a_pagar' ? 'Por remito, a pagar' : 'Por remito, pagado') : t.remito?.marcadoSinFactura ? 'No va a venir' : 'Nunca facturó'] as const
+      : t.estado === 'sin_factura' ? ['neutro', t.remito?.porRemito ? (t.remito.pago?.forma === 'a_pagar' ? 'Por remito, a pagar' : t.remito.pago?.forma === 'produccion_propia' ? 'Producción propia' : 'Por remito, pagado') : t.remito?.marcadoSinFactura ? 'No va a venir' : 'Nunca facturó'] as const
         : t.clase === 'factura' ? ['atencion', 'Falta cruzarla'] as const
           : sinResolver ? ['atencion', 'Sin reconocer'] as const
             : distintos ? ['atencion', cuantos(distintos, 'diferencia')] as const

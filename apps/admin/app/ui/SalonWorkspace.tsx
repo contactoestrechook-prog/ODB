@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Aviso, Boton, Pestanas } from './kit';
 import { Armar } from './salon/Armar';
+import { CocinaFiambreria } from './salon/CocinaFiambreria';
 import { Stock } from './salon/Stock';
 import { RecibirMercaderia } from './recepcion/RecibirMercaderia';
 import { HuevosFiambreria, useHuevosPorRecibir } from './salon/Huevos';
@@ -46,6 +47,7 @@ export function SalonWorkspace({ pestanas, proveedores, sucursales, sucursalProp
   const [porRecibir, setPorRecibir] = useHuevosPorRecibir(conHuevos && vista !== 'huevos');
   const conEntregar = pestanas.includes('entregar');
   const [paraEntregar, errorEntregar, recargarEntregar] = useParaEntregar(conEntregar);
+  const cocina = conEntregar && !verTodos;
   return (
     <div className="space-y-5">
       <Pestanas<PestanaSalon>
@@ -68,7 +70,11 @@ export function SalonWorkspace({ pestanas, proveedores, sucursales, sucursalProp
           Contalos y tocá «Recibí».
         </Aviso>
       )}
-      {vista === 'armar' && <Armar verTodos={verTodos} miId={miId} sucursales={sucursales} onCuenta={setPendientes} irAStock={pestanas.includes('stock') ? () => setVista('stock') : undefined} />}
+      {/* fiambrería: el tablero Para hacer → Preparando → Listos (Leandro, 23/12/2026: «como mc donalds») */}
+      {vista === 'armar' && cocina && (
+        <CocinaFiambreria miId={miId} listos={paraEntregar} recargarListos={recargarEntregar} onCuenta={setPendientes} irAProduccion={() => setVista('produccion')} />
+      )}
+      {vista === 'armar' && !cocina && <Armar verTodos={verTodos} miId={miId} sucursales={sucursales} onCuenta={setPendientes} irAStock={pestanas.includes('stock') ? () => setVista('stock') : undefined} />}
       {vista === 'armar' && conEntregar && <ParaOtroDia />}
       {vista === 'entregar' && <ParaEntregarFiambreria lista={paraEntregar} error={errorEntregar} recargar={recargarEntregar} />}
       {vista === 'armados' && <Armados />}

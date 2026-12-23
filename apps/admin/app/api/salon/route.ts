@@ -65,6 +65,7 @@ export async function POST(req: Request) {
     // + aprender: un código que el sistema no conocía (20/11/2026)
     case 'carro': return reenviar(`/salon/pedidos/${id(b.pedidoId)}/carro`, cuerpo({ codigo: b.codigo, productoId: b.productoId, cantidad: b.cantidad, aprender: b.aprender === true }));
     case 'sacar': return reenviar(`/salon/pedidos/${id(b.pedidoId)}/carro/${id(b.cargaId)}`, { method: 'DELETE' });
+    case 'empezar': return reenviar(`/salon/pedidos/${id(b.pedidoId)}/empezar`, cuerpo({ volver: b.volver === true }));
     case 'terminar': return reenviar(`/salon/pedidos/${id(b.pedidoId)}/terminar`, cuerpo({}));
     // falta stock al armar (19/11/2026)
     // + variedades / avisar (20/11/2026: «no hay ese sabor, y cuáles sí»)

@@ -70,7 +70,7 @@ export function SumarPorRemito({ proveedores, sucursales, sucursalInicial, onCer
   useEffect(() => {
     fetch('/api/sumar-por-remito?recurso=opciones', { cache: 'no-store' })
       .then(async (r) => (r.ok ? r.json() : { cajas: [], cajaDueno: false }))
-      .then((d) => setOpciones({ cajas: Array.isArray(d?.cajas) ? d.cajas : [], cajaDueno: !!d?.cajaDueno }))
+      .then((d) => setOpciones({ cajas: Array.isArray(d?.cajas) ? d.cajas : [], cajaDueno: !!d?.cajaDueno, produccionPropia: d?.produccionPropia }))
       .catch(() => setOpciones({ cajas: [], cajaDueno: false }));
   }, []);
 
@@ -158,6 +158,12 @@ export function SumarPorRemito({ proveedores, sucursales, sucursalInicial, onCer
     setPreparandoFoto(false);
   };
 
+  // lo que se hace en ODB no se le compra a nadie: entra sin costo y sin decir cómo se pagó
+  // (Leandro, 23/12/2026). La API y la base miran lo mismo.
+  const proveedorPropio = !!proveedorId && !!opciones?.produccionPropia?.proveedores.includes(proveedorId);
+  const esPropio = (sku: string) => proveedorPropio || !!opciones?.produccionPropia?.skus.includes(sku);
+  const sinPago = proveedorPropio || (renglones.length > 0 && renglones.every((r) => esPropio(r.sku)));
+
   // lo que falta, cada cosa en su renglón
   const faltan: string[] = [
     ...(!proveedor ? ['Elegí el proveedor, o «Sin proveedor»'] : []),
@@ -165,9 +171,9 @@ export function SumarPorRemito({ proveedores, sucursales, sucursalInicial, onCer
     ...(!renglones.length ? ['Agregá al menos un producto'] : []),
     ...renglones.flatMap((r) => [
       ...(!(Number(cantidadDe(r.cantidad)) > 0) ? [`${r.nombre}: falta la cantidad`] : []),
-      ...(costoDe(r.costo) == null ? [`${r.nombre}: falta el costo`] : []),
+      ...(costoDe(r.costo) == null && !(esPropio(r.sku) && r.costo.trim() === '') ? [`${r.nombre}: falta el costo`] : []),
     ]),
-    ...faltaDelPago(pago, total, opciones),
+    ...(sinPago ? [] : faltaDelPago(pago, total, opciones)),
   ];
 
   const enviar = async (permitirDuplicado = false) => {
@@ -184,7 +190,7 @@ export function SumarPorRemito({ proveedores, sucursales, sucursalInicial, onCer
         vencimiento: r.vencimiento || undefined,
       })),
       recepcionIds: sinProveedor ? [] : elegidas.filter((id) => deEstaSucursal.some((r) => r.id === id)),
-      pago: pagoParaEnviar(pago, total),
+      pago: sinPago ? undefined : pagoParaEnviar(pago, total),
       permitirDuplicado,
     };
     try {
@@ -232,10 +238,10 @@ export function SumarPorRemito({ proveedores, sucursales, sucursalInicial, onCer
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
             <dt className="text-tinta/70">Total de los renglones</dt><dd className="importe text-right font-semibold text-tinta">{pesos(listo.total, { decimales: true })}</dd>
             <dt className="text-tinta/70">Cómo se pagó</dt><dd className="text-right text-tinta">{listo.pago.texto}</dd>
-            <dt className="text-tinta/70">{listo.pago.forma === 'a_pagar' ? 'Queda a pagar' : 'Se pagó'}</dt><dd className="importe text-right font-semibold text-tinta">{pesos(listo.pago.monto, { decimales: true })}</dd>
+            {listo.pago.forma !== 'produccion_propia' && <><dt className="text-tinta/70">{listo.pago.forma === 'a_pagar' ? 'Queda a pagar' : 'Se pagó'}</dt><dd className="importe text-right font-semibold text-tinta">{pesos(listo.pago.monto, { decimales: true })}</dd></>}
           </dl>
           {listo.recepcionesCerradas > 0 && <p className="text-sm text-tinta/70">{listo.recepcionesCerradas === 1 ? 'La recepción de la puerta quedó cerrada con este remito.' : `${cuantos(listo.recepcionesCerradas, 'recepción', 'recepciones')} de la puerta quedaron cerradas con este remito.`}</p>}
-          <p className="text-sm text-tinta/70">Queda como «por remito, sin factura». Si un día llega la factura, al cargarla se cruza con este remito y no vuelve a sumar.</p>
+          {listo.pago.forma !== 'produccion_propia' && <p className="text-sm text-tinta/70">Queda como «por remito, sin factura». Si un día llega la factura, al cargarla se cruza con este remito y no vuelve a sumar.</p>}
         </div>
       </Modal>
     );
@@ -364,7 +370,7 @@ export function SumarPorRemito({ proveedores, sucursales, sucursalInicial, onCer
                   <span className="min-w-0 break-words text-tinta">
                     {conCodigo(r.nombre, r)}
                     <span className="block text-xs text-tinta/60">
-                      {cant > 0 && costo > 0 ? <>{cant.toLocaleString('es-AR')} × {pesos(costo, { decimales: true })} = <span className="importe">{pesos(cant * costo, { decimales: true })}</span></> : info?.ultimoCosto ? `último costo ${pesos(info.ultimoCosto, { decimales: true })}` : 'escribí el costo del remito'}
+                      {cant > 0 && costo > 0 ? <>{cant.toLocaleString('es-AR')} × {pesos(costo, { decimales: true })} = <span className="importe">{pesos(cant * costo, { decimales: true })}</span></> : info?.ultimoCosto ? `último costo ${pesos(info.ultimoCosto, { decimales: true })}` : esPropio(r.sku) ? 'el costo es opcional' : 'escribí el costo del remito'}
                       {venta != null && ` · vende ${pesos(venta)}`}
                     </span>
                   </span>
@@ -377,7 +383,7 @@ export function SumarPorRemito({ proveedores, sucursales, sucursalInicial, onCer
                   <input inputMode="decimal" value={r.cantidad} onChange={(e) => cambiarRenglon(i, { cantidad: e.target.value.replace(/[^\d.,]/g, '') })} onFocus={(e) => e.target.select()} aria-label={`Cantidad de ${r.nombre}`} className={CAMPO_FILA} />
                 </label>
                 <label className="md:w-28"><span className={ROTULO_FILA}>Costo $</span>
-                  <input inputMode="decimal" value={r.costo} placeholder={info?.ultimoCosto ? montoParaCampo(info.ultimoCosto) : 'costo'} onChange={(e) => cambiarRenglon(i, { costo: conPuntos(e.target.value) })} aria-label={`Costo de ${r.nombre}`} className={CAMPO_FILA} />
+                  <input inputMode="decimal" value={r.costo} placeholder={info?.ultimoCosto ? montoParaCampo(info.ultimoCosto) : esPropio(r.sku) ? 'opcional' : 'costo'} onChange={(e) => cambiarRenglon(i, { costo: conPuntos(e.target.value) })} aria-label={`Costo de ${r.nombre}`} className={CAMPO_FILA} />
                 </label>
                 {!sinProveedor && (
                   <label className="md:w-24"><span className={ROTULO_FILA}>Remarc. %</span>
@@ -404,7 +410,14 @@ export function SumarPorRemito({ proveedores, sucursales, sucursalInicial, onCer
 
         {/* 4. cómo se pagó */}
         <section className="rounded-2xl border border-black/[0.06] p-3 sm:p-4">
-          <ComoSePago valor={pago} onCambiar={setPago} total={total} opciones={opciones} sucursalId={sucursalId} />
+          {sinPago ? (
+            <>
+              <h3 className="text-base font-semibold text-tinta">Producción propia</h3>
+              <p className="mt-1 text-sm text-tinta/70">Se hizo en ODB: no hay nada que pagar y el costo es opcional.</p>
+            </>
+          ) : (
+            <ComoSePago valor={pago} onCambiar={setPago} total={total} opciones={opciones} sucursalId={sucursalId} />
+          )}
         </section>
 
         {error && (

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { cantidadLegible, haceCuanto } from '../lib/pedidos';
+import { EVENTO_TABLERO, enElTablero } from '../lib/cocina';
 import { esRutaDeAcceso, llevaFlotantes } from '../lib/rutas';
 import { alCambiarAudio, audioActivo, prepararAudio } from '../lib/alarma-pedido';
 import { useAlarmaHastaQueSeAtienda } from '../lib/usar-alarma';
@@ -74,6 +75,14 @@ export function AvisoFiambreria() {
   const [mensaje, setMensaje] = useState<{ texto: string; ok: boolean } | null>(null);
   const [sinSonido, setSinSonido] = useState(false);
   const [, setReloj] = useState(0);
+  // lo que ya se ve en el tablero de fiambrería no se repite en la ventana verde (23/12/2026)
+  const [tablero, setTablero] = useState<string[]>([]);
+  useEffect(() => {
+    const oir = () => setTablero(enElTablero());
+    oir();
+    window.addEventListener(EVENTO_TABLERO, oir);
+    return () => window.removeEventListener(EVENTO_TABLERO, oir);
+  }, []);
   const apagado = useRef(false);
   const vistos = useRef<Set<string>>(new Set());
 
@@ -115,7 +124,7 @@ export function AvisoFiambreria() {
 
   const ahora = Date.now();
   // esconder 10 minutos solo vale para lo que ya estoy preparando: lo que nadie tomó no se esconde ni se calla
-  const visibles = partes.filter((p) => !(p.mio && pospuestos[p.id] && pospuestos[p.id] > ahora) && !(p.mio && listos[p.id]));
+  const visibles = partes.filter((p) => !(p.mio && pospuestos[p.id] && pospuestos[p.id] > ahora) && !(p.mio && (listos[p.id] || tablero.includes(p.id))));
   // primero lo que nadie tomó (suena); después lo que estoy preparando
   const porTomar = visibles.filter((p) => !p.mio);
   const ordenados = [...porTomar, ...visibles.filter((p) => p.mio)];

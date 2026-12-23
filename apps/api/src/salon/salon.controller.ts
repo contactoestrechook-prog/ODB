@@ -194,6 +194,13 @@ export class SalonController {
     return this.salon.consultas(req.usuario ?? {});
   }
 
+  // «Empezar» / «Volver a Para hacer» en el tablero de fiambrería (23/12/2026)
+  @Roles('op_salon', 'deposito', 'cajero', 'gerente', 'dueno')
+  @Post('pedidos/:id/empezar')
+  empezar(@Param('id') id: string, @Body() dto: { volver?: boolean }, @Req() req: any) {
+    return this.salon.empezar(id, dto?.volver === true, req.usuario ?? {});
+  }
+
   @Roles('op_salon', 'deposito', 'cajero', 'gerente', 'dueno')
   @Post('pedidos/:id/terminar')
   terminar(@Param('id') id: string, @Req() req: any) {

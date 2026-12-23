@@ -16,6 +16,14 @@ export const NOMBRE_DEL_MEDIO: Record<string, string> = {
 export type PagoPedido = { forma?: unknown; monto?: unknown; medio?: unknown; nota?: unknown; sesionId?: unknown };
 export type PagoRevisado = { forma: FormaDePago; monto: number; medio: MedioOtro | null; nota: string | null; sesionId: string | null };
 
+/**
+ * El proveedor con el que se carga lo que se hace en ODB («Produccion Propia ODB»). Eso no se le
+ * compra a nadie: entra sin costo y sin decir cómo se pagó (Leandro, 23/12/2026). La base mira lo
+ * mismo (db/migracion-produccion-propia-sin-pago.sql).
+ */
+export const esProveedorPropio = (nombre: unknown) =>
+  /produccion\s+propia/.test(String(nombre ?? '').toLowerCase().replace(/ó/g, 'o'));
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** «¿Cómo se pagó?»: lo que falta, en castellano, o el pago listo para la base. */
@@ -81,6 +89,7 @@ export function motivosDelPago(r: { numero?: string | null; proveedor: string | 
 export function textoDelPago(p: { forma?: string | null; medio?: string | null; caja?: string | null; nota?: string | null }): string {
   switch (p.forma) {
     case 'a_pagar': return 'Queda a pagar';
+    case 'produccion_propia': return 'Producción propia: no se paga';
     case 'caja': return p.caja ? `En efectivo de la ${p.caja}` : 'En efectivo de una caja';
     case 'caja_dueno': return 'Lo pagó el dueño (caja del dueño)';
     case 'otro': return p.medio === 'otro' ? `Con otro medio${p.nota ? `: ${p.nota}` : ''}` : `Con ${NOMBRE_DEL_MEDIO[p.medio ?? ''] ?? 'otro medio'}`;

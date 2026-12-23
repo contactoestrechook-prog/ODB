@@ -119,7 +119,7 @@ function reloj(desde: string, ahora: number) {
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 }
 
-export function ArmadoPantalla({ p, ahora, onVolver, onTerminado, onDevuelto, onCambio, enviar }: {
+export function ArmadoPantalla({ p, ahora, onVolver, onTerminado, onDevuelto, onCambio, enviar, conCamara = true }: {
   p: PedidoArmado;
   ahora: number;
   onVolver: () => void;
@@ -129,6 +129,8 @@ export function ArmadoPantalla({ p, ahora, onVolver, onTerminado, onDevuelto, on
   onTerminado: (texto: string) => void;
   onCambio: () => Promise<void>;
   enviar: (cuerpo: Record<string, unknown>) => Promise<any>;
+  /** la compu de fiambrería no tiene cámara: abre sin ella (23/12/2026) */
+  conCamara?: boolean;
 }) {
   const [items, setItems] = useState(p.items);
   const [cargas, setCargas] = useState(p.cargas);
@@ -168,7 +170,7 @@ export function ArmadoPantalla({ p, ahora, onVolver, onTerminado, onDevuelto, on
     return () => { delete document.documentElement.dataset.armadoAbierto; window.removeEventListener(EVENTO_CUENTA, oir); };
   }, []);
   const respuestasSinVer = mensajes.filter((m) => m.lado === 'caja' && !m.vistoEn);
-  const [camara, setCamara] = useState(true);
+  const [camara, setCamara] = useState(conCamara);
   const [codigo, setCodigo] = useState('');
   // el último que se escaneó: si son varios (12 latas), se escanea UNO y se
   // completa con «Poner x 12» (Leandro, 19/11/2026: «cuando son 12 latas tiene

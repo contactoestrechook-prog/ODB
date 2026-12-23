@@ -370,4 +370,31 @@ await probar('nadie de afuera puede usar las funciones nuevas', async ({ q }) =>
   assert.equal((await q(`select has_function_privilege('service_role','sumar_por_remito(jsonb)','execute') p`))[0].p, true);
 });
 
+// PRODUCCIÓN PROPIA SIN COSTO NI PAGO (23/12/2026): la migración nueva va encima de la anterior
+const sinPago = readFileSync(join(aca, '../migracion-produccion-propia-sin-pago.sql'), 'utf8');
+const conPropia = async (db, exec) => {
+  await exec('alter table productos add column if not exists produccion_propia boolean not null default false');
+  await exec(`begin; ${sinPago} commit;`);
+};
+await probar('producción propia: suma sin pago, sin caja y sin deuda; lo comprado no puede usarla', async ({ q, sumar, stock, nada, db }) => {
+  await conPropia(db, (s) => db.exec(s));
+  const propia = { pago: { forma: 'produccion_propia', monto: 0 } };
+  await falla(sumar(propia), /Elegí cómo se pagó/);
+  await q('update productos set produccion_propia = true where id=$1', [pan]);
+  await falla(sumar({ ...propia, items: [{ producto_id: pan, cantidad: 1, costo_unitario: 0 }, { producto_id: medialuna, cantidad: 1, costo_unitario: 5 }] }), /Elegí cómo se pagó/);
+  await nada();
+  const r = await sumar({ ...propia, items: [{ producto_id: pan, cantidad: 20, costo_unitario: 0 }], items_precio: null });
+  assert.equal(await stock(pan), 20);
+  const [rem] = await q('select * from remitos where id=$1', [r.remito_id]);
+  assert.deepEqual([rem.estado, rem.pago_forma, rem.pago_monto, rem.pagado_en], ['sin_factura', 'produccion_propia', null, null]);
+  assert.equal((await q('select count(*)::int n from caja_movimientos'))[0].n, 0);
+  // por el proveedor, aunque el producto no esté marcado
+  await q(`update proveedores set razon_social='Producción Propia ODB' where id=$1`, [farina]);
+  await sumar({ ...propia, items: [{ producto_id: medialuna, cantidad: 3, costo_unitario: 0 }], items_precio: null });
+  assert.equal(await stock(medialuna), 3);
+  // las otras formas siguen pidiendo el monto
+  await falla(sumar({ pago: { forma: 'a_pagar', monto: 0 } }), /mayor a cero/);
+  assert.equal((await q(`select has_function_privilege('anon','sumar_por_remito(jsonb)','execute') p`))[0].p, false);
+});
+
 console.log(process.exitCode ? 'HAY FALLAS' : `${hechas} pruebas de la base: ok`);
