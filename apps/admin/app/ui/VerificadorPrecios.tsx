@@ -109,6 +109,7 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
   const [medida, setMedida] = useState<string>(MEDIDA_POR_DEFECTO);
   const [errorImp, setErrorImp] = useState('');
   const [ayudaImp, setAyudaImp] = useState(false);
+  const [conectando, setConectando] = useState(false);
   // qué dijo la impresora después de «imprimir prueba» ('mandada': una LE, que no contesta)
   const [prueba, setPrueba] = useState<EstadoZebra | 'mandada' | null>(null);
   // la etiqueta del producto, dibujada como va a salir impresa
@@ -216,8 +217,10 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
     setErrorImp('');
     setAyudaImp(false);
     setPrueba(null);
+    setConectando(true);
     try { setImpresora(await conectarImpresora(comoLE)); }
-    catch (e: any) { mostrarFalla(e, 'No pude conectar la impresora.'); }
+    catch (e: any) { setImpresora(impresoraConectada()); mostrarFalla(e, 'No pude conectar la impresora.'); }
+    finally { setConectando(false); }
   };
 
   // En la compu sin impresora Bluetooth elegida (o donde no hay Bluetooth), la
@@ -258,6 +261,15 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
       mostrarFalla(e, 'No pude imprimir la prueba.');
     }
   };
+
+  // Con un producto abierto va al lado de «Imprimir etiqueta»; sin producto, debajo
+  // de «conectar impresora» (hasta el 23/12/2026 ahí no se veía: fallaba y no decía nada).
+  const fallaImp = errorImp ? (
+    <Aviso tono="error" className="mt-3">
+      <span className="block">{errorImp}</span>
+      <span className="mt-1 block text-xs opacity-70">Este equipo: {navegador}.</span>
+    </Aviso>
+  ) : null;
 
   return (
     <div className="space-y-4">
@@ -302,8 +314,8 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
                 : equipo === 'compu' ? 'Imprime por la impresora de esta compu' : 'Impresora de etiquetas sin conectar'}
             </span>
             {puedeBluetooth && !faltaChrome && (
-              <Boton variante="fantasma" tamano="chico" onClick={() => vincularImpresora()}>
-                {impresora ? 'cambiar' : equipo === 'compu' ? 'usar una por Bluetooth' : 'conectar impresora'}
+              <Boton variante="fantasma" tamano="chico" disabled={conectando} onClick={() => vincularImpresora()}>
+                {conectando ? 'conectando…' : impresora ? 'cambiar' : equipo === 'compu' ? 'usar una por Bluetooth' : 'conectar impresora'}
               </Boton>
             )}
           </div>
@@ -324,6 +336,7 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
               </Boton>
             )}
           </div>
+          {!producto && fallaImp}
           {prueba && <ResultadoPrueba estado={prueba} />}
           {faltaChrome && (
             <Aviso
@@ -353,13 +366,14 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
                 ) : undefined
               }
             >
-              <span className="block">1. Prendé la Zebra y fijate que figure en Ajustes › Bluetooth, en «Dispositivos vinculados».</span>
+              <span className="block">1. Prendé la Zebra y fijate que figure en Ajustes › Bluetooth, en «Dispositivos vinculados». Con «Vinculado» alcanza: ahí no llega a decir «Conectado», la conexión se hace desde esta pantalla.</span>
               <span className="block">2. En la lista sale con ese mismo nombre (por ejemplo «ImpresoraPrecios») o con su número de serie, que empieza con XXQL. Tocala y después «Conectar».</span>
               {equipo === 'celular' ? (
                 <span className="block">3. Si la lista sale vacía, a Chrome le falta un permiso: Ajustes › Aplicaciones › Chrome › Permisos › Dispositivos cercanos › Permitir. Después volvé a tocar «conectar impresora».</span>
               ) : (
                 <span className="block">3. Si la lista sale vacía, la Zebra no está emparejada con esta compu: emparejala en Configuración › Bluetooth.</span>
               )}
+              <span className="block">4. Si aparece y no conecta, fijate en el menú Bluetooth de la Zebra: «Connected: yes» quiere decir que la tiene tomada otro equipo. Cerrá Precios en los demás, apagá y prendé la Zebra, y probá de nuevo.</span>
               <span className="mt-1 block text-xs opacity-70">Este equipo: {navegador}.</span>
             </Aviso>
           )}
@@ -491,12 +505,7 @@ export function VerificadorPrecios({ sucursales }: { sucursales: { id: string; n
                 Otro
               </Boton>
             </div>
-            {errorImp && (
-              <Aviso tono="error" className="mt-3">
-                <span className="block">{errorImp}</span>
-                <span className="mt-1 block text-xs opacity-70">Este equipo: {navegador}.</span>
-              </Aviso>
-            )}
+            {fallaImp}
           </Tarjeta>
 
           {/* Etiqueta: lo único que se ve al imprimir desde la PC (la misma que va a la Zebra),

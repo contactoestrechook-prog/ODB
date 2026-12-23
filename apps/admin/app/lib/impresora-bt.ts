@@ -118,7 +118,7 @@ async function abrir(puerto: any) {
     await puerto.open({ baudRate: 9600 });
   } catch (e: any) {
     if (e?.name === 'InvalidStateError') return; // ya estaba abierto
-    throw new Error('No pude conectar con la impresora. Fijate que esté prendida y a menos de 10 metros.');
+    throw new Error('No pude conectar con la impresora. Fijate que esté prendida y cerca. Si en la Zebra, en el menú Bluetooth, dice «Connected: yes», la tiene tomada otro equipo: cerrá Precios en los demás celulares y compus, apagá y prendé la Zebra, y probá de nuevo.');
   }
 }
 
@@ -157,6 +157,49 @@ function escuchar(c: ConexionSerie) {
       if (c.lector === lector) c.lector = null;
     }
   })();
+}
+
+/**
+ * La Zebra clásica atiende a un equipo por vez. Precios dejaba el puerto abierto
+ * mientras la pantalla siguiera abierta, y así un celular se la tapaba a los demás
+ * (23/12/2026: la Zebra decía «Connected: yes» y el Android no conectaba). Ahora se
+ * suelta sola a los segundos de no usarla, o al salir de la pantalla; sigue elegida
+ * y se vuelve a abrir con la próxima etiqueta.
+ */
+const SOLTAR_MS = 15000;
+let enUso = 0;
+let reloj: ReturnType<typeof setTimeout> | null = null;
+let soltando: Promise<void> | null = null;
+
+function soltar() {
+  if (reloj) clearTimeout(reloj);
+  reloj = null;
+  const c = conexion;
+  if (enUso > 0 || soltando || c?.tipo !== 'serie' || !c.puerto.writable) return;
+  c.zplPuesto = false; // en el medio la puede usar otro equipo
+  soltando = cerrarSerie(c).then(() => espera(600)).finally(() => { soltando = null; });
+}
+
+/** Hace algo con la impresora sin que se suelte en el medio; al terminar, arranca la cuenta. */
+async function usando<T>(tarea: () => Promise<T>): Promise<T> {
+  enUso++;
+  if (reloj) clearTimeout(reloj);
+  reloj = null;
+  try {
+    if (soltando) await soltando;
+    return await tarea();
+  } finally {
+    enUso--;
+    if (enUso === 0) {
+      if (reloj) clearTimeout(reloj);
+      reloj = setTimeout(soltar, SOLTAR_MS);
+    }
+  }
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => { if (document.hidden) soltar(); });
+  window.addEventListener('pagehide', soltar);
 }
 
 async function abrirSerie(c: ConexionSerie) {
@@ -234,7 +277,14 @@ async function conectarSerie(): Promise<string> {
   }
   conexion = null;
   const c = nuevaConexionSerie(puerto, 'Zebra');
-  await abrirSerie(c);
+  try {
+    await abrirSerie(c);
+  } catch {
+    // el primer intento por Bluetooth clásico a veces falla: se prueba una vez más
+    await cerrarSerie(c);
+    await espera(1000);
+    await abrirSerie(c);
+  }
   const modelo = await preguntar(c, 'device.product_name');
   c.nombre = modelo ? `Zebra ${modelo}` : 'Zebra';
   conexion = c;
@@ -301,7 +351,7 @@ async function conectarLE(): Promise<string> {
  * navegador lo maneja; `comoLE` abre la lista de Bluetooth LE (la Urovo K419).
  */
 export async function conectarImpresora(comoLE = false): Promise<string> {
-  if (!comoLE && haySerie()) return conectarSerie();
+  if (!comoLE && haySerie()) return usando(conectarSerie);
   if (hayBluetooth()) return conectarLE();
   throw new Error('Este navegador no maneja Bluetooth. Usá Chrome en el equipo de mano.');
 }
@@ -365,6 +415,10 @@ export type EstadoZebra = { papel: string | null; tapa: string | null; idioma: s
  * qué idioma quedó. Con una impresora Bluetooth LE no se pregunta nada.
  */
 export async function imprimirPrueba(anchoMm: number, altoMm: number, dibujo: Mapa): Promise<EstadoZebra | null> {
+  return usando(() => mandarPrueba(anchoMm, altoMm, dibujo));
+}
+
+async function mandarPrueba(anchoMm: number, altoMm: number, dibujo: Mapa): Promise<EstadoZebra | null> {
   await enviar(zplPrueba(anchoMm, altoMm), () => mapaCPCL(dibujo));
   if (conexion?.tipo !== 'serie') return null;
   const c = conexion;
@@ -379,5 +433,5 @@ export async function imprimirPrueba(anchoMm: number, altoMm: number, dibujo: Ma
 /** Imprime la etiqueta ya dibujada. Si no hay impresora elegida, la pide primero. */
 export async function imprimirMapa(m: Mapa, copias = 1): Promise<void> {
   const zpl = mapaZPL(m, copias);
-  await enviar(zpl, () => mapaCPCL(m, copias));
+  await usando(() => enviar(zpl, () => mapaCPCL(m, copias)));
 }
