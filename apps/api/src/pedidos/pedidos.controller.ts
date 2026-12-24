@@ -1,3 +1,4 @@
+import { TEXTO_TIENDA_CERRADA, tiendaCerrada } from '../comun/tienda-cerrada';
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Header, Headers, Param, Patch, Post, Query, Req, UnauthorizedException } from '@nestjs/common';
 import { timingSafeEqual } from 'crypto';
 import { JwtService } from '@nestjs/jwt';
@@ -196,6 +197,7 @@ export class PedidosController {
     @Headers('authorization') auth?: string,
     @Req() req?: any,
   ) {
+    if (tiendaCerrada()) throw new BadRequestException(TEXTO_TIENDA_CERRADA);
     // la IP real de quien compra en la web (pase /api de Netlify, firmado): 11/12/2026
     if (limitadorPedidosApp.superaLimite(ipDelCliente(req))) {
       throw new BadRequestException('Demasiados pedidos desde esta conexión. Probá de nuevo en un rato.');
