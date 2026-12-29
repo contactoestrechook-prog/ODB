@@ -20,10 +20,10 @@ import { ParaOtroDia } from './ParaOtroDia';
 import type { ParaEntregar } from './ParaEntregar';
 
 type Pedido = PedidoArmar & Pick<PedidoArmado, 'cambios'>;
-/** Lo que tomé con «Lo preparo» y no me asignó la caja: sólo lo de fiambrería (29/12/2026). */
+/** Lo que tomó fiambrería con «Lo preparo» y no me asignó la caja: sólo lo de fiambrería (29/12/2026). */
 type Tomado = Pick<PedidoArmar, 'id' | 'codigo' | 'canal' | 'cliente' | 'notas' | 'asignadoEn' | 'ficha' | 'entregaFecha' | 'entregaFranja' | 'empezadoEn'> & {
   items: { productoId: string; nombre: string; cantidad: number; porPeso: boolean; enCarro: number }[];
-  otros: number; listaEn: string | null; armaNombre: string | null;
+  otros: number; listaEn: string | null; armaNombre: string | null; tomoNombre: string | null;
 };
 const cuanto = (i: Tomado['items'][number]) => (!i.porPeso ? cantidadLegible(i.cantidad) : i.cantidad < 1 ? `${Math.round(i.cantidad * 1000)} g` : `${cantidadLegible(i.cantidad)} kg`);
 type Hecho = { id: string; texto: string };
@@ -35,6 +35,18 @@ const quienDe = (p: Pick<Pedido, 'ficha' | 'cliente'>) => {
   return q ? nombre(q) : 'Sin nombre';
 };
 const esperaAlCliente = (p: Pedido) => (p.cambios ?? []).some((c) => ['propuesto', 'en_cola', 'preguntado'].includes(c.estado));
+/** «Jueves 31/12» → quiénes, en el orden en que se entregan. */
+const porDia = (lista: Pick<Pedido, 'ficha' | 'cliente' | 'entregaFecha'>[]): [string, string[]][] => {
+  const dias = new Map<string, string[]>();
+  for (const p of [...lista].sort((a, b) => String(a.entregaFecha ?? '').localeCompare(String(b.entregaFecha ?? '')))) {
+    const d = String(p.entregaFecha ?? '').slice(0, 10);
+    dias.set(d, [...(dias.get(d) ?? []), quienDe(p)]);
+  }
+  return [...dias].map(([d, q]) => {
+    const dia = new Date(`${d}T12:00:00-03:00`).toLocaleDateString('es-AR', { weekday: 'long', timeZone: 'America/Argentina/Buenos_Aires' });
+    return [`${dia.charAt(0).toUpperCase()}${dia.slice(1)} ${Number(d.slice(8))}/${Number(d.slice(5, 7))}`, q];
+  });
+};
 const minutos = (n: number) => (n < 1 ? 'recién' : n < 60 ? `${n} min` : `${Math.floor(n / 60)} h ${n % 60 ? `${n % 60} min` : ''}`.trim());
 
 export function CocinaFiambreria({ miId, listos, recargarListos, onCuenta, irAProduccion }: {
@@ -66,7 +78,7 @@ export function CocinaFiambreria({ miId, listos, recargarListos, onCuenta, irAPr
         api<Pedido[]>('GET', { recurso: 'pedidos' }),
         // si esto falla se dice y queda lo último que se vio: nunca se vacía callado
         api<Tomado[]>('GET', { recurso: 'tomados' }).then((x) => { setErrorTomados(null); return x.map((p) => ({ ...p, items: p.items.map((i) => ({ ...i, enCarro: 0 })) })); })
-          .catch(() => { setErrorTomados('No pude traer los pedidos que tomaste. Vuelvo a probar solo.'); return tomadosRef.current; }),
+          .catch(() => { setErrorTomados('No pude traer los pedidos que ya tomaron. Vuelvo a probar solo.'); return tomadosRef.current; }),
       ]);
       tomadosRef.current = t;
       setPedidos(d);
@@ -146,6 +158,8 @@ export function CocinaFiambreria({ miId, listos, recargarListos, onCuenta, irAPr
   const [hacerYa, preparando, adelante, viejos] = [de('hacer'), de('preparando'), de('adelante'), de('viejo')];
   const mios = (x: ReturnType<typeof parteDe>) => enOrden(tomados.filter((p) => !p.listaEn && parteDe(p, ahora) === x), ahora);
   const [tomadosHacer, tomadosPreparando, tomadosAdelante, tomadosViejos] = [mios('hacer'), mios('preparando'), mios('adelante'), mios('viejo')];
+  // lo de los próximos días, dicho arriba: abajo del tablero no se veía (29/12/2026)
+  const proximos = porDia([...tomadosAdelante, ...adelante]);
   const tomadosListos = tomados.filter((p) => p.listaEn);
   // lo pesado no se suma con las unidades
   const enUnidades = (p: Tomado) => ({ ...p, items: p.items.filter((i) => !i.porPeso) });
@@ -192,6 +206,16 @@ export function CocinaFiambreria({ miId, listos, recargarListos, onCuenta, irAPr
         </section>
       )}
 
+      {proximos.length > 0 && (
+        <section aria-label="Próximos días" className="rounded-2xl border-2 border-marca bg-white p-4 shadow-tarjeta">
+          <h2 className="text-lg font-bold text-tinta">Próximos días <span className="importe font-normal text-tinta/60">{tomadosAdelante.length + adelante.length}</span></h2>
+          <ul className="mt-1 space-y-1">
+            {proximos.map(([dia, quienes]) => <li key={dia} className="break-words text-base text-tinta"><b>{dia}:</b> {quienes.join(', ')}</li>)}
+          </ul>
+          <p className="mt-1 text-sm text-tinta/70">Qué lleva cada uno está abajo, en «Más adelante».</p>
+        </section>
+      )}
+
       <div className="grid items-start gap-4 lg:grid-cols-3">
         <Columna titulo="Para hacer" n={hacerYa.length + tomadosHacer.length} color="bg-marca" vacio="No hay nada para hacer ahora">{hacerYa.map((p) => comanda(p, 'hacer'))}{tomadosHacer.map(tomado)}</Columna>
         <Columna titulo="Preparando" n={preparando.length + tomadosPreparando.length} color="bg-dato-3" vacio="Tocá «Empezar» en un pedido y pasa acá">{preparando.map((p) => comanda(p, 'preparando'))}{tomadosPreparando.map(tomado)}</Columna>
@@ -212,10 +236,10 @@ export function CocinaFiambreria({ miId, listos, recargarListos, onCuenta, irAPr
       </div>
 
       {tomadosViejos.length > 0 && (
-        <RenglonesTomados titulo="Tomados de días anteriores" bajada="Los tomaste y siguen abiertos. Si ya se los llevaron o no los quieren, avisale a la caja para que los cierre." lista={tomadosViejos} ocupado={ocupado} onListo={lista} />
+        <RenglonesTomados titulo="Tomados de días anteriores" bajada="Ya los tomó fiambrería y siguen abiertos. Si ya se los llevaron o no los quieren, avisale a la caja para que los cierre." lista={tomadosViejos} ocupado={ocupado} onListo={lista} />
       )}
       {tomadosAdelante.length > 0 && (
-        <RenglonesTomados titulo="Más adelante, a tu nombre" bajada="Ya los tomaste. El día que se entregan pasan solos a «Para hacer»." lista={tomadosAdelante} ocupado={ocupado} onListo={lista} />
+        <RenglonesTomados titulo="Más adelante, ya tomados" bajada="Los tomó fiambrería. El día que se entregan pasan solos a «Para hacer»." lista={tomadosAdelante} ocupado={ocupado} onListo={lista} />
       )}
       {viejos.length > 0 && (
         <Renglones titulo="De días anteriores" n={viejos.length} bajada="Nadie los terminó. Si ya se los llevaron o no los quieren, avisale a la caja para que los cierre." lista={viejos} ocupado={ocupado} onEmpezar={empezar} onDetalle={(p) => setAbierto(p.id)} />
@@ -315,6 +339,7 @@ function ComandaTomada({ p, ocupado, onListo, onVolver }: { p: Tomado; ocupado: 
       </ul>
       <TextoClaro texto={p.notas} className="rounded-xl bg-atencion-suave px-3 py-2 text-base font-semibold text-tinta" />
       {p.ficha && <p className="text-sm text-tinta/75">{p.ficha.entrega}</p>}
+      {p.tomoNombre && <p className="text-sm font-semibold text-tinta">Lo tomó {nombre(p.tomoNombre)}</p>}
       <p className="text-sm text-tinta/75">{p.otros > 0 ? `El pedido trae ${p.otros === 1 ? '1 producto más' : `${p.otros} productos más`}: ` : 'El pedido lo cierra '}{p.armaNombre ? `${p.otros > 0 ? 'lo arma ' : ''}${nombre(p.armaNombre)}` : p.otros > 0 ? 'lo arma la caja' : 'la caja'}.</p>
       {p.listaEn
         ? <p className="rounded-xl bg-ok-suave px-3 py-3 text-center text-base font-semibold text-ok">Lo tuyo está listo</p>
@@ -339,7 +364,7 @@ function RenglonesTomados({ titulo, bajada, lista, ocupado, onListo }: { titulo:
           <li key={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
             <div className="min-w-0 flex-1 basis-56">
               <p className="break-words text-base font-bold text-tinta">{p.items.map((i) => `${cuanto(i)}${i.porPeso ? '' : ' ×'} ${i.nombre}`).join(', ')}</p>
-              <p className="break-words text-sm text-tinta/75">{quienDe(p)}{p.ficha?.telefono ? ` · ${p.ficha.telefono}` : ''} · {p.ficha?.entrega} · {p.codigo}</p>
+              <p className="break-words text-sm text-tinta/75">{quienDe(p)}{p.ficha?.telefono ? ` · ${p.ficha.telefono}` : ''} · {p.ficha?.entrega} · {p.codigo}{p.tomoNombre ? ` · lo tomó ${nombre(p.tomoNombre)}` : ''}</p>
               <TextoClaro texto={p.notas} className="text-sm text-tinta" />
             </div>
             <Boton tamano="chico" variante="secundario" cargando={ocupado === p.id} onClick={() => onListo(p)}>Ya lo hice</Boton>

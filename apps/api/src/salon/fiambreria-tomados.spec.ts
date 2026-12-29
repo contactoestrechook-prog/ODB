@@ -20,16 +20,17 @@ const PEDIDOS = [
 
 function armar(historial: any[] = [], uno: any = null) {
   const puestos: any[] = [];
+  const filtros: string[] = [];
   const db: any = { from: (tabla: string) => {
     const q: any = {
-      select: () => q, in: () => q, eq: () => q, order: () => q,
+      select: () => q, in: () => q, eq: () => q, not: () => q, order: () => q, or: (x: string) => { filtros.push(x); return q; },
       insert: (x: any) => { puestos.push(x); return Promise.resolve({ error: null }); },
-      maybeSingle: async () => ({ data: uno, error: null }),
+      maybeSingle: async () => ({ data: tabla === 'usuarios' ? { sucursal_id: 'st' } : uno, error: null }),
       then: (ok: any) => ok({ data: tabla === 'pedidos' ? PEDIDOS : tabla === 'usuarios' ? [{ id: 'mati', nombre: 'Mati' }] : tabla === 'pedidos_historial' ? historial : [], error: null }),
     };
     return q;
   } };
-  return { s: new SalonService(db, {} as any, {} as any, {} as any), puestos };
+  return { s: new SalonService(db, {} as any, {} as any, {} as any), puestos, filtros };
 }
 const yo = { sub: 'yo', rol: 'fiambreria', roles: ['fiambreria'] };
 const alas = (h: string) => jest.useFakeTimers({ now: Date.parse(`${h}:00-03:00`), doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
@@ -61,12 +62,27 @@ it('«Listo» manda la última marca: listo, y si lo deshizo, no', async () => {
   expect(await ver([lista, no])).toBeNull();
 });
 
-it('«Listo» se guarda; el de otra persona o el cerrado, no', async () => {
+it('lo ve toda la fiambrería de la sucursal, y dice quién lo tomó', async () => {
+  alas('2026-12-29T16:00');
+  const { s, filtros } = armar();
+  const deOtra = await s.fiambreriaTomados({ ...yo, sub: 'mati' });
+  expect(deOtra.map((p) => p.id)).toContain('para-el-31');
+  expect(deOtra.find((p) => p.id === 'para-el-31')!.tomoNombre).toBe('Otra persona');
+  expect((await s.fiambreriaTomados(yo)).every((p) => p.tomoNombre === null)).toBe(true);
+  expect(filtros[0]).toBe('sucursal_id.eq.st,sucursal_id.is.null');
+});
+
+it('«Listo» se guarda, también si lo tomó otra; el de otra sucursal, el que nadie tomó o el cerrado, no', async () => {
   const mio = armar([], { id: 'x', estado: 'recibido', fiambreria_por: 'yo' });
   await mio.s.fiambreriaLista('x', false, yo);
   expect(mio.puestos).toEqual([expect.objectContaining({ pedido_id: 'x', evento: 'fiambreria_lista', usuario_id: 'yo' })]);
-  const ajeno = armar([], { id: 'x', estado: 'recibido', fiambreria_por: 'otra' });
-  await expect(ajeno.s.fiambreriaLista('x', false, yo)).rejects.toThrow('otra persona');
+  const deOtra = armar([], { id: 'x', estado: 'recibido', fiambreria_por: 'otra', sucursal_id: 'st' });
+  await deOtra.s.fiambreriaLista('x', false, yo);
+  expect(deOtra.puestos).toHaveLength(1);
+  const ajeno = armar([], { id: 'x', estado: 'recibido', fiambreria_por: 'otra', sucursal_id: 'si' });
+  await expect(ajeno.s.fiambreriaLista('x', false, yo)).rejects.toThrow('otra sucursal');
+  const libre = armar([], { id: 'x', estado: 'recibido', fiambreria_por: null });
+  await expect(libre.s.fiambreriaLista('x', false, yo)).rejects.toThrow('Lo preparo');
   const cerrado = armar([], { id: 'x', estado: 'entregado', fiambreria_por: 'yo' });
   await expect(cerrado.s.fiambreriaLista('x', false, yo)).rejects.toThrow('ya no se está armando');
   expect([...ajeno.puestos, ...cerrado.puestos]).toEqual([]);

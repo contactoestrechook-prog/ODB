@@ -448,19 +448,24 @@ export class SalonService {
    * LO QUE TOMÉ NO SE BORRA (Leandro, 29/12/2026, con la foto del tablero vacío: «los pedidos están en
    * la base pero se me borró todo de acá»). «Lo preparo» sacaba el pedido de «Para otro día» y el
    * tablero sólo mostraba lo asignado por la caja: tres picadas para el 31 no estaban en ningún lado.
-   * Todo lo que tomé con algo de fiambrería, sin límite de días, hasta que el pedido se cierra. Lo que
+   * Todo lo tomado con algo de fiambrería, sin límite de días, hasta que el pedido se cierra. Lo que
    * además me asignaron viene en `misPedidos` y acá no se repite.
+   * Es de TODA la fiambrería de la sucursal, no de quien tocó el botón (Leandro, 29/12/2026: «no se ve»):
+   * lo tomaba «Fiambre ODB» y la que entraba con su propio usuario veía el tablero vacío.
    */
   async fiambreriaTomados(quien: Usuario) {
     if (!quien.sub) return [];
-    const { data, error } = await this.db.from('pedidos')
+    const propia = deSuSucursal(quien.rol) ? await this.sucursalDe(quien.sub) : null;
+    let q = this.db.from('pedidos')
       .select(`id, estado, canal, origen, qr_retiro, notas, creado_en, sucursal_id, contacto_nombre, contacto_telefono, destino_direccion, asignado_a, fiambreria_por, fiambreria_en,
         entrega_fecha, entrega_franja, forma_pago, pagado_en, tiendanube_order_id,
         cliente:clientes(nombre, telefono), sucursal:sucursales(nombre),
         items:pedidos_items(producto_id, cantidad, producto:productos(sku, nombre, vendido_por_peso, categoria:categorias(nombre)))`)
       .in('estado', ESTADOS_ABIERTOS)
-      .eq('fiambreria_por', quien.sub)
+      .not('fiambreria_por', 'is', null)
       .order('fiambreria_en', { ascending: true });
+    if (propia) q = q.or(`sucursal_id.eq.${propia},sucursal_id.is.null`);
+    const { data, error } = await q;
     if (error) throw new BadRequestException(this.faltaMigracion(error.message));
     const suyos = ((data ?? []) as any[]).filter((p) => p.asignado_a !== quien.sub)
       .flatMap((p) => { const parte = parteDeFiambreria(p); return parte ? [{ p, parte }] : []; });
@@ -486,18 +491,22 @@ export class SalonService {
         empezadoEn: dia === hoy && tomado === hoy ? p.fiambreria_en : null,
         listaEn: marca?.evento === EVENTO_LISTA ? String(marca.creado_en) : null,
         armaNombre: p.asignado_a ? nombres.get(String(p.asignado_a)) ?? null : null,
+        // quién lo tomó, si no fui yo: para que no lo hagan dos
+        tomoNombre: p.fiambreria_por === quien.sub ? null : nombres.get(String(p.fiambreria_por)) ?? 'Otra persona',
       };
     });
   }
 
-  /** «Listo» de lo que tomé: queda guardado (antes, sólo en esa computadora). El pedido lo sigue la caja. */
+  /** «Listo» de lo que tomó fiambrería, lo marque quien lo marque de esa sucursal: queda guardado (antes, sólo en esa computadora). El pedido lo sigue la caja. */
   async fiambreriaLista(pedidoId: string, volver: boolean, quien: Usuario) {
     if (!pedidoId) throw new BadRequestException('Falta el pedido');
-    const { data, error } = await this.db.from('pedidos').select('id, estado, fiambreria_por').eq('id', pedidoId).maybeSingle();
+    const { data, error } = await this.db.from('pedidos').select('id, estado, sucursal_id, fiambreria_por').eq('id', pedidoId).maybeSingle();
     if (error) throw new BadRequestException(this.faltaMigracion(error.message));
     const p = data as any;
     if (!p) throw new BadRequestException('No existe el pedido');
-    if (!quien.sub || p.fiambreria_por !== quien.sub) throw new ForbiddenException('Ese pedido lo está preparando otra persona de fiambrería');
+    if (!quien.sub || !p.fiambreria_por) throw new BadRequestException('Primero tocá «Lo preparo»');
+    const propia = deSuSucursal(quien.rol) ? await this.sucursalDe(quien.sub) : null;
+    if (propia && p.sucursal_id && p.sucursal_id !== propia) throw new ForbiddenException('Ese pedido es de otra sucursal');
     if (!ESTADOS_ABIERTOS.includes(p.estado)) throw new BadRequestException('Ese pedido ya no se está armando');
     const { error: e } = await this.db.from('pedidos_historial').insert({
       pedido_id: pedidoId, evento: volver ? EVENTO_NO_LISTA : EVENTO_LISTA, estado_despues: p.estado, usuario_id: quien.sub,
