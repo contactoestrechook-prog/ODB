@@ -121,6 +121,9 @@ describe('lo que suena y lo que espera, desde el servidor', () => {
   it('la lista es para fiambrería, gerente y dueños, y está en Salón', () => {
     expect(Reflect.getMetadata(ROLES, SalonController.prototype.fiambreriaOtroDia)).toEqual(['fiambreria', 'gerente', 'dueno']);
     const salon = readFileSync(join(__dirname, '../../../admin/app/ui/SalonWorkspace.tsx'), 'utf8');
-    expect(salon).toContain("{vista === 'armar' && conEntregar && <ParaOtroDia />}");
+    expect(salon).toContain("{vista === 'armar' && conEntregar && !cocina && <ParaOtroDia />}");
+    // y en el tablero, una sola vez (29/12/2026: cada pedido se veía dos veces)
+    const tablero = readFileSync(join(__dirname, '../../../admin/app/ui/salon/CocinaFiambreria.tsx'), 'utf8');
+    expect(tablero.match(/<ParaOtroDia/g)).toHaveLength(1);
   });
 });

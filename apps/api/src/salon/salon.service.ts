@@ -108,6 +108,9 @@ export function veTodoElArmado(u: { rol?: string; roles?: unknown }): boolean {
   return roles.includes('cajero') && !roles.some((r) => ROLES_ARMAN.includes(r));
 }
 const ESTADOS_ABIERTOS = ['recibido', 'pagado', 'en_preparacion'];
+/** Fiambrería terminó lo suyo de un pedido que sigue otra persona (29/12/2026), y si se arrepintió. */
+const EVENTO_LISTA = 'fiambreria_lista';
+const EVENTO_NO_LISTA = 'fiambreria_no_lista';
 
 type Usuario = { sub?: string; rol?: string; roles?: unknown };
 
@@ -439,6 +442,68 @@ export class SalonService {
       .filter(({ p, mio }) => !mio && esperaSuDia(p, sucursales, ahora))
       .sort((a, b) => String(a.p.entrega_fecha).localeCompare(String(b.p.entrega_fecha)) || Date.parse(a.p.creado_en) - Date.parse(b.p.creado_en))
       .map(({ p, parte }) => ({ ...parte, suena: cuandoSuena(p, sucursales) }));
+  }
+
+  /**
+   * LO QUE TOMÉ NO SE BORRA (Leandro, 29/12/2026, con la foto del tablero vacío: «los pedidos están en
+   * la base pero se me borró todo de acá»). «Lo preparo» sacaba el pedido de «Para otro día» y el
+   * tablero sólo mostraba lo asignado por la caja: tres picadas para el 31 no estaban en ningún lado.
+   * Todo lo que tomé con algo de fiambrería, sin límite de días, hasta que el pedido se cierra. Lo que
+   * además me asignaron viene en `misPedidos` y acá no se repite.
+   */
+  async fiambreriaTomados(quien: Usuario) {
+    if (!quien.sub) return [];
+    const { data, error } = await this.db.from('pedidos')
+      .select(`id, estado, canal, origen, qr_retiro, notas, creado_en, sucursal_id, contacto_nombre, contacto_telefono, destino_direccion, asignado_a, fiambreria_por, fiambreria_en,
+        entrega_fecha, entrega_franja, forma_pago, pagado_en, tiendanube_order_id,
+        cliente:clientes(nombre, telefono), sucursal:sucursales(nombre),
+        items:pedidos_items(producto_id, cantidad, producto:productos(sku, nombre, vendido_por_peso, categoria:categorias(nombre)))`)
+      .in('estado', ESTADOS_ABIERTOS)
+      .eq('fiambreria_por', quien.sub)
+      .order('fiambreria_en', { ascending: true });
+    if (error) throw new BadRequestException(this.faltaMigracion(error.message));
+    const suyos = ((data ?? []) as any[]).filter((p) => p.asignado_a !== quien.sub)
+      .flatMap((p) => { const parte = parteDeFiambreria(p); return parte ? [{ p, parte }] : []; });
+    if (!suyos.length) return [];
+    const [{ data: marcas, error: eM }, nombres] = await Promise.all([
+      this.db.from('pedidos_historial').select('pedido_id, evento, creado_en').in('pedido_id', suyos.map(({ p }) => p.id))
+        .in('evento', [EVENTO_LISTA, EVENTO_NO_LISTA]).order('creado_en', { ascending: true }),
+      this.nombres(),
+    ]);
+    if (eM) throw new BadRequestException(eM.message);
+    const ultima = new Map(((marcas ?? []) as any[]).map((m) => [String(m.pedido_id), m]));
+    const hoy = diaBA(Date.now());
+    return suyos.map(({ p, parte }) => {
+      const tomado = diaBA(Date.parse(p.fiambreria_en ?? p.creado_en));
+      const dia = p.entrega_fecha ? String(p.entrega_fecha).slice(0, 10) : tomado;
+      const marca = ultima.get(String(p.id));
+      return {
+        ...parte,
+        asignadoEn: p.fiambreria_en ?? p.creado_en,
+        entregaFecha: dia,
+        entregaFranja: p.entrega_franja ?? null,
+        // lo tomado hoy para hoy ya se está preparando; lo de otro día espera a su día
+        empezadoEn: dia === hoy && tomado === hoy ? p.fiambreria_en : null,
+        listaEn: marca?.evento === EVENTO_LISTA ? String(marca.creado_en) : null,
+        armaNombre: p.asignado_a ? nombres.get(String(p.asignado_a)) ?? null : null,
+      };
+    });
+  }
+
+  /** «Listo» de lo que tomé: queda guardado (antes, sólo en esa computadora). El pedido lo sigue la caja. */
+  async fiambreriaLista(pedidoId: string, volver: boolean, quien: Usuario) {
+    if (!pedidoId) throw new BadRequestException('Falta el pedido');
+    const { data, error } = await this.db.from('pedidos').select('id, estado, fiambreria_por').eq('id', pedidoId).maybeSingle();
+    if (error) throw new BadRequestException(this.faltaMigracion(error.message));
+    const p = data as any;
+    if (!p) throw new BadRequestException('No existe el pedido');
+    if (!quien.sub || p.fiambreria_por !== quien.sub) throw new ForbiddenException('Ese pedido lo está preparando otra persona de fiambrería');
+    if (!ESTADOS_ABIERTOS.includes(p.estado)) throw new BadRequestException('Ese pedido ya no se está armando');
+    const { error: e } = await this.db.from('pedidos_historial').insert({
+      pedido_id: pedidoId, evento: volver ? EVENTO_NO_LISTA : EVENTO_LISTA, estado_despues: p.estado, usuario_id: quien.sub,
+    });
+    if (e) throw new BadRequestException(e.message);
+    return { ok: true, lista: !volver };
   }
 
   /** Lo abierto con algo de fiambrería que nadie tomó o que tomé yo: de las últimas 12 h, o que se entrega de hoy en adelante. */

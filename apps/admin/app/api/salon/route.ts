@@ -32,6 +32,8 @@ export async function GET(req: Request) {
     case 'fiambreria': return reenviar('/salon/fiambreria');
     // «Para otro día» (21/12/2026): lo que se entrega más adelante, sin sonar hasta ese día
     case 'otro-dia': return reenviar('/salon/fiambreria/otro-dia');
+    // lo que fiambrería tomó y sigue abierto (29/12/2026)
+    case 'tomados': return reenviar('/salon/fiambreria/tomados');
     // «Para entregar» (5/12/2026): lo que armó fiambrería y el cliente todavía no se llevó
     case 'para-entregar': return reenviar('/salon/fiambreria/para-entregar');
     // las entregadas de un día (5/12/2026): ?dia=AAAA-MM-DD, sin día hoy
@@ -86,6 +88,7 @@ export async function POST(req: Request) {
     }));
     case 'mensajes-vistos': return reenviar(`/salon/pedidos/${id(b.pedidoId)}/mensajes/vistos`, cuerpo({}));
     case 'fiambreria-preparo': return reenviar(`/salon/fiambreria/${id(b.pedidoId)}/preparo`, cuerpo({}));
+    case 'fiambreria-lista': return reenviar(`/salon/fiambreria/${id(b.pedidoId)}/lista`, cuerpo({ volver: b.volver === true }));
     // fiambrería se lo dio al cliente; nunca cobra (5/12/2026)
     case 'fiambreria-entregue': return reenviar(`/salon/fiambreria/${id(b.pedidoId)}/entregue`, cuerpo({}));
     // «No hay» desde la ventana de fiambrería (19/11/2026)

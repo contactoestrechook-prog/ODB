@@ -221,6 +221,19 @@ export class SalonController {
     return this.salon.fiambreriaOtroDia(req.usuario ?? {});
   }
 
+  // lo que tomó con «Lo preparo» y sigue abierto: queda en el tablero (29/12/2026)
+  @Roles('fiambreria', 'gerente', 'dueno')
+  @Get('fiambreria/tomados')
+  fiambreriaTomados(@Req() req: any) {
+    return this.salon.fiambreriaTomados(req.usuario ?? {});
+  }
+
+  @Roles('fiambreria', 'gerente', 'dueno')
+  @Post('fiambreria/:id/lista')
+  fiambreriaLista(@Param('id') id: string, @Body() dto: { volver?: boolean }, @Req() req: any) {
+    return this.salon.fiambreriaLista(id, dto?.volver === true, req.usuario ?? {});
+  }
+
   // «Para entregar» (5/12/2026): lo que armó fiambrería y el cliente todavía no se llevó.
   // Fiambrería entrega y nunca cobra: si falta cobrar, lo cobra la caja.
   @Roles('fiambreria', 'gerente', 'dueno')

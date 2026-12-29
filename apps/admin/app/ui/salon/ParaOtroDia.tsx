@@ -22,7 +22,7 @@ type DeOtroDia = {
 const CADA_MS = 30_000;
 const cuanto = (it: DeOtroDia['items'][number]) => (!it.porPeso ? `${cantidadLegible(it.cantidad)} ×` : it.cantidad < 1 ? `${Math.round(it.cantidad * 1000)} g` : `${cantidadLegible(it.cantidad)} kg`);
 
-export function ParaOtroDia() {
+export function ParaOtroDia({ alTomar }: { alTomar?: () => void } = {}) {
   const [lista, setLista] = useState<DeOtroDia[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [mensaje, setMensaje] = useState<{ texto: string; ok: boolean } | null>(null);
@@ -48,8 +48,9 @@ export function ParaOtroDia() {
     try {
       const d = await api<{ tomado: boolean; nombre?: string | null }>('POST', { accion: 'fiambreria-preparo', pedidoId: p.id });
       setMensaje(d.tomado
-        ? { texto: `Lo de fiambrería del pedido ${p.codigo} queda a tu nombre.`, ok: true }
+        ? { texto: alTomar ? `El pedido ${p.codigo} quedó a tu nombre: está en «Más adelante».` : `Lo de fiambrería del pedido ${p.codigo} queda a tu nombre.`, ok: true }
         : { texto: `Lo de fiambrería del pedido ${p.codigo} ya lo tomó ${d.nombre ?? 'otra persona'}.`, ok: false });
+      alTomar?.();
       await traer();
     } catch (e) {
       setMensaje({ texto: e instanceof Error ? e.message : 'No se pudo. Probá de nuevo.', ok: false });

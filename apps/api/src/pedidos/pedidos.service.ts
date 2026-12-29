@@ -1003,6 +1003,10 @@ export class PedidosService {
       } else if (h.evento === 'retirado') {
         // fiambrería se lo dio al cliente (5/12/2026); ella nunca cobra
         lineas.push({ cuando: h.creado_en, que: h.detalle?.falta_cobrar ? 'Se lo dio al cliente en fiambrería: falta cobrarlo en la caja' : 'Se lo dio al cliente en fiambrería', quien: quien(h.usuario_id), tono: 'ok' });
+      } else if (h.evento === 'fiambreria_lista' || h.evento === 'fiambreria_no_lista') {
+        // fiambrería terminó lo suyo; el pedido lo sigue la caja (29/12/2026)
+        const lista = h.evento === 'fiambreria_lista';
+        lineas.push({ cuando: h.creado_en, que: lista ? 'Fiambrería terminó lo suyo' : 'Fiambrería lo volvió a poner sin terminar', quien: quien(h.usuario_id), tono: lista ? 'ok' : 'atencion' });
       } else if (h.evento === 'pago') {
         lineas.push({ cuando: h.creado_en, que: 'Pagado por Mercado Pago', quien: null, tono: 'ok' });
       } else if (h.evento === 'alias') {

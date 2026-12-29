@@ -75,7 +75,8 @@ export function SalonWorkspace({ pestanas, proveedores, sucursales, sucursalProp
         <CocinaFiambreria miId={miId} listos={paraEntregar} recargarListos={recargarEntregar} onCuenta={setPendientes} irAProduccion={() => setVista('produccion')} />
       )}
       {vista === 'armar' && !cocina && <Armar verTodos={verTodos} miId={miId} sucursales={sucursales} onCuenta={setPendientes} irAStock={pestanas.includes('stock') ? () => setVista('stock') : undefined} />}
-      {vista === 'armar' && conEntregar && <ParaOtroDia />}
+      {/* el tablero ya la trae: puesta también acá, fiambrería veía cada pedido dos veces (29/12/2026) */}
+      {vista === 'armar' && conEntregar && !cocina && <ParaOtroDia />}
       {vista === 'entregar' && <ParaEntregarFiambreria lista={paraEntregar} error={errorEntregar} recargar={recargarEntregar} />}
       {vista === 'armados' && <Armados />}
       {vista === 'huevos' && <HuevosFiambreria onPorRecibir={setPorRecibir} />}

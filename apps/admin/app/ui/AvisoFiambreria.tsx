@@ -152,7 +152,13 @@ export function AvisoFiambreria() {
     }
   }
 
-  function terminado(p: Parte) {
+  async function terminado(p: Parte) {
+    // queda guardado en el sistema, no sólo en esta computadora (29/12/2026)
+    setTomando(p.id);
+    try {
+      const r = await fetch('/api/salon', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accion: 'fiambreria-lista', pedidoId: p.id }) });
+      if (!r.ok) { const d = await r.json().catch(() => ({})); setMensaje({ texto: d?.message ?? 'No se pudo guardar. Probá de nuevo.', ok: false }); return; }
+    } catch { setMensaje({ texto: 'Sin conexión. Probá de nuevo.', ok: false }); return; } finally { setTomando(null); }
     setListos(guardarListos({ ...leerListos(), [p.id]: Date.now() }));
     setMensaje({ texto: `Lo de fiambrería del pedido ${p.codigo} quedó listo.`, ok: true });
     setTimeout(() => setMensaje(null), 4000);
@@ -280,7 +286,7 @@ export function AvisoFiambreria() {
 
           <div className="flex shrink-0 items-center gap-2 border-t border-black/[0.06] px-4 py-3">
             {primero.mio
-              ? <Boton variante="ok" onClick={() => terminado(primero)} className="flex-1">Listo, ya está</Boton>
+              ? <Boton variante="ok" onClick={() => terminado(primero)} cargando={tomando === primero.id} className="flex-1">Listo, ya está</Boton>
               : <Boton onClick={() => preparo(primero)} cargando={tomando === primero.id} className="flex-1">Lo preparo</Boton>}
             {primero.mio && (
               <button
