@@ -170,3 +170,24 @@ export function cobroDelPedido(p: Pick<PedidoCola, 'total' | 'totalContado' | 'f
   const como = conDescuento ? (String(p.forma_pago).trim().toLowerCase() === 'efectivo' ? 'en efectivo' : 'por transferencia') : null;
   return { importe, lista, conDescuento, como };
 }
+
+/**
+ * PEDIDOS QUE PARECEN REPETIDOS (29/12/2026: «el cliente agrega algo y me aparece dos veces»). El mismo
+ * teléfono con dos pedidos abiertos que comparten al menos la mitad de los productos del más chico y
+ * no son para días distintos. Solo avisa: cuál se elimina lo decide la persona.
+ */
+export function pedidosRepetidos(pedidos: PedidoCola[]): Map<string, { codigo: string; masNuevo: boolean }> {
+  const salida = new Map<string, { codigo: string; masNuevo: boolean }>();
+  const tel = (p: PedidoCola) => String(p.clienteTelefono ?? '').replace(/\D/g, '').slice(-8);
+  const skus = (p: PedidoCola) => new Set((p.items ?? []).map((i) => String(i.producto?.sku ?? i.producto?.nombre ?? '')).filter(Boolean));
+  const orden = pedidos.filter((p) => tel(p).length === 8).sort((a, b) => a.creado_en.localeCompare(b.creado_en));
+  orden.forEach((a, n) => orden.slice(n + 1).forEach((b) => {
+    if (tel(a) !== tel(b) || (a.entrega_fecha && b.entrega_fecha && a.entrega_fecha !== b.entrega_fecha)) return;
+    const A = skus(a); const B = skus(b);
+    const comunes = [...A].filter((x) => B.has(x)).length;
+    if (!comunes || comunes * 2 < Math.min(A.size, B.size)) return;
+    salida.set(a.id, { codigo: codigoDe(b), masNuevo: true });
+    if (!salida.has(b.id)) salida.set(b.id, { codigo: codigoDe(a), masNuevo: false });
+  }));
+  return salida;
+}

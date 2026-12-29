@@ -456,3 +456,17 @@ export function respuestaCambioEnElConfirmado(p: {
   if (p.total != null && p.totalAntes != null && Math.round(Number(p.total)) !== Math.round(Number(p.totalAntes))) partes.push(`Total: $${p.pesos(Number(p.total))}.`);
   return `Listo, anotado en el pedido ${p.codigo}.${partes.length ? ` ${partes.join(' ')}` : ''}`;
 }
+
+/**
+ * UN PEDIDO QUE CAMBIA NO SE DUPLICA (29/12/2026, Ayelen): «Me agregas: Savora» suma al pedido que ya
+ * confirmó, sin sacarle nada. Si además saca, cambia o reemplaza algo, no es solo sumar.
+ */
+const sinTildesNiMayusculas = (t: string) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+export function soloSuma(texto: string): boolean {
+  const t = sinTildesNiMayusculas(texto);
+  return /\b(agreg|sum[aeo]|anad)\w*/.test(t) && !/\b(sac[ao]|saque|quit|cambi|reemplaz|cancel)\w*|\ben (vez|lugar) de\b|\bmenos\b/.test(t);
+}
+/** Nombra el pedido que ya hizo: «agregalo al pedido anterior», «sumalo a mi pedido». */
+export function nombraSuPedido(texto: string): boolean {
+  return /\b(al|mi|del|ese|este|mismo) pedido\b|\bpedido (anterior|de (hoy|ayer|recien))\b|\b(dom|pickup)-/.test(sinTildesNiMayusculas(texto));
+}

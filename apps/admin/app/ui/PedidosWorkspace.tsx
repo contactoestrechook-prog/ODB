@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { numero, pesos as pesosFmt } from '../lib/formato';
 import { textoVisible } from '../lib/texto';
 import {
-  cantidadLegible, cobroDelPedido, codigoDe, entregaDe, esDomicilio, ESTADOS, haceCuanto, linkWhatsapp, medioConDescuento, origenDe, pideMedioAlEntregar,
+  cantidadLegible, cobroDelPedido, codigoDe, entregaDe, esDomicilio, ESTADOS, haceCuanto, linkWhatsapp, medioConDescuento, origenDe, pedidosRepetidos, pideMedioAlEntregar,
   siguientePaso, sinTomar, telefonoLegible, totalSegunMedio, type PedidoCola as PedidoDeLaCola,
 } from '../lib/pedidos';
 import { BotonMicrofono } from './BotonMicrofono';
@@ -341,10 +341,10 @@ export function PedidosWorkspace({ inicial, puedeSimular = false, puedeCargarRep
 
   async function cancelar(p: PedidoCola) {
     const ok = await confirmar({
-      titulo: `¿Cancelar el pedido ${codigoDe(p)}?`,
-      texto: 'Se devuelve el stock reservado y le llega el aviso de la baja a administración. Queda a tu nombre en el historial.',
+      titulo: `¿Eliminar el pedido ${codigoDe(p)}?`,
+      texto: 'Sale del tablero y se devuelve el stock reservado. A administración le llega el aviso de la baja; al cliente no le llega nada. Queda en Terminados como cancelado, a tu nombre.',
       variante: 'peligro',
-      textoConfirmar: 'Cancelar el pedido',
+      textoConfirmar: 'Eliminar el pedido',
       textoCancelar: 'Volver',
     });
     if (!ok) return;
@@ -361,6 +361,8 @@ export function PedidosWorkspace({ inicial, puedeSimular = false, puedeCargarRep
       || String(b.creado_en).localeCompare(String(a.creado_en)));
   const cols =ETAPAS.map((etapa) => ({ etapa, lista: visibles.filter((p) => etapa.estados.includes(p.estado)) }));
   const cuentaSinTomar = pedidos.filter(sinTomar).length;
+  // el mismo cliente con dos pedidos casi iguales (29/12/2026): se avisa en las dos tarjetas
+  const repetidos = useMemo(() => pedidosRepetidos(pedidos), [pedidos]);
   const porOrigen = useMemo(() => {
     const m: Record<string, number> = {};
     for (const p of pedidos) { const o = origenClave(p); m[o] = (m[o] ?? 0) + 1; }
@@ -458,6 +460,8 @@ export function PedidosWorkspace({ inicial, puedeSimular = false, puedeCargarRep
                     onAvanzar={(estado) => avanzar(p, estado)}
                     onAbrir={() => setAbierto(p)}
                     onAsignar={() => setAsignando(p)}
+                    onEliminar={() => cancelar(p)}
+                    repetido={repetidos.get(p.id) ?? null}
                     onEditar={() => { setEditado(null); setEditarDesdeDetalle(false); setEditando(p); }}
                   />
                 ))}
@@ -600,7 +604,8 @@ function Responsable({ p }: { p: PedidoCola }) {
   return <span className="min-w-0 truncate text-xs text-tinta/70">Lo tiene <b className="font-semibold text-tinta">{p.tomadoPorNombre}</b>{p.tomado_en ? ` · ${haceCuanto(p.tomado_en)}` : ''}</span>;
 }
 
-function TarjetaPedido({ p, trabajando, onTomar, onAvanzar, onAbrir, onAsignar, onEditar }: {
+function TarjetaPedido({ p, trabajando, repetido, onTomar, onAvanzar, onAbrir, onAsignar, onEditar, onEliminar }: {
+  repetido: { codigo: string; masNuevo: boolean } | null; onEliminar: () => void;
   p: PedidoCola; trabajando: boolean; onTomar: () => void; onAvanzar: (estado: string) => void; onAbrir: () => void; onAsignar: () => void; onEditar: () => void;
 }) {
   const seArma = ['recibido', 'pagado', 'en_preparacion'].includes(p.estado);
@@ -627,6 +632,11 @@ function TarjetaPedido({ p, trabajando, onTomar, onAvanzar, onAbrir, onAsignar, 
           {(p.items ?? []).length > 3 && ` +${(p.items ?? []).length - 3}`}
         </p>
       </button>
+      {repetido && (
+        <p className="mt-2 rounded-lg bg-marca-suave px-2.5 py-1.5 text-xs leading-snug text-marca-hondo">
+          <b className="font-semibold">Parece repetido:</b> el mismo cliente tiene también {repetido.codigo}, {repetido.masNuevo ? 'que entró después' : 'que entró antes'}. Miralos y eliminá el que no va.
+        </p>
+      )}
       {/* lo que el sistema da sin stock (20/11/2026): se ve ANTES de mandarlo a armar */}
       {seArma && (p.sinStock?.length ?? 0) > 0 && (
         <p className="mt-2 rounded-lg bg-marca-suave px-2.5 py-1.5 text-xs leading-snug text-marca-hondo">
@@ -678,6 +688,7 @@ function TarjetaPedido({ p, trabajando, onTomar, onAvanzar, onAbrir, onAsignar, 
         )}
         <Boton tamano="chico" variante="fantasma" onClick={onAbrir}>Detalle</Boton>
         {queSeEdita(p).algo && <Boton tamano="chico" variante="fantasma" onClick={onEditar} disabled={trabajando}>Editar</Boton>}
+        <Boton tamano="chico" variante="fantasma" onClick={onEliminar} disabled={trabajando} className="text-marca-hondo!">Eliminar</Boton>
       </div>
     </Tarjeta>
   );
@@ -746,7 +757,7 @@ function DetallePedido({ p, trabajando, onCerrar, onTomar, onAvanzar, onCancelar
             <Boton variante="fantasma" onClick={() => imprimirComanda(p)}>Imprimir comanda</Boton>
             {sePuedeSoltar && <Boton variante="fantasma" onClick={onSoltar} disabled={trabajando}>Soltarlo</Boton>}
             {pasoAtras && <Boton variante="fantasma" onClick={onDeshacer} disabled={trabajando}>{pasoAtras}</Boton>}
-            <Boton variante="peligro" onClick={onCancelar} disabled={trabajando}>Cancelar pedido</Boton>
+            <Boton variante="peligro" onClick={onCancelar} disabled={trabajando}>Eliminar pedido</Boton>
             {sinTomar(p) && <Boton variante={sig ? 'secundario' : 'primario'} onClick={onTomar} cargando={trabajando}>Lo tomo</Boton>}
             {sig && <Boton onClick={() => onAvanzar(sig.estado)} cargando={trabajando && !sinTomar(p)} disabled={trabajando}>{sig.label}</Boton>}
           </>

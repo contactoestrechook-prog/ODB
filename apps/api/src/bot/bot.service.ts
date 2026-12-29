@@ -26,7 +26,8 @@ import { avisoDeLaBusqueda, avisoDeQuesoDeMaquina, comoEstaEnElCatalogo, noVaPor
 import { recortarBusqueda, topeDeBusqueda } from './tope-busqueda';
 import { audioDeclarado, estadoOgg } from './ogg';
 import { separarDelDia } from './dia';
-import { cambiosDeProductos, confirmadoConAgregado, empiezaConSi, entregaPorDefecto, faltantesNuevos, formaDePagoSola, lineaNoTengo, mismoPedido, noContestaAlResumen, noEsUnSi, notaFormaDePago, renglonNoTengo, repiteLaConfirmacion, respuestaFormaDePago, respuestaFormaDePagoConfirmado, respuestaCambioEnElConfirmado, respuestaPedidoConfirmado, resumenDelCambio, sinElCuando, PIDE_LA_DIRECCION, pideRetirar, preguntaRetiraOEnvio, esNombreDePersona, nombreQueFaltaba, PREGUNTA_EL_NOMBRE, ultimaLineaDelResumen } from './proceso-pedido';
+import { avisoParaQuienArma } from '../pedidos/editar-pedido';
+import { nombraSuPedido, soloSuma, cambiosDeProductos, confirmadoConAgregado, empiezaConSi, entregaPorDefecto, faltantesNuevos, formaDePagoSola, lineaNoTengo, mismoPedido, noContestaAlResumen, noEsUnSi, notaFormaDePago, renglonNoTengo, repiteLaConfirmacion, respuestaFormaDePago, respuestaFormaDePagoConfirmado, respuestaCambioEnElConfirmado, respuestaPedidoConfirmado, resumenDelCambio, sinElCuando, PIDE_LA_DIRECCION, pideRetirar, preguntaRetiraOEnvio, esNombreDePersona, nombreQueFaltaba, PREGUNTA_EL_NOMBRE, ultimaLineaDelResumen } from './proceso-pedido';
 import { atiendeUnaPersona, avisoEsperaPorWhatsapp, decisionSesion, esperasParaAvisar, motivoDeSilencio, pideRespuesta } from './pausa';
 import { type ArchivoDelTurno, comprobanteYaRegistrado, conDatosDePago, datosDePagoParaResumen, leerImporteDelComprobante, type MensajeDeCharla, notasSinPagado, pedidoPorComprobante, respuestaAlComprobanteRepetido, respuestaPedidoPorComprobante, RE_LO_CONFIRMO, totalEfectivoDe } from './pago-confirma';
 import { aliasAlListo, bloqueDeAlias, datosParaTransferir, ESTADOS_ANTES_DE_LISTO, ESTADOS_LISTO, formaDePagoDeNotas, totalPorTransferencia } from '../pedidos/alias-al-listo';
@@ -1026,7 +1027,7 @@ export class BotService {
               type: 'tool_use', id: 'nombre-que-faltaba', name: 'preparar_pedido',
               input: {
                 tipo: q.tipo ?? '', nombre: nombreDicho, direccion: q.direccion ?? '', notas: q.notas ?? '',
-                entrega_fecha: q.entrega_fecha ?? '', entrega_franja: q.entrega_franja ?? '',
+                entrega_fecha: q.entrega_fecha ?? '', entrega_franja: q.entrega_franja ?? '', ...(q.otro_pedido === true ? { otro_pedido: true } : {}),
                 items: items.map((r) => ({ sku: String(r.sku), cantidad: Number(r.cantidad), ...(r.aclaracion ? { aclaracion: String(r.aclaracion) } : {}) })),
                 ya_confirmo: true,
               },
@@ -3842,6 +3843,8 @@ export class BotService {
       // las aclaraciones van primero: las notas se cortan a 300
       nombre: nombre || null, notas: notasConAclaraciones(input.notas, cot.renglones.filter((r: any) => r.aclaracion).map((r: any) => ({ nombre: String(r.nombre), texto: String(r.aclaracion) }))).slice(0,300) || null,
       entrega_fecha: fecha || null, entrega_franja: franja, resumen,
+      // un pedido nuevo y aparte: la base no lo une al que ya tiene abierto (29/12/2026)
+      ...(input.otro_pedido === true || anterior?.otro_pedido === true ? { otro_pedido: true } : {}),
     }).select('id').single();
     if (error || !data?.id) {
       this.log.error(`preparar_pedido: no se pudo guardar la cotización de ${telefono}: ${error?.message ?? 'sin id'} · input=${JSON.stringify(input).slice(0, 300)}`);
@@ -3890,14 +3893,32 @@ export class BotService {
   private async anotarEnElConfirmado(telefono: string, linea: string, input: any, textoCliente = ''): Promise<{ out: any; respuesta?: string } | null> {
     try {
       const hoyBA = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
-      const desde = new Date(Math.max(Date.now() - 6 * 3600_000, Date.parse(`${hoyBA}T00:00:00-03:00`))).toISOString();
-      const { data: cot } = await this.db.from('bot_cotizaciones').select('id, pedido_id, confirmada_en, creada_en')
+      // EL PEDIDO QUE CAMBIA NO SE DUPLICA (29/12/2026). Se miraba solo el último resumen, de hoy y de
+      // las últimas 6 h: Ayelen confirmó 22:45, sumó una Savora 00:54 y le entró otro pedido entero.
+      // Ahora vale el último pedido confirmado de la charla mientras siga abierto (72 h, o hasta el
+      // día en que se entrega), aunque en el medio haya quedado un resumen sin confirmar.
+      const desde = new Date(Date.now() - 14 * 86_400_000).toISOString();
+      const { data: ultimo } = await this.db.from('bot_cotizaciones').select('id, pedido_id, confirmada_en, creada_en, otro_pedido')
         .eq('telefono', telefono).eq('linea', linea).gte('creada_en', desde)
         .order('creada_en', { ascending: false }).limit(1).maybeSingle();
+      // está armando uno nuevo y aparte: lo que diga es de ese
+      if (!ultimo || (!ultimo.pedido_id && ultimo.otro_pedido === true)) return null;
+      let cot: any = ultimo;
+      if (!ultimo.pedido_id) {
+        ({ data: cot } = await this.db.from('bot_cotizaciones').select('id, pedido_id, confirmada_en, creada_en')
+          .eq('telefono', telefono).eq('linea', linea).not('pedido_id', 'is', null).gte('creada_en', desde)
+          .order('creada_en', { ascending: false }).limit(1).maybeSingle());
+      }
       if (!cot?.pedido_id) return null;
       const { data: ped } = await this.db.from('pedidos').select('id, qr_retiro, estado, canal, destino_direccion, entrega_fecha, entrega_franja, notas, total')
         .eq('id', cot.pedido_id).maybeSingle();
       if (!ped?.id || ['cancelado', 'entregado'].includes(String(ped.estado))) return null;
+      // pasadas las 6 h, solo si todavía está en el local y su día no pasó
+      const horas = (Date.now() - Date.parse(String(cot.creada_en ?? ''))) / 3600_000;
+      if (horas > 6) {
+        const dia = String(ped.entrega_fecha ?? '').slice(0, 10);
+        if (!['recibido', 'en_preparacion', 'listo'].includes(String(ped.estado)) || (dia ? dia < hoyBA : horas > 72)) return null;
+      }
       const { data: filas } = await this.db.from('pedidos_items').select('producto_id, cantidad, productos(sku, nombre)').eq('pedido_id', ped.id);
       const actuales = (Array.isArray(filas) ? filas : []).map((f: any) => ({ productoId: String(f.producto_id), sku: String(f.productos?.sku ?? ''), cantidad: Number(f.cantidad) }));
       const nuevos = agruparItems((Array.isArray(input?.items) ? input.items : [])
@@ -3907,7 +3928,16 @@ export class BotService {
       // ni la mitad de lo confirmado (no se saca medio pedido por un pedido nuevo que repite un producto)
       if (input?.otro_pedido === true || !actuales.length) return null;
       const enComun = actuales.filter((a) => nuevos.some((n) => n.sku === a.sku)).length;
-      if (!enComun || enComun * 2 < actuales.length) return null;
+      if (!enComun || enComun * 2 < actuales.length) {
+        // «Me agregás una Savora» (29/12/2026): mandó solo lo que suma. Va a ese pedido, sin sacar nada.
+        // Con un resumen nuevo en el medio, solo si nombra el pedido («agregalo al pedido anterior»)
+        if (!nuevos.length || !soloSuma(textoCliente) || (!ultimo.pedido_id && !nombraSuPedido(textoCliente))) return null;
+        for (const a of actuales) {
+          const n = nuevos.find((x) => x.sku === a.sku);
+          if (n) n.cantidad = Math.round((n.cantidad + a.cantidad) * 1000) / 1000;
+          else nuevos.push({ sku: a.sku, cantidad: a.cantidad });
+        }
+      }
       const codigo = String(ped.qr_retiro ?? '');
 
       // los productos: lo que cambia de cantidad, lo que ya no va y lo que se suma
@@ -3990,6 +4020,11 @@ export class BotService {
         nota: notaNueva || null, total: Number(r.total), totalAntes: Number(r.totalAntes), pesos,
       });
       this.log.log(`pedido ${codigo} (ya confirmado) cambiado por lo que mandó ${telefono}: ${respuesta}`);
+      // quien lo está armando lo ve en su pantalla (29/12/2026)
+      if (r.asignadoA && renglones.length && ['recibido', 'pagado', 'en_preparacion'].includes(String(r.estado))) {
+        const cambios = avisoParaQuienArma(r);
+        if (cambios.length) await this.db.from('pedidos_mensajes').insert(cambios.map((texto) => ({ pedido_id: ped.id, de: null, lado: 'caja', texto }))).then(() => null, () => null);
+      }
       await this.db.from('bot_notas_equipo').insert({ linea, telefono, nota: `Pedido ${codigo}: el cliente lo cambió por WhatsApp después de confirmarlo. ${respuesta.replace(/^Listo, anotado en el pedido \S+\.\s*/, '')}`.slice(0, 500) }).then(() => null, () => null);
       return { out: { ok: true, codigo, total: Number(r.total), aviso: `El pedido ${codigo} ya estaba confirmado: el cambio quedó en ese pedido. No prepares otro ni pidas confirmación. La respuesta la arma el sistema.` }, respuesta };
     } catch (e: any) {
@@ -4007,7 +4042,7 @@ export class BotService {
       const hoyBA = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
       const desde = new Date(Math.max(Date.now() - 6 * 3600_000, Date.parse(`${hoyBA}T00:00:00-03:00`))).toISOString();
       const { data, error } = await this.db.from('bot_cotizaciones')
-        .select('id, items, total, tipo, direccion, nombre, notas, entrega_fecha, entrega_franja, resumen, creada_en, pedido_id, confirmada_en')
+        .select('id, items, total, tipo, direccion, nombre, notas, entrega_fecha, entrega_franja, resumen, creada_en, pedido_id, confirmada_en, otro_pedido')
         .eq('telefono', telefono).eq('linea', linea).gte('creada_en', desde)
         .order('creada_en', { ascending: false }).limit(1).maybeSingle();
       if (error || !data || (data as any).pedido_id || (data as any).confirmada_en || !(data as any).resumen) return null;
@@ -4118,7 +4153,7 @@ export class BotService {
       if (q && !error && q.tipo === 'domicilio' && diaCompleto(await leerRepartos(this.db), q.entrega_fecha)) {
         const nueva: any = await this.prepararPedido(dto.telefono, lineaDelPedido, {
           tipo: q.tipo, nombre: q.nombre ?? '', direccion: q.direccion ?? '', notas: q.notas ?? '',
-          entrega_fecha: q.entrega_fecha ?? '', entrega_franja: q.entrega_franja ?? '',
+          entrega_fecha: q.entrega_fecha ?? '', entrega_franja: q.entrega_franja ?? '', ...(q.otro_pedido === true ? { otro_pedido: true } : {}),
           items: ((q.items ?? []) as any[]).map((r) => ({ sku: String(r.sku), cantidad: Number(r.cantidad), ...(r.aclaracion ? { aclaracion: String(r.aclaracion) } : {}) })),
         }, undefined, undefined, undefined, undefined, { completo: true });
         this.log.log(`el sí de ${dto.telefono} era a un envío para un día con los repartos completos: va el resumen para retirar`);
@@ -4137,7 +4172,7 @@ export class BotService {
         if (eTomar || !(Array.isArray(tomada) ? tomada.length : tomada)) throw new BadRequestException('NO se creó el pedido: esa cotización ya se está recotizando en otro mensaje');
         const nueva: any = await this.prepararPedido(dto.telefono, lineaDelPedido, {
           tipo: q.tipo, nombre: q.nombre ?? '', direccion: q.direccion ?? '', notas: q.notas ?? '',
-          entrega_fecha: q.entrega_fecha ?? '', entrega_franja: q.entrega_franja ?? '',
+          entrega_fecha: q.entrega_fecha ?? '', entrega_franja: q.entrega_franja ?? '', ...(q.otro_pedido === true ? { otro_pedido: true } : {}),
           items: ((q.items ?? []) as any[]).map((r) => ({ sku: String(r.sku), cantidad: Number(r.cantidad), ...(r.aclaracion ? { aclaracion: String(r.aclaracion) } : {}) })),
         // la recotización muestra los precios nuevos: va la lista entera
         }, undefined, undefined, undefined, undefined, { completo: true });

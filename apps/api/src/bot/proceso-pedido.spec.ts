@@ -12,7 +12,7 @@ import { RE_PEDIDO_CONFIRMADO } from './bot.service';
 import { BotService } from './bot.service';
 import { aceptaElResumen, cambiaLaModalidad, siConAgregado } from './cierre-con-dato';
 import { packDelProveedor, presentacionProducto } from './comercio';
-import { cambiosDeProductos, confirmadoConAgregado, empiezaConSi, entregaPorDefecto, esNombreDePersona, faltantesNuevos, lineaNoTengo, noContestaAlResumen, noEsUnSi, pideRetirar, PREGUNTA_EL_NOMBRE, renglonNoTengo, repiteLaConfirmacion, respuestaPedidoConfirmado, sinElCuando, ultimaLineaDelResumen } from './proceso-pedido';
+import { soloSuma, cambiosDeProductos, confirmadoConAgregado, empiezaConSi, entregaPorDefecto, esNombreDePersona, faltantesNuevos, lineaNoTengo, noContestaAlResumen, noEsUnSi, pideRetirar, PREGUNTA_EL_NOMBRE, renglonNoTengo, repiteLaConfirmacion, respuestaPedidoConfirmado, sinElCuando, ultimaLineaDelResumen } from './proceso-pedido';
 
 process.env.ANTHROPIC_API_KEY ??= 'test';
 
@@ -1220,5 +1220,76 @@ describe('CANDADO · el nombre del cliente, siempre (Leandro, 13/12/2026)', () =
     const { conDatosDePago } = require('./pago-confirma');
     expect(conDatosDePago('• Picada — 1 × $79.500 c/u = $79.500\nTotal: $79.500\nRetiro en la sucursal Saint Thomas.\n¿A nombre de quién lo anoto?', 'Alias: odb.premium'))
       .toBe('• Picada — 1 × $79.500 c/u = $79.500\nTotal: $79.500\nRetiro en la sucursal Saint Thomas.\nAlias: odb.premium\n¿A nombre de quién lo anoto?');
+  });
+});
+
+describe('CANDADO · un pedido que cambia no se duplica (29/12/2026)', () => {
+  beforeEach(() => { process.env.ANTHROPIC_API_KEY = 'test'; });
+  beforeEach(() => { jest.useFakeTimers({ now: new Date('2026-12-29T00:54:00-03:00'), doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'hrtime', 'performance'] }); });
+  afterEach(() => { jest.useRealTimers(); });
+  const LLEVA = [['SAVORA', 2], ['BRIE', 1], ['ARROZ', 1], ['CREMA', 1], ['ATUN', 1]] as [string, number][];
+  function ayelen(o: { pedido?: any; confirmo?: string; ultimo?: any } = {}) {
+    const cot = { id: 'cot-1', pedido_id: 'ped-1', confirmada_en: o.confirmo ?? '2026-12-28T22:45:50-03:00', creada_en: o.confirmo ?? '2026-12-28T22:45:50-03:00', otro_pedido: false };
+    const db = dbPorOperacion({
+      bot_cotizaciones: { select: (q: Consulta) => ({ data: q.filtros.some((f) => f[0] === 'not') ? cot : (o.ultimo ?? cot) }) },
+      pedidos: { select: { data: { id: 'ped-1', qr_retiro: 'DOM-EADFE5563C6C', estado: 'recibido', canal: 'domicilio', destino_direccion: 'Lote 263', entrega_fecha: null, entrega_franja: null, notas: null, total: 179360, ...(o.pedido ?? {}) } } },
+      pedidos_items: { select: { data: LLEVA.map(([sku, cantidad]) => ({ producto_id: `p-${sku}`, cantidad, productos: { sku, nombre: sku } })) } },
+      productos: { select: { data: [{ id: 'p-HIELO', sku: 'HIELO' }] } },
+    });
+    db.rpc.mockImplementation(async (n: string, a: any) => (n === 'editar_pedido' ? { data: { cambios: 1, productos: a.p_renglones.map((x: any) => ({ nombre: x.producto_id, antes: x.antes, despues: x.cantidad })), totalAntes: 1, total: 2, estado: 'recibido', asignadoA: 'luka' }, error: null } : { data: null, error: null }));
+    const s: any = new BotService(db, {} as any, {} as any, {} as any, {} as any);
+    s.identificarCliente = jest.fn(async () => ({ existe: true }));
+    return { s, db, ediciones: () => db.rpc.mock.calls.filter((c: any[]) => c[0] === 'editar_pedido').map((c: any[]) => c[1]) };
+  }
+  const pide = (items: [string, number][], extra: any = {}) => ({ tipo: '', items: items.map(([sku, cantidad]) => ({ sku, cantidad })), ...extra });
+  const suma = [{ producto_id: 'p-SAVORA', antes: 2, cantidad: 3 }];
+
+  it('confirmó 22:45 y a las 00:54 pide «Me agregas: Savora»: se suma a ESE pedido, sin sacar nada', async () => {
+    const { s, db, ediciones } = ayelen();
+    const r = await s.anotarEnElConfirmado('255', 'pedidos', pide([['SAVORA', 1]]), 'Me agregas : \nSavora');
+    expect(ediciones()).toHaveLength(1);
+    expect(ediciones()[0]).toMatchObject({ p_pedido: 'ped-1', p_renglones: suma });
+    expect(r.respuesta).toContain('DOM-EADFE5563C6C');
+    // quien lo arma se entera
+    expect(db.escrituras.some((e: any) => e.tabla === 'pedidos_mensajes')).toBe(true);
+  });
+  it('con la lista entera también', async () => {
+    const { s, ediciones } = ayelen();
+    await s.anotarEnElConfirmado('255', 'pedidos', pide(LLEVA.map(([k, c]) => [k, k === 'SAVORA' ? 3 : c])), 'Sumale una savora');
+    expect(ediciones()[0].p_renglones).toEqual(suma);
+  });
+  it('quedó un resumen sin confirmar en el medio y dice «Agrégalo al pedido anterior»: va al pedido', async () => {
+    const { s, ediciones } = ayelen({ ultimo: { id: 'cot-2', pedido_id: null, creada_en: '2026-12-29T00:54:00-03:00', otro_pedido: false } });
+    await s.anotarEnElConfirmado('255', 'pedidos', pide([['SAVORA', 1]]), 'Agrégalo al pedido anterior');
+    expect(ediciones()[0].p_renglones).toEqual(suma);
+  });
+  it('un pedido nuevo y aparte NO se une: ni marcado, ni mientras lo está armando, ni si no comparte nada', async () => {
+    const a = ayelen();
+    expect(await a.s.anotarEnElConfirmado('255', 'pedidos', pide([['SAVORA', 1]], { otro_pedido: true }), 'Sumame otro pedido con savora')).toBeNull();
+    const b = ayelen({ ultimo: { id: 'cot-2', pedido_id: null, creada_en: '2026-12-29T00:50:00-03:00', otro_pedido: true } });
+    expect(await b.s.anotarEnElConfirmado('255', 'pedidos', pide(LLEVA), 'agregale hielo a este pedido')).toBeNull();
+    const c = ayelen();
+    expect(await c.s.anotarEnElConfirmado('255', 'pedidos', pide([['HIELO', 2]]), 'Quiero 2 hielos')).toBeNull();
+    for (const x of [a, b, c]) expect(x.ediciones()).toHaveLength(0);
+  });
+  it('pasadas las 6 h: vale si sigue abierto; no si ya salió, ni a los 3 días, ni con el día pasado', async () => {
+    const viejo = '2026-12-27T10:00:00-03:00';
+    const abierto = ayelen({ confirmo: viejo });
+    await abierto.s.anotarEnElConfirmado('255', 'pedidos', pide([['SAVORA', 1]]), 'Agregame una savora');
+    expect(abierto.ediciones()).toHaveLength(1);
+    const paraEl31 = ayelen({ confirmo: '2026-12-20T10:00:00-03:00', pedido: { entrega_fecha: '2026-12-31' } });
+    await paraEl31.s.anotarEnElConfirmado('255', 'pedidos', pide([['SAVORA', 1]]), 'Agregame una savora');
+    expect(paraEl31.ediciones()).toHaveLength(1);
+    for (const o of [{ confirmo: viejo, pedido: { estado: 'en_camino' } }, { confirmo: '2026-12-20T10:00:00-03:00' }, { confirmo: viejo, pedido: { entrega_fecha: '2026-12-28' } }]) {
+      const x = ayelen(o);
+      expect(await x.s.anotarEnElConfirmado('255', 'pedidos', pide([['SAVORA', 1]]), 'Agregame una savora')).toBeNull();
+      expect(x.ediciones()).toHaveLength(0);
+    }
+  });
+  it('sumar no es cambiar', () => {
+    expect(soloSuma('Me agregás hielo?')).toBe(true);
+    expect(soloSuma('sumá 2 cocas')).toBe(true);
+    expect(soloSuma('agregá hielo y sacá la coca')).toBe(false);
+    expect(soloSuma('quiero hielo')).toBe(false);
   });
 });
